@@ -297,6 +297,9 @@ export function applyTheme(next: ThemeMode) {
          data-appear='down' is for panels that open downward. */
       [data-appear] { animation: flock-appear 180ms cubic-bezier(0.2, 0.7, 0.3, 1) both; }
       [data-appear='down'] { animation-name: flock-appear-down; }
+      /* Inside a scrolling box a rise overflows it for a moment (a scrollbar flashed and the box narrowed). */
+      [data-appear='fade'] { animation-name: flock-fade; }
+      @keyframes flock-fade { from { opacity: 0; } to { opacity: 1; } }
       @keyframes flock-appear { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
       @keyframes flock-appear-down { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
       @media (prefers-reduced-motion: reduce) { [data-appear] { animation: none; } }
@@ -368,6 +371,8 @@ export const radius = { sm: 4, md: 8, lg: 16, xl: 24, pill: 9999 } as const;
 export const nestedRadius = (outer: number, gap: number) => Math.max(0, outer - gap);
 /** Spread on a View that opens in place: a short fade-and-rise on the web (styled above). */
 export const appear = { dataSet: { appear: 'up' } } as object;
+/** The same without the rise, for content that opens inside a scrolling box. */
+export const fadeIn = { dataSet: { appear: 'fade' } } as object;
 export const space = { xs: 4, sm: 8, md: 16, lg: 24, xl: 32 } as const;
 
 // On web the browser falls back per glyph, so Persian inside English UI (messages, names, the

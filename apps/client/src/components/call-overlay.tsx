@@ -16,7 +16,7 @@ import { getNoisePreference, strongNoiseSupported } from '@/lib/noise';
 import { setCallChatSounds, setReactionSounds, useCallSoundSettings } from '@/lib/call-sounds';
 import { REACTION_MS, STREAM_PRESETS, useCalls, type CallChatMessage, type CallReaction, type CallRemote, type NetQuality, type StreamFps, type StreamQuality, type VoiceBitrate } from '@/state/calls';
 import { useConversation } from '@/state/chat-store';
-import { appear, colors, onThemeChange, radius } from '@/theme';
+import { appear, colors, fadeIn, onThemeChange, radius } from '@/theme';
 import { Avatar, ConversationAvatar } from './avatar';
 import { Button, HandIcon, Icon, T, Tooltip, type IconName, UnreadBadge } from './ui';
 import type { User } from '@/lib/types';
@@ -1568,7 +1568,7 @@ function ReactionsPopover({
       flush={more}
       width={more ? Math.min(380, Math.max(260, (stageWidth || 400) - 24)) : Math.min(380, 62 * REACTIONS.length + 46)}>
       {more ? (
-        <View {...appear}>
+        <View {...fadeIn}>
           <EmojiPicker onPick={(emoji) => onPick(emoji)} onClose={() => setMore(false)} closeOnPick maxHeight={240} framed={false} style={{ maxWidth: '100%' }} />
         </View>
       ) : (
@@ -1862,7 +1862,7 @@ function MoreSheet({ items, onClose, bottom, onReact }: { items: MenuItem[]; onC
           {t('Quick reaction')}
         </T>
         {more ? (
-          <View {...appear}>
+          <View {...fadeIn}>
             <EmojiPicker onPick={(emoji) => onReact(emoji)} onClose={() => setMore(false)} closeOnPick maxHeight={240} framed={false} style={{ maxWidth: '100%' }} />
           </View>
         ) : (
@@ -1970,13 +1970,14 @@ function Popover({
   }
   return (
     <View
-      // Fades in, and grows to the emoji list's width instead of jumping to it (user report: it stuttered).
+      // Fades in. Its width doesn't animate: the emoji grid sizes its cells from the width, and a width
+      // in motion redrew them every frame (user report: layout shift).
       {...appear}
       style={[
         styles.popover,
         { bottom: bottom + 4 },
         placement,
-        Platform.OS === 'web' ? ({ boxShadow: '0 18px 50px rgba(0,0,0,0.5)', transition: 'width 180ms ease, left 180ms ease' } as object) : null,
+        Platform.OS === 'web' ? ({ boxShadow: '0 18px 50px rgba(0,0,0,0.5)' } as object) : null,
       ]}>
       {!!title && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingStart: 4 }}>

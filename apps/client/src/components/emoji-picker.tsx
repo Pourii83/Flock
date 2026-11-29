@@ -17,7 +17,7 @@ import {
 import { EMOJI_ALIASES, EMOJI_CATEGORY_TABS, EMOJI_GROUPS, EMOJI_NAMES, type EmojiCategoryId } from '@/lib/emoji';
 import { t } from '@/lib/i18n';
 import { getItem, setItem } from '@/lib/storage';
-import { appear, colors, fonts, nestedRadius, radius } from '@/theme';
+import { colors, fonts, nestedRadius, radius } from '@/theme';
 import { Icon, T, Tooltip, noOutline, persianFont } from './ui';
 
 const RECENT_KEY = 'flock.emoji.recent';
@@ -28,6 +28,15 @@ const MAX_CELL = 46;
 const HEADER_H = 32;
 
 type Row = { key: string; header?: string; emojis?: string[] };
+
+/**
+ * Recently used emoji, kept for the session once read. They sit at the top of the grid, so reading them
+ * after the grid was drawn pushed every emoji down a row or more (user report: layout shift).
+ */
+let recentCache: string[] | null = null;
+const rememberRecents = (list: string[]) => {
+  recentCache = list;
+};
 
 const ALL: { emoji: string; haystack: string }[] = EMOJI_GROUPS.flatMap((group) =>
   group.emojis.map((emoji) => ({
@@ -75,7 +84,7 @@ export function EmojiPicker({
   framed?: boolean;
 }) {
   const [query, setQuery] = useState('');
-  const [recents, setRecents] = useState<string[]>([]);
+  const [recents, setRecents] = useState<string[] | null>(recentCache);
   const [active, setActive] = useState<EmojiCategoryId>('smileys');
   const [width, setWidth] = useState(0);
   // The web can open the panel before it has a size (a popover still laying out): after a moment the
@@ -86,21 +95,26 @@ export function EmojiPicker({
     const id = setTimeout(() => setWaited(true), 150);
     return () => clearTimeout(id);
   }, []);
-  const ready = width > 0 || waited;
+  // Drawn once, at its final size and with its recents row: nothing moves after it appears.
+  const ready = (width > 0 || waited) && recents !== null;
   const listRef = useRef<FlatList<Row>>(null);
   const searchRef = useRef<TextInputInstance>(null);
 
   useEffect(() => {
+    if (recentCache) return;
     let mounted = true;
-    void getItem(RECENT_KEY).then((raw) => {
-      if (!mounted || !raw) return;
+    const done = (list: string[]) => {
+      rememberRecents(list);
+      if (mounted) setRecents(list);
+    };
+    void Promise.resolve(getItem(RECENT_KEY)).then((raw) => {
       try {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) setRecents(parsed.filter((e): e is string => typeof e === 'string').slice(0, MAX_RECENT));
+        const parsed = raw ? JSON.parse(raw) : [];
+        done(Array.isArray(parsed) ? parsed.filter((e): e is string => typeof e === 'string').slice(0, MAX_RECENT) : []);
       } catch {
-        // Ignore a corrupt recents list.
+        done([]); // A corrupt recents list counts as none.
       }
-    });
+    }, () => done([]));
     return () => {
       mounted = false;
     };
@@ -133,7 +147,7 @@ export function EmojiPicker({
       const matches = ALL.filter((entry) => entry.haystack.includes(q)).map((entry) => entry.emoji);
       return matches.length ? chunk(matches, columns, 'search') : [];
     }
-    return categoryRows(recents, columns);
+    return categoryRows(recents ?? [], columns);
   }, [query, recents, columns]);
 
   // Fixed row heights let the list scroll to a category tab without measuring.
@@ -148,7 +162,8 @@ export function EmojiPicker({
   }, [rows, cell]);
 
   const pick = (emoji: string) => {
-    const next = [emoji, ...recents.filter((e) => e !== emoji)].slice(0, MAX_RECENT);
+    const next = [emoji, ...(recents ?? []).filter((e) => e !== emoji)].slice(0, MAX_RECENT);
+    rememberRecents(next);
     setRecents(next);
     void Promise.resolve(setItem(RECENT_KEY, JSON.stringify(next))).catch(() => {});
     onPick(emoji);
@@ -266,15 +281,18 @@ export function EmojiPicker({
       {!ready ? (
         <View style={{ height: maxHeight }} />
       ) : (
-      // The grid fades in once its size is known instead of popping in (user report: it stuttered).
-      <View {...appear}>
+      // No fade of its own: the panel around it already fades in, and a second, later fade made the grid
+      // arrive after the search box and slide into place (user report: layout shift in calls).
       <FlatList
         ref={listRef}
         // Inside a call's scrolling popover on Android the grid still scrolls by itself.
         nestedScrollEnabled
         data={rows}
-        initialNumToRender={Math.ceil(maxHeight / cell) + 4}
-        maxToRenderPerBatch={16}
+        initialNumToRender={Math.ceil(maxHeight / cell) + 2}
+        // Rows beyond the panel are drawn a few at a time and only a couple of screens ahead: drawing ~500
+        // emoji in big batches right after opening held up a running call for most of a second.
+        maxToRenderPerBatch={4}
+        windowSize={5}
         keyExtractor={(row) => row.key}
         style={{ maxHeight }}
         showsVerticalScrollIndicator={false}
@@ -326,7 +344,6 @@ export function EmojiPicker({
           )
         }
       />
-      </View>
       )}
     </View>
   );

@@ -367,7 +367,7 @@ function ChipRow({
 }) {
   const [box, setBox] = useState({ view: 0, content: 0, x: 0 });
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
-  // A mouse wheel scrolls the row sideways (user request: an easy scroll for the desktop tabs). Only
+  // A mouse wheel or a drag scrolls the row sideways (user request: an easy scroll for the desktop tabs). Wheel only
   // while the row overflows and the wheel moves up/down; a sideways trackpad swipe keeps its own way.
   useEffect(() => {
     if (Platform.OS !== 'web') return;
@@ -379,8 +379,58 @@ function ChipRow({
       // Down moves toward the end of the row, which is leftward in Persian.
       node.scrollBy({ left: (isRTL() ? -1 : 1) * event.deltaY, behavior: 'smooth' });
     };
+    // Holding the mouse button down on the row and dragging pulls it left or right (user request). Past a
+    // few pixels it counts as a drag, and the click that ends it doesn't pick the tab under the pointer
+    // (react-native-web presses on `click`, which this stops before it reaches React).
+    let drag: { x: number; left: number; moved: boolean } | null = null;
+    let swallowClick = false;
+    // A drag must not select the labels' text: react-native-web drops a press while text is selected,
+    // so the first click after a drag did nothing.
+    node.style.userSelect = 'none';
+    const onDown = (event: PointerEvent) => {
+      if (event.pointerType !== 'mouse' || event.button !== 0 || node.scrollWidth <= node.clientWidth + 1) return;
+      drag = { x: event.clientX, left: node.scrollLeft, moved: false };
+    };
+    const onMove = (event: PointerEvent) => {
+      if (!drag) return;
+      const dx = event.clientX - drag.x;
+      if (!drag.moved) {
+        if (Math.abs(dx) < 5) return;
+        drag.moved = true;
+        node.style.cursor = 'grabbing';
+        window.getSelection()?.removeAllRanges();
+      }
+      node.scrollLeft = drag.left - dx;
+    };
+    const onUp = () => {
+      if (drag?.moved) {
+        swallowClick = true;
+        setTimeout(() => (swallowClick = false), 0);
+      }
+      drag = null;
+      node.style.cursor = '';
+    };
+    const onClick = (event: MouseEvent) => {
+      if (!swallowClick) return;
+      swallowClick = false;
+      event.stopPropagation();
+      event.preventDefault();
+    };
+    const onDragStart = (event: DragEvent) => event.preventDefault();
     node.addEventListener('wheel', onWheel, { passive: false });
-    return () => node.removeEventListener('wheel', onWheel);
+    node.addEventListener('pointerdown', onDown);
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    node.addEventListener('click', onClick, true);
+    node.addEventListener('dragstart', onDragStart);
+    return () => {
+      node.removeEventListener('wheel', onWheel);
+      node.removeEventListener('pointerdown', onDown);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      node.removeEventListener('click', onClick, true);
+      node.removeEventListener('dragstart', onDragStart);
+    };
   }, []);
   // RTL web reports the offset as negative from the start edge, so only its size counts.
   const room = box.content - box.view;
