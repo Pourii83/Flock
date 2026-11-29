@@ -124,9 +124,15 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
                 borderBottomColor: active ? colors.amber : 'transparent',
                 opacity: hovered && !active ? 0.8 : 1,
               })}>
-              <T variant="labelLg" color={active ? colors.amberText : colors.textMuted}>
-                {`${t(x.label)} (${num(counts[x.kind])})`}
-              </T>
+              {/* The count beside the label, quieter and without brackets (user request), like the chat tabs. */}
+              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 5 }}>
+                <T variant="labelLg" color={active ? colors.amberText : colors.textMuted}>
+                  {t(x.label)}
+                </T>
+                <T variant="labelSm" color={active ? colors.amberText : colors.textDim} style={{ fontVariant: ['tabular-nums'] }}>
+                  {num(counts[x.kind])}
+                </T>
+              </View>
             </Pressable>
           );
         })}

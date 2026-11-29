@@ -17,7 +17,7 @@ import {
 import { EMOJI_ALIASES, EMOJI_CATEGORY_TABS, EMOJI_GROUPS, EMOJI_NAMES, type EmojiCategoryId } from '@/lib/emoji';
 import { t } from '@/lib/i18n';
 import { getItem, setItem } from '@/lib/storage';
-import { colors, fonts, nestedRadius, radius } from '@/theme';
+import { appear, colors, fonts, nestedRadius, radius } from '@/theme';
 import { Icon, T, Tooltip, noOutline, persianFont } from './ui';
 
 const RECENT_KEY = 'flock.emoji.recent';
@@ -78,6 +78,15 @@ export function EmojiPicker({
   const [recents, setRecents] = useState<string[]>([]);
   const [active, setActive] = useState<EmojiCategoryId>('smileys');
   const [width, setWidth] = useState(0);
+  // The web can open the panel before it has a size (a popover still laying out): after a moment the
+  // grid is drawn at the default width rather than left empty.
+  const [waited, setWaited] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const id = setTimeout(() => setWaited(true), 150);
+    return () => clearTimeout(id);
+  }, []);
+  const ready = width > 0 || waited;
   const listRef = useRef<FlatList<Row>>(null);
   const searchRef = useRef<TextInputInstance>(null);
 
@@ -254,13 +263,15 @@ export function EmojiPicker({
       {/* The cell size follows the panel's measured width. Until that width is known the grid isn't drawn
           (a box of the same height holds its place): drawing it at a guessed width first made every emoji
           start small and then grow, which looked like lag (user report). */}
-      {/* Native waits for the measured width; on the web the onLayout width never arrived, leaving the
-          panel empty, so there the grid uses the default width instead. */}
-      {!width && Platform.OS !== 'web' ? (
+      {!ready ? (
         <View style={{ height: maxHeight }} />
       ) : (
+      // The grid fades in once its size is known instead of popping in (user report: it stuttered).
+      <View {...appear}>
       <FlatList
         ref={listRef}
+        // Inside a call's scrolling popover on Android the grid still scrolls by itself.
+        nestedScrollEnabled
         data={rows}
         initialNumToRender={Math.ceil(maxHeight / cell) + 4}
         maxToRenderPerBatch={16}
@@ -315,6 +326,7 @@ export function EmojiPicker({
           )
         }
       />
+      </View>
       )}
     </View>
   );

@@ -366,6 +366,22 @@ function ChipRow({
   contentStyle?: StyleProp<ViewStyle>;
 }) {
   const [box, setBox] = useState({ view: 0, content: 0, x: 0 });
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  // A mouse wheel scrolls the row sideways (user request: an easy scroll for the desktop tabs). Only
+  // while the row overflows and the wheel moves up/down; a sideways trackpad swipe keeps its own way.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const node = (scrollRef.current as unknown as { getScrollableNode?: () => HTMLElement | null } | null)?.getScrollableNode?.();
+    if (!node) return;
+    const onWheel = (event: WheelEvent) => {
+      if (node.scrollWidth <= node.clientWidth + 1 || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
+      event.preventDefault();
+      // Down moves toward the end of the row, which is leftward in Persian.
+      node.scrollBy({ left: (isRTL() ? -1 : 1) * event.deltaY, behavior: 'smooth' });
+    };
+    node.addEventListener('wheel', onWheel, { passive: false });
+    return () => node.removeEventListener('wheel', onWheel);
+  }, []);
   // RTL web reports the offset as negative from the start edge, so only its size counts.
   const room = box.content - box.view;
   const moreAtStart = room > 1 && Math.abs(box.x) > 1;
@@ -386,6 +402,7 @@ function ChipRow({
   return (
     <View style={{ flexGrow: desktop ? 1 : 0, flexShrink: 1, minWidth: 0 }}>
       <ScrollView
+        ref={scrollRef}
         horizontal
         showsHorizontalScrollIndicator={Platform.OS === 'web' && desktop}
         {...(desktop ? ({ dataSet: { hscroll: 'hover' } } as object) : {})}

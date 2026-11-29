@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Animated, Easing, PanResponder, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type LayoutRectangle } from 'react-native';
+import { Animated, Easing, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View, type LayoutChangeEvent, type LayoutRectangle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useIsWide } from '@/hooks/use-layout';
@@ -16,7 +16,7 @@ import { getNoisePreference, strongNoiseSupported } from '@/lib/noise';
 import { setCallChatSounds, setReactionSounds, useCallSoundSettings } from '@/lib/call-sounds';
 import { REACTION_MS, STREAM_PRESETS, useCalls, type CallChatMessage, type CallReaction, type CallRemote, type NetQuality, type StreamFps, type StreamQuality, type VoiceBitrate } from '@/state/calls';
 import { useConversation } from '@/state/chat-store';
-import { colors, onThemeChange, radius } from '@/theme';
+import { appear, colors, onThemeChange, radius } from '@/theme';
 import { Avatar, ConversationAvatar } from './avatar';
 import { Button, HandIcon, Icon, T, Tooltip, type IconName, UnreadBadge } from './ui';
 import type { User } from '@/lib/types';
@@ -774,6 +774,7 @@ function ActiveCall() {
       net: call.localNet,
       muted: call.micMuted,
       screen: call.sharingScreen,
+      screenStream: call.sharingScreen ? call.screenStream : null,
       raised: call.raised,
     },
     ...call.remotes.map((r) => ({
@@ -786,6 +787,7 @@ function ActiveCall() {
       net: r.net,
       muted: r.muted,
       screen: r.screen && hasVideo(r),
+      screenStream: r.screen && hasVideo(r) ? r.stream : null,
       connecting: !r.stream,
       raised: call.raisedBy.includes(r.userId),
     })),
@@ -798,11 +800,30 @@ function ActiveCall() {
     );
   }
 
-  // A share doesn't take the stage by itself (user request, like Discord): the call stays on screen, and
-  // the stream opens from the sharer's own tile — tap it again (or press it after they stop) to close it.
-  // My own share is opened the same way, from my tile, and closes by itself when I stop sharing.
+  // Like Discord (user request): someone's share opens on the stage at first; tapping the sharer's tile
+  // in the strip closes it, and the call goes back to the tiles, where their tile shows a dimmed,
+  // now-and-then picture of the screen with "Watch screen" to open it again. My own share never opens
+  // by itself (a screen showing itself is a hall of mirrors); my tile opens it.
   const sharers = [...call.remotes.filter((r) => r.screen && hasVideo(r)).map((r) => r.userId), ...(call.sharingScreen ? ['local'] : [])];
-  const shownScreen = focusedScreen && sharers.includes(focusedScreen) ? focusedScreen : null;
+  const [dismissed, setDismissed] = useState<{ sharers: string; ids: string[] }>({ sharers: '', ids: [] });
+  const sharersKey = sharers.join(',');
+  // A sharer who stops and shares again opens on the stage again: whoever stopped is forgotten, adjusted
+  // while rendering (React's pattern for state that follows a changed input).
+  if (dismissed.sharers !== sharersKey) setDismissed({ sharers: sharersKey, ids: dismissed.ids.filter((id) => sharers.includes(id)) });
+  const dismissedScreens = dismissed.ids;
+  const shownScreen =
+    focusedScreen && sharers.includes(focusedScreen)
+      ? focusedScreen
+      : (sharers.find((id) => id !== 'local' && !dismissedScreens.includes(id)) ?? null);
+  const toggleScreen = (id: string) => {
+    if (id === shownScreen) {
+      setDismissed((d) => (d.ids.includes(id) ? d : { ...d, ids: [...d.ids, id] }));
+      setFocusedScreen(null);
+      setFullWidthSharer(null);
+    } else {
+      setFocusedScreen(id);
+    }
+  };
   const shownRemote = call.remotes.find((r) => r.userId === shownScreen);
   // A full-width shared screen takes the whole stage: the people strip collapses and is not shown,
   // so the viewer can watch the stream without the tiles beside it.
@@ -906,6 +927,8 @@ function ActiveCall() {
             version={call.mediaVersion}
             padStyle={stagePad}
             fullWidth={fullWidth}
+            shownId={shownScreen}
+            onToggleScreen={toggleScreen}
           />
         ) : fullBleed && single ? (
           <View style={{ flex: 1, borderWidth: 2, borderColor: single.speaking ? colors.amber : 'transparent' }}>
@@ -925,7 +948,7 @@ function ActiveCall() {
             version={call.mediaVersion}
             padStyle={stagePad}
             onFlip={flipOnTile ? flipCamera : undefined}
-            onOpenScreen={(id) => setFocusedScreen((current) => (current === id ? null : id))}
+            onOpenScreen={toggleScreen}
           />
         )}
       </Pressable>
@@ -1011,18 +1034,6 @@ function ActiveCall() {
                   ]}>
                   <Icon name={fullWidth ? 'users' : 'maximize-2'} size={16} />
                   {wide && <T variant="label">{fullWidth ? t('Show participants') : t('Full width')}</T>}
-                </Pressable>
-              </Tooltip>
-              {/* The strip beside a shared screen has no tile to tap, so the stream closes from here. */}
-              <Tooltip label={t('Stop watching')} side="bottom">
-                <Pressable
-                  onPress={() => {
-                    setFocusedScreen(null);
-                    setFullWidthSharer(null);
-                  }}
-                  accessibilityLabel={t('Stop watching')}
-                  style={({ hovered }: any) => [styles.glass, { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }, hovered ? { backgroundColor: colors.surfaceHighest } : null]}>
-                  <Icon name="minimize-2" size={18} />
                 </Pressable>
               </Tooltip>
             </View>
@@ -1557,7 +1568,9 @@ function ReactionsPopover({
       flush={more}
       width={more ? Math.min(380, Math.max(260, (stageWidth || 400) - 24)) : Math.min(380, 62 * REACTIONS.length + 46)}>
       {more ? (
-        <EmojiPicker onPick={(emoji) => onPick(emoji)} onClose={() => setMore(false)} closeOnPick maxHeight={240} framed={false} style={{ maxWidth: '100%' }} />
+        <View {...appear}>
+          <EmojiPicker onPick={(emoji) => onPick(emoji)} onClose={() => setMore(false)} closeOnPick maxHeight={240} framed={false} style={{ maxWidth: '100%' }} />
+        </View>
       ) : (
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 2 }}>
           {REACTIONS.map((e) => (
@@ -1849,7 +1862,9 @@ function MoreSheet({ items, onClose, bottom, onReact }: { items: MenuItem[]; onC
           {t('Quick reaction')}
         </T>
         {more ? (
-          <EmojiPicker onPick={(emoji) => onReact(emoji)} onClose={() => setMore(false)} closeOnPick maxHeight={240} framed={false} style={{ maxWidth: '100%' }} />
+          <View {...appear}>
+            <EmojiPicker onPick={(emoji) => onReact(emoji)} onClose={() => setMore(false)} closeOnPick maxHeight={240} framed={false} style={{ maxWidth: '100%' }} />
+          </View>
         ) : (
         <View style={{ flexDirection: 'row', gap: 6, padding: 6, borderRadius: radius.lg, backgroundColor: colors.canvas }}>
           {REACTIONS.map((e) => (
@@ -1955,11 +1970,13 @@ function Popover({
   }
   return (
     <View
+      // Fades in, and grows to the emoji list's width instead of jumping to it (user report: it stuttered).
+      {...appear}
       style={[
         styles.popover,
         { bottom: bottom + 4 },
         placement,
-        Platform.OS === 'web' ? ({ boxShadow: '0 18px 50px rgba(0,0,0,0.5)' } as object) : null,
+        Platform.OS === 'web' ? ({ boxShadow: '0 18px 50px rgba(0,0,0,0.5)', transition: 'width 180ms ease, left 180ms ease' } as object) : null,
       ]}>
       {!!title && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingStart: 4 }}>
@@ -1998,6 +2015,8 @@ type Person = {
   net?: NetQuality;
   /** They're sharing their screen (it can be opened on the stage). */
   screen?: boolean;
+  /** The shared screen itself, for the dimmed preview on a tile while it isn't open. */
+  screenStream?: MediaStream | null;
   muted?: boolean;
   /** Hand raised in a group call. */
   raised?: boolean;
@@ -2006,15 +2025,86 @@ type Person = {
   placeholder?: string;
 };
 
+/** How often a closed share's preview picture is refreshed. */
+const SCREEN_PREVIEW_MS = 5000;
+
+/**
+ * A shared screen that isn't open: a dimmed picture of it, refreshed now and then (like Discord), so
+ * the tile shows what is being shared without playing the stream. Phones show the stream dimmed.
+ */
+function ScreenPreview({ stream, version }: { stream: MediaStream; version: number }) {
+  const [frame, setFrame] = useState<string | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const video = document.createElement('video');
+    video.muted = true;
+    video.playsInline = true;
+    video.srcObject = new MediaStream(stream.getVideoTracks());
+    void video.play().catch(() => {});
+    const canvas = document.createElement('canvas');
+    const grab = () => {
+      if (!video.videoWidth) return;
+      const scale = Math.min(1, 480 / video.videoWidth);
+      canvas.width = Math.round(video.videoWidth * scale);
+      canvas.height = Math.round(video.videoHeight * scale);
+      canvas.getContext('2d')?.drawImage(video, 0, 0, canvas.width, canvas.height);
+      try {
+        setFrame(canvas.toDataURL('image/jpeg', 0.7));
+      } catch {
+        // A frame the canvas refuses: keep the last one.
+      }
+    };
+    video.addEventListener('loadeddata', grab);
+    const id = setInterval(grab, SCREEN_PREVIEW_MS);
+    return () => {
+      clearInterval(id);
+      video.removeEventListener('loadeddata', grab);
+      video.pause();
+      video.srcObject = null;
+    };
+  }, [stream, version]);
+  return (
+    <View style={{ flex: 1, backgroundColor: '#05070A' }}>
+      {Platform.OS === 'web' ? (
+        frame && <Image source={{ uri: frame }} resizeMode="contain" style={{ flex: 1, opacity: 0.4 }} />
+      ) : (
+        <View style={{ flex: 1, opacity: 0.4 }}>
+          <VideoView key={`preview-${version}`} stream={stream} contain />
+        </View>
+      )}
+    </View>
+  );
+}
+
 /** One person's tile: camera video, or their photo on a plain card; the name sits in a corner. */
-function Tile({ p, width, height, version, compact, onOpenScreen, onFlip }: { p: Person; width: number; height: number; version: number; compact?: boolean; onOpenScreen?: () => void; /** My own tile: switch front/back camera. */ onFlip?: () => void }) {
+function Tile({
+  p,
+  width,
+  height,
+  version,
+  compact,
+  watching,
+  onOpenScreen,
+  onFlip,
+}: {
+  p: Person;
+  width: number;
+  height: number;
+  version: number;
+  compact?: boolean;
+  /** Their screen is the one open on the stage: pressing the tile closes it. */
+  watching?: boolean;
+  onOpenScreen?: () => void;
+  /** My own tile: switch front/back camera. */
+  onFlip?: () => void;
+}) {
   const avatar = Math.round(Math.max(36, Math.min(120, Math.min(width, height) * 0.32)));
   const name = p.self ? t('You') : (p.user?.displayName ?? '…');
   return (
     <Pressable
       disabled={!p.screen || !onOpenScreen}
       onPress={onOpenScreen}
-      accessibilityLabel={p.screen && onOpenScreen ? t('Focus shared screen') : name}
+      accessibilityLabel={p.screen && onOpenScreen ? (watching ? t('Stop watching') : t('Watch screen')) : name}
       style={{
         width,
         height,
@@ -2031,6 +2121,8 @@ function Tile({ p, width, height, version, compact, onOpenScreen, onFlip }: { p:
             {p.placeholder}
           </T>
         </View>
+      ) : p.screen && p.screenStream && onOpenScreen && !watching ? (
+        <ScreenPreview stream={p.screenStream} version={version} />
       ) : p.video && p.stream ? (
         <VideoView key={`tile-${p.id}-${version}`} stream={p.stream} mirror={p.mirror} muted={p.self} />
       ) : (
@@ -2038,12 +2130,14 @@ function Tile({ p, width, height, version, compact, onOpenScreen, onFlip }: { p:
           <Avatar user={p.user} size={avatar} showPresence={false} />
         </View>
       )}
-      {p.screen && onOpenScreen && !compact && (
-        <View style={[styles.tag, { position: 'absolute', top: 10, end: 10, backgroundColor: colors.amberTint }]}>
-          <Icon name="maximize-2" size={13} color={colors.amberText} />
-          <T variant="label" color={colors.amberText}>
-            {t('Watch screen')}
-          </T>
+      {p.screen && onOpenScreen && (
+        <View style={[styles.tag, { position: 'absolute', top: compact ? 6 : 10, end: compact ? 6 : 10, backgroundColor: colors.amberTint }]}>
+          <Icon name={watching ? 'eye-off' : 'monitor'} size={13} color={colors.amberText} />
+          {(!compact || width >= 160) && (
+            <T variant="label" color={colors.amberText} numberOfLines={1}>
+              {watching ? t('Stop watching') : t('Watch screen')}
+            </T>
+          )}
         </View>
       )}
       {/* A raised hand shows on the tile so everyone can see who wants to speak. */}
@@ -2190,6 +2284,8 @@ function ScreenStage({
   version,
   padStyle,
   fullWidth,
+  shownId,
+  onToggleScreen,
 }: {
   stream: MediaStream | null | undefined;
   ownerName: string;
@@ -2198,6 +2294,9 @@ function ScreenStage({
   version: number;
   padStyle: object;
   fullWidth: boolean;
+  /** Whose screen is open: their strip tile closes it. */
+  shownId: string | null;
+  onToggleScreen: (id: string) => void;
 }) {
   const wide = useIsWide();
   // Back from another tab: the browser can leave the shared screen in its floating window, and the
@@ -2222,7 +2321,16 @@ function ScreenStage({
       showsVerticalScrollIndicator={false}
       showsHorizontalScrollIndicator={false}>
       {people.map((p) => (
-        <Tile key={p.id} p={{ ...p, screen: false }} width={stripTile.width} height={stripTile.height} version={version} compact />
+        <Tile
+          key={p.id}
+          p={p}
+          width={stripTile.width}
+          height={stripTile.height}
+          version={version}
+          compact
+          watching={p.id === shownId}
+          onOpenScreen={p.screen ? () => onToggleScreen(p.id) : undefined}
+        />
       ))}
     </ScrollView>
   );

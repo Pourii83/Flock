@@ -18,7 +18,7 @@ import {
 } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
-import { isRTL, t } from '@/lib/i18n';
+import { isRTL, num, t } from '@/lib/i18n';
 import { colors, fonts, radius, type, type TypeVariant } from '@/theme';
 
 // App-styled hover tooltip (web/desktop); platform files: tooltip.web.tsx / tooltip.tsx.
@@ -472,8 +472,13 @@ export function Chip({
       })}>
       <T variant="label" color={active ? colors.onAmber : colors.textMuted}>
         {label}
-        {count !== undefined ? ` (${count})` : ''}
       </T>
+      {/* The count is a quieter number beside the label, not in brackets (user request), as on the desktop tabs. */}
+      {count !== undefined && (
+        <T variant="labelSm" color={active ? colors.onAmber : colors.textDim} style={{ fontVariant: ['tabular-nums'], opacity: active ? 0.75 : 1 }}>
+          {num(count)}
+        </T>
+      )}
       {dot && <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.amber }} />}
     </Pressable>
   );

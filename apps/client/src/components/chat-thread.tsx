@@ -1363,7 +1363,8 @@ function SystemNote({
   const openAtTouch = (event: any) => onOpenMenu({ x: event?.nativeEvent?.pageX ?? 24, y: event?.nativeEvent?.pageY ?? 120 });
   return (
     <View style={{ alignItems: 'center', marginVertical: 8, paddingHorizontal: 24 }}>
-      <Tooltip label={t('Show the pinned message')}>
+      {/* The tooltip's box starts at the leading edge by default; a pin note sits in the middle like a call (user report). */}
+      <Tooltip label={t('Show the pinned message')} style={{ alignSelf: 'center' }}>
         <Pressable
           onPress={() => pinRef && onJumpTo(pinRef)}
           onLongPress={openAtTouch}
