@@ -299,6 +299,9 @@ export function applyTheme(next: ThemeMode) {
       [data-appear='down'] { animation-name: flock-appear-down; }
       /* Inside a scrolling box a rise overflows it for a moment (a scrollbar flashed and the box narrowed). */
       [data-appear='fade'] { animation-name: flock-fade; }
+      /* A sideways row held with the mouse (the chat filters): open hand, then closed while dragging. */
+      [data-hdrag='grab'], [data-hdrag='grab'] * { cursor: grab !important; }
+      [data-hdrag='grabbing'], [data-hdrag='grabbing'] * { cursor: grabbing !important; }
       @keyframes flock-fade { from { opacity: 0; } to { opacity: 1; } }
       @keyframes flock-appear { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
       @keyframes flock-appear-down { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }

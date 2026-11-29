@@ -390,6 +390,9 @@ function ChipRow({
     const onDown = (event: PointerEvent) => {
       if (event.pointerType !== 'mouse' || event.button !== 0 || node.scrollWidth <= node.clientWidth + 1) return;
       drag = { x: event.clientX, left: node.scrollLeft, moved: false };
+      // Held: an open hand; moving: a closed one (user request). The attribute's CSS (theme.ts) wins over
+      // the chips' own pointer cursor.
+      node.dataset.hdrag = 'grab';
     };
     const onMove = (event: PointerEvent) => {
       if (!drag) return;
@@ -397,7 +400,7 @@ function ChipRow({
       if (!drag.moved) {
         if (Math.abs(dx) < 5) return;
         drag.moved = true;
-        node.style.cursor = 'grabbing';
+        node.dataset.hdrag = 'grabbing';
         window.getSelection()?.removeAllRanges();
       }
       node.scrollLeft = drag.left - dx;
@@ -408,7 +411,7 @@ function ChipRow({
         setTimeout(() => (swallowClick = false), 0);
       }
       drag = null;
-      node.style.cursor = '';
+      delete node.dataset.hdrag;
     };
     const onClick = (event: MouseEvent) => {
       if (!swallowClick) return;
