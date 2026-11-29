@@ -966,7 +966,9 @@ function ActiveCall() {
           style={[{ padding: 16, flexDirection: 'row', alignItems: 'flex-start', gap: 12 }, chrome]}
           pointerEvents={chromePointer}
           onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}>
-          <View style={{ flex: 1, minWidth: 0, gap: 8, alignItems: 'flex-start' }}>
+          {/* The badges sit beside the timer on one line (user request), and wrap under it only when the
+              screen is too narrow; the stage below gets the height a second line took. */}
+          <View style={{ flex: 1, minWidth: 0, gap: 8, flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
             <View style={[styles.glass, { flexDirection: 'row', alignItems: 'center', gap: 10, paddingStart: 16, paddingEnd: 6, paddingVertical: 6, maxWidth: '100%' }]}>
               <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.amber }} />
               <T variant="labelLg" style={{ fontSize: 16, fontVariant: ['tabular-nums'] }}>
