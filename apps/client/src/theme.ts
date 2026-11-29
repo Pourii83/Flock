@@ -204,14 +204,21 @@ function paintColors() {
   Object.assign(colors, PALETTES[mode]);
 }
 
-/** Changes the accent everywhere; the app root is keyed by it, like the theme mode. */
-export async function setAccent(next: string) {
+/**
+ * Changes the accent everywhere; the app root is keyed by it, like the theme mode.
+ * `sync` saves it to the account, so the user's other devices follow (the local copy is only the
+ * offline fallback). Pass false when applying a colour that came from the account already.
+ */
+export async function setAccent(next: string, sync = true) {
   if (!parseHex(next)) return;
   accent = next.startsWith('#') ? next.toUpperCase() : `#${next}`.toUpperCase();
   if (mode === 'dark' || mode === 'light') applyAccentTokens();
   paintColors();
   accentListeners.forEach((fn) => fn());
   await setItem(ACCENT_KEY, accent);
+  // Loaded lazily: a static import here would close the theme -> api -> config -> i18n -> theme
+  // cycle at module-init time and break the `fonts` export.
+  if (sync) void import('./lib/api').then(({ api }) => api.updateMe({ accent }).catch(() => {}));
 }
 
 export function useAccent() {

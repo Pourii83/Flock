@@ -182,7 +182,7 @@ export const api = {
   register: (username: string, displayName: string, password: string) =>
     request<AuthResponse>('POST', '/auth/register', { username, displayName, password }),
   me: () => request<User>('GET', '/me'),
-  updateMe: (patch: Partial<Pick<User, 'displayName' | 'bio' | 'title' | 'username'>>) => request<User>('PATCH', '/me', patch),
+  updateMe: (patch: Partial<Pick<User, 'displayName' | 'bio' | 'title' | 'username' | 'accent'>>) => request<User>('PATCH', '/me', patch),
   setAvatar: (base64: string) => request<User>('PUT', '/me/avatar', { data: base64 }),
   removeAvatar: () => request<User>('DELETE', '/me/avatar'),
   /** Directory search (the server needs 3+ characters). */

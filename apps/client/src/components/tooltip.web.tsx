@@ -34,7 +34,7 @@ export function Tooltip({
     timer.current = null;
   };
   const show = () => {
-    if (!label) return;
+    if (!label || !canHover()) return;
     clear();
     timer.current = setTimeout(() => {
       const node = anchor.current as unknown as HTMLElement | null;
@@ -100,6 +100,16 @@ export function Tooltip({
       )}
     </View>
   );
+}
+
+/**
+ * A label on hover only makes sense where there is a pointer that can hover. Phones (the PWA
+ * included) have none: tapping used to show a tooltip a moment later, over the thing just tapped
+ * (user report).
+ */
+function canHover() {
+  if (typeof window === 'undefined') return false;
+  return !window.matchMedia || window.matchMedia('(hover: hover)').matches;
 }
 
 /** Space a two-line label needs beside its control (bubble height + gap). */

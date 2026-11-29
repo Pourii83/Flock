@@ -127,8 +127,8 @@ const REACTION_SOUNDS: Record<string, { send: Note[]; receive: Note[] }> = {
     send: [{ frequency: 988, at: 0, length: 0.05, volume: 0.05, type: 'triangle' }, { frequency: 988, at: 0.09, length: 0.05, volume: 0.045, type: 'triangle' }],
     receive: [{ frequency: 784, at: 0, length: 0.05, volume: 0.035, type: 'triangle' }, { frequency: 784, at: 0.09, length: 0.05, volume: 0.03, type: 'triangle' }],
   },
-  // Idea: a bright little ping that hangs.
-  '💡': {
+  // Thumbs up: a bright little ping that hangs.
+  '👍': {
     send: [{ frequency: 1047, at: 0, length: 0.1, volume: 0.05 }, { frequency: 1568, at: 0.06, length: 0.24, volume: 0.04 }],
     receive: [{ frequency: 880, at: 0, length: 0.1, volume: 0.035 }, { frequency: 1319, at: 0.06, length: 0.2, volume: 0.03 }],
   },

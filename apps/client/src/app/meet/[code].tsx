@@ -32,9 +32,10 @@ function connectedSoon(timeoutMs = 8000) {
 }
 
 /**
- * Someone arriving by a meeting link is asked for the microphone and camera as soon as the page opens
- * (user request), not in the middle of joining. Only when the browser would still ask: once allowed or
- * refused, nothing happens. The streams are closed again at once. True when something was allowed.
+ * Someone arriving by a meeting link is asked for the microphone as soon as the page opens (user
+ * request), not in the middle of joining. The camera is not asked for here: turning the camera on
+ * inside the meeting asks for it at that moment (user request). Only when the browser would still ask;
+ * once allowed or refused, nothing happens. The stream is closed again at once.
  */
 async function askForMediaEarly(): Promise<boolean> {
   if (Platform.OS !== 'web' || typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return false;
@@ -45,24 +46,13 @@ async function askForMediaEarly(): Promise<boolean> {
       return 'prompt'; // Browsers that can't say (older Firefox, Safari): ask anyway.
     }
   };
-  const [mic, cam] = await Promise.all([state('microphone'), state('camera')]);
-  const audio = mic === 'prompt';
-  const video = cam === 'prompt';
-  if (!audio && !video) return false;
-  const open = async (constraints: MediaStreamConstraints) => {
-    const stream = await navigator.mediaDevices.getUserMedia(constraints);
-    stream.getTracks().forEach((track) => track.stop());
-  };
+  if ((await state('microphone')) !== 'prompt') return false;
   try {
-    await open({ audio, video });
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((track) => track.stop());
     return true;
   } catch {
-    // No camera on this device, or the camera was refused: the microphone alone still matters.
-    if (!audio || !video) return false;
-    return open({ audio: true }).then(
-      () => true,
-      () => false,
-    );
+    return false;
   }
 }
 

@@ -80,6 +80,12 @@ function buildRows(messages: Message[]): Row[] {
   return rows.reverse(); // inverted list
 }
 
+/**
+ * Where each chat was left, by offset from the newest message (the list is inverted). Switching to
+ * another chat and back returns to the same place instead of jumping to the bottom (user request).
+ */
+const savedScroll = new Map<string, number>();
+
 export function ChatThread({
   conversationId,
   variant,
@@ -127,6 +133,10 @@ export function ChatThread({
   const [forwardOpen, setForwardOpen] = useState(false);
   const listRef = useRef<FlatList<Row>>(null);
   const scrollRetry = useRef(0);
+  // The live offset (0 = the newest message) and where a jump took the reader from.
+  const scrollOffset = useRef(0);
+  const jumpOrigin = useRef<number | null>(null);
+  const restoredScroll = useRef(false);
   const timers = useRef<{ highlight?: ReturnType<typeof setTimeout>; error?: ReturnType<typeof setTimeout>; settle?: ReturnType<typeof setTimeout>[] }>({});
 
   // Parents key this component by conversationId, so local state resets on switch.
@@ -264,12 +274,15 @@ export function ChatThread({
 
   /** Jumps to a message: pages older history in (bounded) until it is loaded, then highlights it. */
   const jumpTo = async (messageId: string, quote?: string) => {
+    // A jump asked for on opening ("Show in chat", a search hit) wins over returning to the saved spot.
+    restoredScroll.current = true;
     const found = await chatStore.findMessage(conversationId, messageId).catch(() => null);
     const loaded = found && (chatStore.state.messages[conversationId] ?? []).some((m) => m.id === messageId);
     if (!loaded) {
       showError(t('Message not found'));
       return;
     }
+    jumpOrigin.current = scrollOffset.current;
     setHighlightId(messageId);
     setHighlightQuote(quote ?? null);
     clearTimeout(timers.current.highlight);
@@ -308,6 +321,29 @@ export function ChatThread({
     return () => clearTimeout(id);
   }, [pendingJump, rows]);
   useEffect(() => () => timers.current.settle?.forEach(clearTimeout), []);
+  // Back into a chat that was left scrolled up: return to that spot, not to the newest message. The
+  // list keeps growing as rows lay out, so aim again a few times; a drag cancels it.
+  useEffect(() => {
+    if (!loadedMessages || restoredScroll.current) return;
+    const y = savedScroll.get(conversationId) ?? 0;
+    restoredScroll.current = true;
+    if (y < 24) return;
+    const aim = (animated: boolean) => {
+      try {
+        listRef.current?.scrollToOffset({ offset: y, animated });
+      } catch {
+        // Not measured yet; the next attempt (or onScrollToIndexFailed) takes it.
+      }
+    };
+    timers.current.settle?.forEach(clearTimeout);
+    timers.current.settle = [
+      setTimeout(() => aim(false), 0),
+      setTimeout(() => aim(false), 120),
+      setTimeout(() => aim(false), 320),
+    ];
+    return () => timers.current.settle?.forEach(clearTimeout);
+  }, [loadedMessages, conversationId]);
+
   // "Show in chat" from the info panel's tabs: jump when asked (or right away for a request that
   // was waiting while the phone's info page was open).
   const jumpRef = useRef(jumpTo);
@@ -429,7 +465,10 @@ export function ChatThread({
           onViewableItemsChanged={onViewable}
           viewabilityConfig={{ itemVisiblePercentThreshold: 10 }}
           onScroll={(e) => {
-            setScrolledUp(e.nativeEvent.contentOffset.y > 120);
+            const y = e.nativeEvent.contentOffset.y;
+            scrollOffset.current = y;
+            savedScroll.set(conversationId, y);
+            setScrolledUp(y > 120);
             noteScroll();
           }}
           onScrollBeginDrag={() => timers.current.settle?.forEach(clearTimeout)}
@@ -493,10 +532,23 @@ export function ChatThread({
         </View>
       )}
       {/* Read back in the history: one tap returns to the newest message. */}
-      {loadedMessages && <JumpToNewest visible={scrolledUp && scrolling} onPress={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })} />}
+      {loadedMessages && (
+        <JumpToNewest
+          visible={scrolledUp && scrolling}
+          onPress={() => {
+            // After a reply/quote jump, the first press goes back to the message the jump started
+            // from; pressing again goes to the newest message (user request).
+            const back = jumpOrigin.current;
+            jumpOrigin.current = null;
+            listRef.current?.scrollToOffset({ offset: back ?? 0, animated: true });
+          }}
+        />
+      )}
       <TypingIndicator conversation={conversation} />
       {conversation.blocked ? (
         <BlockedBar conversation={conversation} />
+      ) : conversation.blockedByPeer ? (
+        <BlockedBar conversation={conversation} side="peer" />
       ) : canPost ? (
         <Composer
           conversation={conversation}
@@ -674,8 +726,11 @@ function RecordHalo({ level, paused, size = 52, reach = 0.55, corner }: { level:
   );
 }
 
-/** Replaces the composer in a one-to-one chat with someone I blocked. */
-function BlockedBar({ conversation }: { conversation: Conversation }) {
+/**
+ * Replaces the composer in a one-to-one chat with someone I blocked, or with someone who blocked me
+ * (the blocked side is told plainly now, so it knows why its messages go nowhere).
+ */
+function BlockedBar({ conversation, side = 'me' }: { conversation: Conversation; side?: 'me' | 'peer' }) {
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const peer = conversation.members.find((m) => m.id !== user?.id);
@@ -706,9 +761,9 @@ function BlockedBar({ conversation }: { conversation: Conversation }) {
       }}>
       <Icon name="slash" size={16} color={colors.textMuted} />
       <T variant="body" color={colors.textMuted}>
-        {t('You blocked {name}', { name: conversation.name })}
+        {side === 'me' ? t('You blocked {name}', { name: conversation.name }) : t('{name} blocked you', { name: conversation.name })}
       </T>
-      <Button title={t('Unblock')} size="sm" variant="ghost" onPress={() => void unblock()} loading={busy} />
+      {side === 'me' && <Button title={t('Unblock')} size="sm" variant="ghost" onPress={() => void unblock()} loading={busy} />}
     </View>
   );
 }
@@ -831,16 +886,14 @@ function PinnedBanner({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 10,
-        // A floating card under the header with an amber strip on its leading edge (Stitch).
-        marginHorizontal: 10,
-        marginTop: 8,
-        paddingStart: 14,
+        // A full-width bar under the header, in line with the call banner instead of a floating card
+        // pushed in from both sides (user request), with the amber strip on its leading edge.
+        paddingStart: 16,
         paddingEnd: 8,
-        paddingVertical: 4,
-        borderRadius: radius.md + 4,
+        paddingVertical: 8,
         backgroundColor: colors.panel,
-        borderWidth: 1,
-        borderColor: colors.border,
+        borderBottomWidth: 1,
+        borderBottomColor: colors.surfaceHigh,
         borderStartWidth: 3,
         borderStartColor: colors.amber,
       }}>
@@ -1039,6 +1092,8 @@ function useStatusLine(conversation: Conversation) {
     return { text: t('{names} typing…', { names: names.join('، ') }), color: colors.amber, dot: false };
   }
   if (conversation.type === 'direct') {
+    // A block hides presence both ways: no "Active now" and no last seen, whichever side blocked.
+    if (conversation.blocked || conversation.blockedByPeer) return { text: '', color: colors.textMuted, dot: false };
     const peer = others[0];
     return { text: lastSeenLabel(!!peer?.online, peer?.lastSeen ?? null), color: peer?.online ? colors.teal : colors.textMuted, dot: !!peer?.online };
   }
@@ -2449,13 +2504,14 @@ function Composer({
     const body = text.trim();
     if (!body) return;
     setText('');
-    setEmojiOpen(false);
     chatStore.notifyTyping(conversation.id, false);
     chatStore.send(conversation.id, body, replyTo, replyQuote);
     onClearReply();
     onSent?.();
-    // On phones the emoji panel stays closed and the keyboard stays up for the next message.
-    inputRef.current?.focus();
+    // Desktop keeps the box focused for the next message. Phones: an open emoji panel stays open after
+    // sending, so the system keyboard doesn't pop up under it (user report); only the keyboard case
+    // refocuses the box.
+    if (desktop || !emojiOpen) inputRef.current?.focus();
   };
 
   // Ctrl+V with an image on the clipboard stages it for a caption. Web only: native TextInput has  // no paste event. Clipboards holding text too (Word, Excel) paste as text.
@@ -2987,7 +3043,10 @@ const lineBox = { height: 50, flexDirection: 'row', alignItems: 'center' } as co
 const COMPOSER_BORDER = 1.5;
 const COMPOSER_GAP = (lineBox.height - 44) / 2 + COMPOSER_BORDER;
 const COMPOSER_PAD = COMPOSER_GAP - COMPOSER_BORDER;
-const COMPOSER_INNER_RADIUS = nestedRadius(radius.lg, COMPOSER_GAP);
+// The composer's buttons take the same corner as every other square control (the "+" in the chat list,
+// the header buttons): one radius for one design, instead of a nearly-round square sitting next to a
+// squarer one (user report).
+const COMPOSER_INNER_RADIUS = radius.lg;
 
 /** What the composer shows when editing: a photo's caption (empty when it only has the file name). */
 function editableText(m: Message) {

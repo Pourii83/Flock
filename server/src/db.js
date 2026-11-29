@@ -113,6 +113,9 @@ export async function migrate() {
     ALTER TABLE conversations ADD COLUMN IF NOT EXISTS secret_initiator_device UUID REFERENCES device_keys(id) ON DELETE SET NULL;
     ALTER TABLE conversations ADD COLUMN IF NOT EXISTS secret_recipient_device UUID REFERENCES device_keys(id) ON DELETE SET NULL;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_path TEXT;
+    -- The accent colour picked in Settings lives on the account, so every device of the user shows the
+    -- same one instead of each browser keeping its own copy.
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS accent TEXT;
 
     -- Groups: profile and roles (owner = "mother admin", admin, member)
     ALTER TABLE conversations ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';

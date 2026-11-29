@@ -61,6 +61,9 @@ export function CallChatPanel({
   const [text, setText] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  // The hovered message. Tracking it on the row itself (which holds the copy button too) keeps the
+  // button from fading out the moment the pointer reaches it (user report).
+  const [hoverId, setHoverId] = useState<string | null>(null);
   const inputRef = useRef<TextInputInstance>(null);
   // Where the caret is, so an emoji goes in there and not always at the end.
   const caret = useRef({ start: 0, end: 0 });
@@ -186,7 +189,14 @@ export function CallChatPanel({
           </View>
         }
         renderItem={({ item }) => (
-          <View style={{ alignItems: item.mine ? 'flex-end' : 'flex-start' }}>
+          <View
+            style={{ alignItems: item.mine ? 'flex-end' : 'flex-start' }}
+            {...(Platform.OS === 'web'
+              ? ({
+                  onMouseEnter: () => setHoverId(item.id),
+                  onMouseLeave: () => setHoverId((current) => (current === item.id ? null : current)),
+                } as object)
+              : {})}>
             {/* Long press (phone) or right click copies the message; on a desktop a copy button shows on hover. */}
             <Pressable
               onLongPress={() => copy(item.id, item.text)}
@@ -201,7 +211,9 @@ export function CallChatPanel({
                   } as object)
                 : {})}
               style={{ maxWidth: '85%', flexDirection: item.mine ? 'row-reverse' : 'row', alignItems: 'center', gap: 4 }}>
-              {({ hovered }: any) => (
+              {(() => {
+                const shown = hoverId === item.id || copiedId === item.id;
+                return (
                 <>
                   <View
                     style={{
@@ -221,14 +233,23 @@ export function CallChatPanel({
                     </LinkedText>
                   </View>
                   {Platform.OS === 'web' && wide && (
-                    <View style={{ opacity: hovered ? 1 : 0, transition: 'opacity 140ms ease' } as object}>
+                    <View
+                      style={
+                        {
+                          opacity: shown ? 1 : 0,
+                          transition: 'opacity 140ms ease',
+                          // An invisible button must not swallow the hover either.
+                          pointerEvents: shown ? 'auto' : 'none',
+                        } as object
+                      }>
                       <Tooltip label={t('Copy text')}>
                         <IconButton name="copy" label={t('Copy text')} onPress={() => copy(item.id, item.text)} size={28} iconSize={14} color={colors.textMuted} />
                       </Tooltip>
                     </View>
                   )}
                 </>
-              )}
+                );
+              })()}
             </Pressable>
             <T variant="labelSm" color={copiedId === item.id ? colors.amberText : colors.textDim} style={{ marginTop: 2, paddingHorizontal: 4 }}>
               {copiedId === item.id ? t('Copied') : clock(item.at)}

@@ -21,6 +21,7 @@ import { Avatar, ConversationAvatar } from './avatar';
 import { Button, HandIcon, Icon, T, Tooltip, type IconName, UnreadBadge } from './ui';
 import type { User } from '@/lib/types';
 import { CallChatPanel } from './call-chat';
+import { EmojiPicker } from './emoji-picker';
 import { TypingDots } from './typing-dots';
 import { RemoteAudio } from './remote-audio';
 import { Slider } from './slider';
@@ -29,7 +30,7 @@ import { isRTL, num, t } from '@/lib/i18n';
 import { playTestTone } from '@/lib/test-tone';
 import { LevelMeter } from './call/level-meter';
 
-const REACTIONS = ['❤️', '👏', '💡', '🔥', '✨'];
+const REACTIONS = ['❤️', '👏', '👍', '🔥', '✨'];
 
 /** Width of the call chat when it is pinned beside the stage. */
 const CALL_CHAT_DOCK_WIDTH = 340;
@@ -797,10 +798,11 @@ function ActiveCall() {
     );
   }
 
-  // A shared screen goes to the middle by itself; the minimize button on it hides it until someone else shares.
+  // A share doesn't take the stage by itself (user request, like Discord): the call stays on screen, and
+  // the stream opens from the sharer's own tile — tap it again (or press it after they stop) to close it.
+  // My own share is opened the same way, from my tile, and closes by itself when I stop sharing.
   const sharers = [...call.remotes.filter((r) => r.screen && hasVideo(r)).map((r) => r.userId), ...(call.sharingScreen ? ['local'] : [])];
-  const [dismissedScreen, setDismissedScreen] = useState<string | null>(null);
-  const shownScreen = focusedScreen && sharers.includes(focusedScreen) ? focusedScreen : (sharers.find((id) => id !== dismissedScreen) ?? null);
+  const shownScreen = focusedScreen && sharers.includes(focusedScreen) ? focusedScreen : null;
   const shownRemote = call.remotes.find((r) => r.userId === shownScreen);
   // A full-width shared screen takes the whole stage: the people strip collapses and is not shown,
   // so the viewer can watch the stream without the tiles beside it.
@@ -923,10 +925,7 @@ function ActiveCall() {
             version={call.mediaVersion}
             padStyle={stagePad}
             onFlip={flipOnTile ? flipCamera : undefined}
-            onOpenScreen={(id) => {
-              setDismissedScreen(null);
-              setFocusedScreen(id);
-            }}
+            onOpenScreen={(id) => setFocusedScreen((current) => (current === id ? null : id))}
           />
         )}
       </Pressable>
@@ -1014,14 +1013,14 @@ function ActiveCall() {
                   {wide && <T variant="label">{fullWidth ? t('Show participants') : t('Full width')}</T>}
                 </Pressable>
               </Tooltip>
-              <Tooltip label={t('Close focused screen')} side="bottom">
+              {/* The strip beside a shared screen has no tile to tap, so the stream closes from here. */}
+              <Tooltip label={t('Stop watching')} side="bottom">
                 <Pressable
                   onPress={() => {
-                    setDismissedScreen(shownScreen);
                     setFocusedScreen(null);
                     setFullWidthSharer(null);
                   }}
-                  accessibilityLabel={t('Close focused screen')}
+                  accessibilityLabel={t('Stop watching')}
                   style={({ hovered }: any) => [styles.glass, { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' }, hovered ? { backgroundColor: colors.surfaceHighest } : null]}>
                   <Icon name="minimize-2" size={18} />
                 </Pressable>
@@ -1530,7 +1529,10 @@ function useAnchor() {
   return [x, ref, measure] as const;
 }
 
-/** The reaction emoji, shown only while the smile button is open; picking one closes it. */
+/**
+ * The reaction emoji, shown only while the smile button is open; picking one closes it. "+" swaps in the
+ * full emoji list without a frame of its own: the Popover already draws one (user report: two boxes).
+ */
 function ReactionsPopover({
   onPick,
   onClose,
@@ -1544,26 +1546,51 @@ function ReactionsPopover({
   anchorX: number | null;
   stageWidth: number;
 }) {
+  // "+" opens the full emoji list: any emoji can be sent, and the rest use the default reaction sound.
+  const [more, setMore] = useState(false);
   return (
-    <Popover onClose={onClose} bottom={bottom} anchorX={anchorX} stageWidth={stageWidth} width={Math.min(340, 62 * REACTIONS.length)}>
-      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 2 }}>
-        {REACTIONS.map((e) => (
-          <Tooltip key={e} label={t('React with {emoji}', { emoji: e })}>
+    <Popover
+      onClose={onClose}
+      bottom={bottom}
+      anchorX={anchorX}
+      stageWidth={stageWidth}
+      flush={more}
+      width={more ? Math.min(380, Math.max(260, (stageWidth || 400) - 24)) : Math.min(380, 62 * REACTIONS.length + 46)}>
+      {more ? (
+        <EmojiPicker onPick={(emoji) => onPick(emoji)} onClose={() => setMore(false)} closeOnPick maxHeight={240} framed={false} style={{ maxWidth: '100%' }} />
+      ) : (
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 2 }}>
+          {REACTIONS.map((e) => (
+            <Tooltip key={e} label={t('React with {emoji}', { emoji: e })}>
+              <Pressable
+                accessibilityLabel={t('React with {emoji}', { emoji: e })}
+                onPress={() => onPick(e)}
+                style={({ pressed, hovered }: any) => ({
+                  paddingHorizontal: 11,
+                  paddingVertical: 6,
+                  borderRadius: radius.pill,
+                  backgroundColor: pressed || hovered ? colors.surfaceHighest : 'transparent',
+                  transform: [{ scale: pressed ? 1.15 : 1 }],
+                })}>
+                <T style={{ fontSize: 24 }}>{e}</T>
+              </Pressable>
+            </Tooltip>
+          ))}
+          <Tooltip label={t('More reactions')}>
             <Pressable
-              accessibilityLabel={t('React with {emoji}', { emoji: e })}
-              onPress={() => onPick(e)}
+              accessibilityLabel={t('More reactions')}
+              onPress={() => setMore(true)}
               style={({ pressed, hovered }: any) => ({
                 paddingHorizontal: 11,
                 paddingVertical: 6,
                 borderRadius: radius.pill,
                 backgroundColor: pressed || hovered ? colors.surfaceHighest : 'transparent',
-                transform: [{ scale: pressed ? 1.15 : 1 }],
               })}>
-              <T style={{ fontSize: 24 }}>{e}</T>
+              <Icon name="plus" size={20} color={colors.textMuted} />
             </Pressable>
           </Tooltip>
-        ))}
-      </View>
+        </View>
+      )}
     </Popover>
   );
 }
@@ -1813,12 +1840,17 @@ function DockPill({ icon, hand, label, active, onPress }: { icon?: IconName; han
 
 /** Phone overflow sheet (Stitch): quick reactions on top, then the other controls as two-column tiles. */
 function MoreSheet({ items, onClose, bottom, onReact }: { items: MenuItem[]; onClose: () => void; bottom: number; onReact: (emoji: string) => void }) {
+  // "+" opens the full emoji list: any emoji can be sent, and the rest use the default reaction sound.
+  const [more, setMore] = useState(false);
   return (
     <Popover onClose={onClose} bottom={bottom}>
       <View style={{ gap: 12 }}>
         <T variant="overline" color={colors.textMuted} style={{ textTransform: 'uppercase', paddingHorizontal: 2 }}>
           {t('Quick reaction')}
         </T>
+        {more ? (
+          <EmojiPicker onPick={(emoji) => onReact(emoji)} onClose={() => setMore(false)} closeOnPick maxHeight={240} framed={false} style={{ maxWidth: '100%' }} />
+        ) : (
         <View style={{ flexDirection: 'row', gap: 6, padding: 6, borderRadius: radius.lg, backgroundColor: colors.canvas }}>
           {REACTIONS.map((e) => (
             <Pressable
@@ -1836,7 +1868,20 @@ function MoreSheet({ items, onClose, bottom, onReact }: { items: MenuItem[]; onC
               <T style={{ fontSize: 22, lineHeight: 28 }}>{e}</T>
             </Pressable>
           ))}
+          <Pressable
+            accessibilityLabel={t('More reactions')}
+            onPress={() => setMore(true)}
+            style={({ pressed, hovered }: any) => ({
+              width: 40,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderRadius: radius.md + 2,
+              backgroundColor: pressed || hovered ? colors.surfaceHighest : colors.surfaceHigh,
+            })}>
+            <Icon name="plus" size={19} color={colors.textMuted} />
+          </Pressable>
         </View>
+        )}
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
           {items.map((item) => (
             <Pressable
@@ -1890,6 +1935,7 @@ function Popover({
   anchorX,
   stageWidth,
   width = 360,
+  flush = false,
   children,
 }: {
   title?: string;
@@ -1898,6 +1944,8 @@ function Popover({
   anchorX?: number | null;
   stageWidth?: number;
   width?: number;
+  /** No end padding: the content scrolls itself, so the strip would only look like an empty gutter. */
+  flush?: boolean;
   children: ReactNode;
 }) {
   let placement: object | null = null;
@@ -1928,7 +1976,7 @@ function Popover({
           </Tooltip>
         </View>
       )}
-      <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 14, paddingEnd: 12 }}>
+      <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 14, paddingEnd: flush ? 0 : 12 }}>
         {children}
       </ScrollView>
     </View>
@@ -1994,7 +2042,7 @@ function Tile({ p, width, height, version, compact, onOpenScreen, onFlip }: { p:
         <View style={[styles.tag, { position: 'absolute', top: 10, end: 10, backgroundColor: colors.amberTint }]}>
           <Icon name="maximize-2" size={13} color={colors.amberText} />
           <T variant="label" color={colors.amberText}>
-            {t('Open screen')}
+            {t('Watch screen')}
           </T>
         </View>
       )}

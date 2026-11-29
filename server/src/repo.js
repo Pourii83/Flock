@@ -21,7 +21,9 @@ export function publicUser(row) {
 
 /** The signed-in user's own view of their account (adds what only they should know). */
 export const selfUser = (row) =>
-  row ? { ...publicUser(row), isAdmin: !!row.is_admin, mustChangePassword: !!row.must_change_password } : null;
+  row
+    ? { ...publicUser(row), isAdmin: !!row.is_admin, mustChangePassword: !!row.must_change_password, accent: row.accent ?? null }
+    : null;
 
 export const getUserRow = (id) => (isUuid(id) ? one('SELECT * FROM users WHERE id = $1', [id]) : null);
 export const getUserByUsername = (username) =>
@@ -42,12 +44,12 @@ export const setPassword = (id, passwordHash) =>
 export const mustChangePassword = async (id) =>
   !!(await one('SELECT must_change_password FROM users WHERE id = $1', [id]))?.must_change_password;
 
-export async function updateUser(id, { displayName, bio, title, username }) {
+export async function updateUser(id, { displayName, bio, title, username, accent }) {
   return one(
     `UPDATE users SET display_name = COALESCE($2, display_name), bio = COALESCE($3, bio), title = COALESCE($4, title),
-       username = COALESCE($5, username)
+       username = COALESCE($5, username), accent = COALESCE($6, accent)
      WHERE id = $1 RETURNING *`,
-    [id, displayName ?? null, bio ?? null, title ?? null, username ?? null],
+    [id, displayName ?? null, bio ?? null, title ?? null, username ?? null, accent ?? null],
   );
 }
 
@@ -205,7 +207,7 @@ async function loadConversations(meId, onlyId) {
   );
   if (convs.length === 0) return [];
   const ids = convs.map((c) => c.id);
-  const [memberRows, lastRows, blockRows] = await Promise.all([
+  const [memberRows, lastRows, blockRows, blockedRows] = await Promise.all([
     query(
       `SELECT m.conversation_id, m.last_read_at AS member_read_at, m.role AS member_role, m.joined_at AS member_joined_at, u.*
        FROM members m JOIN users u ON u.id = m.user_id WHERE m.conversation_id = ANY($1::uuid[])
@@ -224,8 +226,10 @@ async function loadConversations(meId, onlyId) {
       [ids],
     ),
     query('SELECT blocked_id FROM user_blocks WHERE blocker_id = $1', [meId]),
+    query('SELECT blocker_id FROM user_blocks WHERE blocked_id = $1', [meId]),
   ]);
   const blockedByMe = new Set(blockRows.map((r) => r.blocked_id));
+  const blockedByThem = new Set(blockedRows.map((r) => r.blocker_id));
   return convs.map((c) => {
     const members = memberRows.filter((m) => m.conversation_id === c.id);
     const others = members.filter((m) => m.id !== meId);
@@ -241,9 +245,19 @@ async function loadConversations(meId, onlyId) {
           ? others[0]?.display_name ?? 'Unknown'
           : c.name || others.map((o) => o.display_name).join(', '),
       // Channel subscribers only see the channel's owner and admins (and themselves), never each other.
+      // A block hides presence both ways, in every shared chat: someone who is blocked doesn't get to
+      // watch when the blocker was last online (user request), and the blocker doesn't need it either.
+      // Presence events skip blocked pairs too (realtime.js), so a group never shows a stale "online".
       members: members
         .filter((m) => c.type !== 'channel' || c.my_role !== 'member' || m.member_role !== 'member' || m.id === meId)
-        .map((m) => ({ ...publicUser(m), role: m.member_role, readAt: m.member_read_at })),
+        .map((m) => ({
+          ...publicUser(m),
+          ...(m.id !== meId && (blockedByMe.has(m.id) || blockedByThem.has(m.id))
+            ? { online: false, lastSeen: null }
+            : null),
+          role: m.member_role,
+          readAt: m.member_read_at,
+        })),
       memberCount: members.length,
       description: c.description ?? '',
       // Secret chats: the two device keys messages are encrypted between (recipient set once accepted).
@@ -258,8 +272,10 @@ async function loadConversations(meId, onlyId) {
         : null,
       avatarUrl: c.avatar_path ? `/api/avatars/${c.avatar_path}` : null,
       myRole: c.my_role,
-      // Direct chats: I blocked the other person (whether they blocked me is never revealed).
+      // Direct chats: I blocked the other person, and whether they blocked me. The blocked side is told
+      // plainly (user request), so the chat says so instead of pretending everything is normal.
       blocked: c.type === 'direct' && !c.saved && !!others[0] && blockedByMe.has(others[0].id),
+      blockedByPeer: c.type === 'direct' && !c.saved && !!others[0] && blockedByThem.has(others[0].id),
       lastMessage: serializeMessage(last),
       unreadCount: Number(c.unread),
       pinned: c.pinned,
@@ -389,6 +405,21 @@ export async function setBlocked(blockerId, blockedId, on) {
   } else {
     await query('DELETE FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2', [blockerId, blockedId]);
   }
+}
+
+/** True when `blockerId` has blocked `blockedId` (one direction only). */
+export async function blockedBy(blockerId, blockedId) {
+  return !!(await one('SELECT 1 FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2 LIMIT 1', [blockerId, blockedId]));
+}
+
+/** Everyone in a block with `userId`, whichever side blocked: they don't see each other's presence. */
+export async function blockPeers(userId) {
+  const rows = await query(
+    `SELECT blocked_id AS id FROM user_blocks WHERE blocker_id = $1
+     UNION SELECT blocker_id AS id FROM user_blocks WHERE blocked_id = $1`,
+    [userId],
+  );
+  return new Set(rows.map((r) => r.id));
 }
 
 /** True when either of the two users has blocked the other. */

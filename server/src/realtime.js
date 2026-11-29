@@ -38,7 +38,9 @@ export function createRealtime(httpServer, corsOrigin) {
 
   async function broadcastPresence(userId, online) {
     const payload = { userId, online, lastSeen: Date.now() };
-    for (const uid of await contactsOf(userId)) io.to(userRoom(uid)).emit('presence', payload);
+    // A block hides presence both ways (the chat list already sends them offline, with no last seen).
+    const [contacts, blocked] = await Promise.all([contactsOf(userId), repo.blockPeers(userId)]);
+    for (const uid of contacts) if (!blocked.has(uid)) io.to(userRoom(uid)).emit('presence', payload);
   }
 
   const callState = (callId, c) => ({
@@ -505,7 +507,9 @@ export function createRealtime(httpServer, corsOrigin) {
       io.in(userRoom(userId)).disconnectSockets(true);
     },
     async broadcastUser(user) {
-      for (const uid of await contactsOf(user.id)) io.to(userRoom(uid)).emit('user:updated', user);
+      const [contacts, blocked] = await Promise.all([contactsOf(user.id), repo.blockPeers(user.id)]);
+      const hidden = { ...user, online: false, lastSeen: null };
+      for (const uid of contacts) io.to(userRoom(uid)).emit('user:updated', blocked.has(uid) ? hidden : user);
     },
   };
 }

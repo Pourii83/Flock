@@ -5,6 +5,7 @@ import { getApiUrl, loadServerUrl, setServerUrl } from '@/lib/config';
 import { dropPush, syncPush } from '@/lib/notifications';
 import { getItem, setItem } from '@/lib/storage';
 import type { User } from '@/lib/types';
+import { setAccent } from '@/theme';
 import { chatStore } from './chat-store';
 import { stopVoice } from './voice';
 
@@ -48,6 +49,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await setItem(USER_KEY, nextToken && nextUser ? JSON.stringify(nextUser) : null);
     setToken(nextToken);
     setUser(nextUser);
+    // The accent saved with the account wins over this browser's copy: it follows the user's devices.
+    if (nextUser?.accent) void setAccent(nextUser.accent, false);
     // An account that must pick a new password first gets no chats, socket or notifications yet.
     if (nextToken && nextUser && !nextUser.mustChangePassword) {
       chatStore.start(nextToken, nextUser);

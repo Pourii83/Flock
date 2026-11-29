@@ -11,6 +11,8 @@ export type User = {
   lastSeen: number | null;
   /** Only on my own account: I'm the server admin. */
   isAdmin?: boolean;
+  /** Only on my own account: the accent colour saved with the profile, so every device matches. */
+  accent?: string | null;
   /** Made by the admin with "change password after first sign-in": nothing else works until then. */
   mustChangePassword?: boolean;
 };
@@ -124,6 +126,8 @@ export type Conversation = {
   myRole: GroupRole | null;
   /** Direct chats: I blocked the other person. */
   blocked?: boolean;
+  /** Direct chats: the other person blocked me. */
+  blockedByPeer?: boolean;
   /** Everyone in the group or channel (the members list can be shorter: channel subscribers don't see each other). */
   memberCount?: number;
   lastMessage: Message | null;

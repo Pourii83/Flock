@@ -22,7 +22,7 @@ import { VoiceBar } from './voice-bar';
 import { ConnectionBanner, MobileHeader } from './shell';
 import { t, num, isRTL } from '@/lib/i18n';
 
-type Filter = 'all' | 'unread' | 'groups' | 'channels';
+type Filter = 'all' | 'unread' | 'people' | 'groups' | 'channels';
 
 /** Window coordinates of a press. react-native-web exposes clientX/clientY or pageX/pageY. */
 function pressPoint(event: any): { x: number; y: number } {
@@ -46,6 +46,7 @@ function useFilteredConversations(query: string, filter: Filter) {
     const q = query.trim().toLowerCase();
     return conversations.filter((c) => {
       if (filter === 'unread' && c.unreadCount === 0) return false;
+      if (filter === 'people' && (c.type !== 'direct' || isSavedConversation(c))) return false;
       if (filter === 'groups' && c.type !== 'group') return false;
       if (filter === 'channels' && c.type !== 'channel') return false;
       if (!q) return true;
@@ -488,6 +489,7 @@ export function ChatList({
   const all = useChat((s) => s.conversations);
   const list = useFilteredConversations(query, filter);
   const unreadCount = all.filter((c) => c.unreadCount > 0).length;
+  const peopleCount = all.filter((c) => c.type === 'direct' && !isSavedConversation(c)).length;
   const groupCount = all.filter((c) => c.type === 'group').length;
   const channelCount = all.filter((c) => c.type === 'channel').length;
   const desktop = variant === 'desktop';
@@ -554,6 +556,7 @@ export function ChatList({
     <ChipRow desktop={desktop}>
       <Chip label={t('All')} count={all.length} active={filter === 'all'} onPress={() => setFilter('all')} />
       <Chip label={t('Unread')} dot={unreadCount > 0} active={filter === 'unread'} onPress={() => setFilter('unread')} />
+      <Chip label={t('People')} count={peopleCount} active={filter === 'people'} onPress={() => setFilter('people')} />
       <Chip label={t('Groups')} count={groupCount} active={filter === 'groups'} onPress={() => setFilter('groups')} />
       <Chip label={t('Channels')} count={channelCount} active={filter === 'channels'} onPress={() => setFilter('channels')} />
     </ChipRow>
@@ -590,6 +593,7 @@ export function ChatList({
         tabs={[
           { id: 'all', label: t('All'), count: all.length },
           { id: 'unread', label: t('Unread'), badge: unreadCount },
+          { id: 'people', label: t('People'), count: peopleCount },
           { id: 'groups', label: t('Groups'), count: groupCount },
           { id: 'channels', label: t('Channels'), count: channelCount },
         ]}

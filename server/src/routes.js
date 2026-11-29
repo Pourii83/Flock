@@ -267,6 +267,10 @@ export function createRouter(realtime) {
 
   r.patch('/me', async (req, res) => {
     const { displayName, bio, title, username } = req.body || {};
+    // The accent colour is part of the account (Settings keeps every device in step).
+    const rawAccent = req.body?.accent;
+    const accent = typeof rawAccent === 'string' ? rawAccent.trim().toUpperCase() : undefined;
+    if (accent !== undefined && !/^#[0-9A-F]{6}$/.test(accent)) return res.status(400).json({ error: 'An accent colour looks like #RRGGBB' });
     if (username !== undefined) {
       if (typeof username !== 'string' || !USERNAME_RE.test(username))
         return res.status(400).json({ error: 'Usernames are 3–24 letters, numbers, _ or .' });
@@ -280,6 +284,7 @@ export function createRouter(realtime) {
         bio: bio?.slice(0, 280),
         title: title?.slice(0, 60),
         username,
+        accent,
       });
     } catch (e) {
       // Lost a race for the same name against another sign-up or rename.
@@ -320,6 +325,8 @@ export function createRouter(realtime) {
   r.get('/users/:id', async (req, res) => {
     const user = repo.publicUser(await repo.getUserRow(req.params.id));
     if (!user) return res.status(404).json({ error: 'Not found' });
+    // A block hides presence both ways, here as in the chat list.
+    if (user.id !== req.userId && (await repo.eitherBlocked(req.userId, user.id))) return res.json({ ...user, online: false, lastSeen: null });
     res.json(user);
   });
 
@@ -472,7 +479,7 @@ export function createRouter(realtime) {
     const [srcConv, targetConv] = await Promise.all([repo.getConversationRow(src.conversation_id), repo.getConversationRow(targetId)]);
     if (!targetConv) return res.status(404).json({ error: 'Conversation not found' });
     if (await postingBlocked(targetId, req.userId)) return res.status(403).json({ error: CHANNEL_READ_ONLY });
-    if (await repo.directBlocked(targetId, req.userId)) return res.status(403).json({ error: BLOCKED });
+    if (await repo.directBlocked(targetId, req.userId)) return res.status(403).json({ error: await blockedError(targetId, req.userId) });
     if (srcConv?.secret || targetConv.secret) return res.status(400).json({ error: 'Forwarding is not available in secret chats' });
     let attachment = null;
     if (src.attachment_name) {
@@ -577,7 +584,8 @@ export function createRouter(realtime) {
     const on = req.body?.on !== false;
     await repo.setBlocked(req.userId, target.id, on);
     const directId = await repo.directConversationId(req.userId, target.id);
-    if (directId) await realtime.notifyConversationTo(directId, req.userId);
+    // Both sides get the refreshed chat: the blocked person is told, and both lose the presence line.
+    if (directId) await realtime.notifyConversation(directId);
     res.json({ blocked: on });
   });
 
@@ -624,14 +632,23 @@ export function createRouter(realtime) {
     return !role || repo.ROLE_RANK[role] < repo.ROLE_RANK.admin;
   }
   const CHANNEL_READ_ONLY = 'Only channel admins can post here';
-  // Same answer whichever side blocked, so a blocked person can't tell they were blocked.
   const BLOCKED = 'You can’t send messages to this person';
+  // The blocked person is told plainly that they were blocked (user request).
+  const BLOCKED_BY_PEER = 'This person blocked you';
+  /** The right refusal for the side that is asking: my own block, or theirs. */
+  async function blockedError(conversationId, userId) {
+    const conv = await repo.getConversationRow(conversationId);
+    if (conv?.type !== 'direct') return BLOCKED;
+    const peer = (await repo.memberIds(conversationId)).find((id) => id !== userId);
+    if (peer && (await repo.blockedBy(peer, userId))) return BLOCKED_BY_PEER;
+    return BLOCKED;
+  }
   /** Secret-chat files are encrypted and opened in memory on the devices, so they stay small. */
   const SECRET_FILE_MAX_MB = 50;
 
   r.post('/conversations/:id/messages', member, throttle(messagesPerUser), async (req, res) => {
     if (await postingBlocked(req.params.id, req.userId)) return res.status(403).json({ error: CHANNEL_READ_ONLY });
-    if (await repo.directBlocked(req.params.id, req.userId)) return res.status(403).json({ error: BLOCKED });
+    if (await repo.directBlocked(req.params.id, req.userId)) return res.status(403).json({ error: await blockedError(req.params.id, req.userId) });
     const { body, error } = await messageText(req.params.id, req.body?.body);
     if (error) return res.status(error.status).json({ error: error.message });
     // A quoted part of the replied-to message (not in secret chats: there the server only sees ciphertext).
@@ -649,7 +666,7 @@ export function createRouter(realtime) {
     }
     if (await repo.directBlocked(req.params.id, req.userId)) {
       if (req.file) await deleteStoredFile(req.file.filename);
-      return res.status(403).json({ error: BLOCKED });
+      return res.status(403).json({ error: await blockedError(req.params.id, req.userId) });
     }
     if (!req.file) return res.status(400).json({ error: 'Choose a file to upload' });
     // Secret chats: the file arrives already encrypted on the sender's device. Its name, type, size

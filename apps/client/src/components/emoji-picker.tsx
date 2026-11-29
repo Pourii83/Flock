@@ -62,6 +62,7 @@ export function EmojiPicker({
   autoFocus = false,
   maxHeight = 264,
   style,
+  framed = true,
 }: {
   onPick: (emoji: string) => void;
   onClose?: () => void;
@@ -70,6 +71,8 @@ export function EmojiPicker({
   autoFocus?: boolean;
   maxHeight?: number;
   style?: StyleProp<ViewStyle>;
+  /** Draw the panel's own frame. False when the container (a call popover) already has one. */
+  framed?: boolean;
 }) {
   const [query, setQuery] = useState('');
   const [recents, setRecents] = useState<string[]>([]);
@@ -109,8 +112,9 @@ export function EmojiPicker({
 
   const panelWidth = width || 336;
   // The room inside the panel's padding (10 each side) and border (1 each side); the last column used
-  // to be clipped because the border and the scrollbar weren't counted (user report).
-  const gridWidth = Math.max(200, panelWidth - 22);
+  // to be clipped because the border and the scrollbar weren't counted (user report). A frameless picker
+  // has neither, so its grid may use the whole width.
+  const gridWidth = Math.max(200, panelWidth - (framed ? 22 : 0));
   const columns = Math.max(COLUMNS, Math.floor(gridWidth / MAX_CELL));
   const cell = Math.floor(gridWidth / columns);
 
@@ -153,16 +157,18 @@ export function EmojiPicker({
     <View
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
       style={[
-        {
-          width: '100%',
-          maxWidth: 380,
-          backgroundColor: colors.surface,
-          borderRadius: radius.lg,
-          borderWidth: 1,
-          borderColor: colors.surfaceHigh,
-          padding: 10,
-          gap: 8,
-        },
+        framed
+          ? {
+              width: '100%',
+              maxWidth: 380,
+              backgroundColor: colors.surface,
+              borderRadius: radius.lg,
+              borderWidth: 1,
+              borderColor: colors.surfaceHigh,
+              padding: 10,
+              gap: 8,
+            }
+          : { width: '100%', maxWidth: 380, backgroundColor: 'transparent', padding: 0, gap: 8 },
         style,
       ]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -248,7 +254,9 @@ export function EmojiPicker({
       {/* The cell size follows the panel's measured width. Until that width is known the grid isn't drawn
           (a box of the same height holds its place): drawing it at a guessed width first made every emoji
           start small and then grow, which looked like lag (user report). */}
-      {!width ? (
+      {/* Native waits for the measured width; on the web the onLayout width never arrived, leaving the
+          panel empty, so there the grid uses the default width instead. */}
+      {!width && Platform.OS !== 'web' ? (
         <View style={{ height: maxHeight }} />
       ) : (
       <FlatList
