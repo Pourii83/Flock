@@ -39,7 +39,7 @@ import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { useCalls } from '@/state/calls';
 import { chatStore, useChat, useConversation, useMessages, usePinned, usePinnedList, useTyping } from '@/state/chat-store';
-import { appear, chatSkin, clear, colors, fonts, getThemeMode, isGlass, material, nestedRadius, ownBubbleFill, radius } from '@/theme';
+import { appear, chatSkin, clear, colors, fonts, getThemeMode, isGlass, isTelegram, material, nestedRadius, ownBubbleFill, radius } from '@/theme';
 import { ChatWallpaper } from './chat-wallpaper';
 import { Avatar, ConversationAvatar, MegaphoneIcon } from './avatar';
 import { ContextMenu } from './context-menu';
@@ -124,7 +124,8 @@ export function ChatThread({
   const [menu, setMenu] = useState<{ message: Message; point: { x: number; y: number } } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   // Liquid Glass (web): the composer floats over the thread; the list keeps this much room under it.
-  const floatDock = isGlass() && Platform.OS === 'web';
+  // Telegram Web floats its composer over the wallpaper too.
+  const floatDock = (isGlass() || isTelegram()) && Platform.OS === 'web';
   const [dockHeight, setDockHeight] = useState(0);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   // The words a reply quoted from the message it jumps to: marked in that message for as long as it glows.
@@ -488,7 +489,7 @@ export function ChatThread({
             listRef.current?.scrollToOffset({ offset: Math.max(0, info.averageItemLength * info.index), animated: false });
             setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true }), 120);
           }}
-          contentContainerStyle={{ paddingHorizontal: desktop ? 32 : 14, paddingVertical: 16, paddingTop: 16 + (floatDock ? dockHeight : 0), maxWidth: desktop ? 900 : undefined, width: '100%', alignSelf: 'center' }}
+          contentContainerStyle={{ paddingHorizontal: desktop ? 32 : 14, paddingVertical: 16, paddingTop: 16 + (floatDock ? dockHeight : 0), maxWidth: desktop ? (isTelegram() ? TG_COLUMN : 900) : undefined, width: '100%', alignSelf: 'center' }}
           ListFooterComponent={messages.length === 0 ? <EmptyThread conversation={conversation} /> : undefined}
           renderItem={({ item }) =>
             item.type === 'day' ? (
@@ -1167,6 +1168,24 @@ function ThreadHeader({
         ...material('chrome'),
         borderBottomWidth: 1,
         borderBottomColor: flat ? colors.border : colors.surfaceHigh,
+        // Telegram Web: on desktop the header is a rounded bar floating over the wallpaper, as wide as
+        // the conversation under it; phones keep Telegram's full-width bar.
+        ...(flat && desktop
+          ? {
+              backgroundColor: colors.surface,
+              borderBottomWidth: 0,
+              borderRadius: radius.xl,
+              marginTop: 10,
+              marginHorizontal: 16,
+              alignSelf: 'center',
+              width: '100%',
+              maxWidth: TG_COLUMN,
+              paddingVertical: 8,
+              paddingHorizontal: 16,
+              ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 5px -1px rgba(0, 0, 0, 0.21)' } as object) : { elevation: 2 }),
+            }
+          : null),
+        ...(flat && !desktop && Platform.OS === 'web' ? ({ boxShadow: '0 1px 5px -1px rgba(0, 0, 0, 0.21)', borderBottomWidth: 0 } as object) : null),
       }}>
       {onBack && <IconButton name="arrow-left" label={t('Back')} onPress={onBack} iconSize={24} />}
       <Pressable
@@ -1500,7 +1519,8 @@ function DayDivider({ label, desktop }: { label: string; desktop: boolean }) {
   // Flock: a card pill with a clock on phones and rules on desktop. A flat-chrome theme uses
   // Telegram's service pill: translucent over the wallpaper, white text, no clock, no rules.
   const flat = chatSkin().chrome === 'flat';
-  const service = getThemeMode() === 'dark' ? 'rgba(20, 30, 42, 0.72)' : 'rgba(55, 80, 95, 0.42)';
+  // Telegram Web's service pill takes a tint of the wallpaper behind it: grey by night, green by day.
+  const service = getThemeMode() === 'dark' ? 'rgba(55, 55, 55, 0.75)' : 'rgba(74, 110, 62, 0.42)';
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: flat ? 12 : 18 }}>
       {desktop && !flat && <View style={{ flex: 1, height: 1, backgroundColor: colors.surfaceHigh }} />}
@@ -1512,7 +1532,7 @@ function DayDivider({ label, desktop }: { label: string; desktop: boolean }) {
           backgroundColor: flat ? service : colors.surface,
           borderRadius: radius.pill,
           paddingHorizontal: flat ? 10 : 14,
-          paddingVertical: flat ? 3 : 5,
+          paddingVertical: flat ? 4 : 5,
           marginHorizontal: flat || !desktop ? 'auto' : 0,
         }}>
         {!desktop && !flat && <Icon name="clock" size={13} color={colors.textMuted} />}
@@ -2700,11 +2720,20 @@ function Composer({
   if (blocked) return null;
   // Floating: each piece (the text box, the reply/edit bar, an attachment) is its own pane of glass
   // over the messages, opaque enough to read and blurred behind.
-  const glassPanel: object = floating ? { backgroundColor: colors.panel, ...material('float') } : {};
+  const glassPanel: object = floating
+    ? {
+        backgroundColor: colors.panel,
+        ...material('float'),
+        // Telegram Web: solid rounded panels lifted off the wallpaper by a soft shadow.
+        ...(flat ? ({ boxShadow: '0 1px 8px 1px rgba(0, 0, 0, 0.12)', borderWidth: 0 } as object) : null),
+      }
+    : {};
 
   return (
     <View
       style={{
+        // Telegram Web: the composer is as wide as the conversation column, centred.
+        ...(flat && desktop ? { alignSelf: 'center', width: '100%', maxWidth: TG_COLUMN + 48 } : null),
         // Phones: like Telegram, the box runs almost edge to edge and close to the bottom.
         paddingHorizontal: desktop ? 24 : 8,
         paddingTop: desktop ? 10 : 8,
@@ -3160,6 +3189,8 @@ const COMPOSER_PAD = COMPOSER_GAP - COMPOSER_BORDER;
 // the header buttons): one radius for one design, instead of a nearly-round square sitting next to a
 // squarer one (user report).
 const COMPOSER_INNER_RADIUS = radius.lg;
+/** Telegram Web's conversation column: the messages, header and composer are at most this wide. */
+const TG_COLUMN = 744;
 
 /** What the composer shows when editing: a photo's caption (empty when it only has the file name). */
 function editableText(m: Message) {

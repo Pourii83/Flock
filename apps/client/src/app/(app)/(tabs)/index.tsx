@@ -55,7 +55,7 @@ export default function ChatsScreen() {
         </SidebarPane>
         {selected ? (
           <>
-            <View style={[{ flex: 1 }, floatingPane()]}>
+            <View style={[{ flex: 1 }, floatingPane(undefined, true)]}>
               <ChatThread
                 key={selected}
                 conversationId={selected}

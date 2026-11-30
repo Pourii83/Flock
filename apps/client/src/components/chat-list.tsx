@@ -15,7 +15,7 @@ import { plainPreview, systemText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { colors, fadeIn, fonts, getThemeMode, isGlass, isTelegram, material, radius } from '@/theme';
+import { colors, fadeIn, fonts, isGlass, isTelegram, material, radius } from '@/theme';
 import { ConversationAvatar, MegaphoneIcon, isSavedConversation } from './avatar';
 import { Button, Chip, CHIP_HEIGHT, Icon, IconButton, PushPin, SearchBar, T, Tooltip, UnreadBadge } from './ui';
 import { VideoThumb } from './video-thumb';
@@ -241,19 +241,18 @@ function ChatPreviewDialog({ c, visible, onClose, onOpen }: { c: Conversation; v
   );
 }
 
-/** Telegram's desktop chat row: full width, square, the open chat filled with its selection blue. */
+/** Telegram Web's chat row: a rounded row inset in the list, the open chat filled with the accent. */
 function tgStyle(selected: boolean | undefined, pressed: boolean, hovered: boolean): object {
-  const blue = getThemeMode() === 'dark' ? '#2B5278' : '#419FD9';
   return {
-    paddingStart: 14,
-    paddingEnd: 16,
+    paddingStart: 10,
+    paddingEnd: 12,
     paddingVertical: 9,
-    minHeight: 62,
-    borderRadius: 0,
+    minHeight: 72,
+    borderRadius: radius.lg,
     borderWidth: 0,
     borderStartWidth: 0,
-    marginHorizontal: -16,
-    backgroundColor: selected ? blue : pressed ? colors.surfaceHigh : hovered ? colors.hover : 'transparent',
+    marginHorizontal: -8,
+    backgroundColor: selected ? colors.amber : pressed ? colors.surfaceHigh : hovered ? colors.hover : 'transparent',
   };
 }
 
@@ -297,7 +296,7 @@ export function ChatRow({
     return () => node.removeEventListener('click', onClick, true);
   }, []);
   const name = isSavedConversation(c) ? t('Saved Messages') : c.name;
-  // Telegram's desktop list: plain rows; the open chat is filled with Telegram's blue, its text white.
+  // Telegram Web's list: rounded rows; the open chat is filled with the accent, its text white.
   const tgRow = isTelegram() && !card;
   const onBlue = tgRow && selected ? '#FFFFFF' : undefined;
 

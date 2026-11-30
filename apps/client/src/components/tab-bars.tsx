@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
-import { colors, floatingPane, isGlass, material, radius } from '@/theme';
+import { colors, floatingPane, floatsPanes, isGlass, material, radius } from '@/theme';
 import { AppInfoDialog } from './app-info-dialog';
 import { Avatar } from './avatar';
 import { FlockMark } from './logo';
@@ -48,7 +48,7 @@ export function RailTabBar(props: BottomTabBarProps) {
         borderEndWidth: 1,
         borderEndColor: colors.surfaceHigh,
         // Liquid Glass: a slimmer column of glass floating beside the panes.
-        ...(isGlass() ? { width: 68, backgroundColor: colors.rail, borderEndWidth: undefined, ...floatingPane({ start: true, top: true, end: true, bottom: true }) } : {}),
+        ...(floatsPanes() ? { width: 68, backgroundColor: colors.rail, borderEndWidth: undefined, ...floatingPane({ start: true, top: true, end: true, bottom: true }) } : {}),
         alignItems: 'center',
         paddingVertical: 16,
         justifyContent: 'space-between',

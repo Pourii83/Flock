@@ -1,11 +1,12 @@
 import { StyleSheet, View } from 'react-native';
-import Svg, { Circle, Defs, G, Path, Pattern, Rect } from 'react-native-svg';
+import Svg, { Circle, Defs, G, Path, Pattern, RadialGradient, Rect, Stop } from 'react-native-svg';
 
-import { chatSkin, colors } from '@/theme';
+import { chatSkin, colors, getThemeMode } from '@/theme';
 
 // One tile of Telegram's doodle wallpaper. The doodles are drawn, not shipped as an image: a faint
 // ink token over the conversation color, tiled by the SVG itself, so it costs one bitmap and no new
-// dependency. Flock's own theme has no wallpaper and this renders nothing there.
+// dependency. Flock's own theme has no wallpaper and this renders nothing there. By day the doodles
+// sit on Telegram's four-colour gradient, as in Telegram Web and the phone apps.
 const TILE = 168;
 
 /**
@@ -15,10 +16,27 @@ const TILE = 168;
 export function ChatWallpaper() {
   if (chatSkin().wallpaper !== 'doodles') return null;
   const ink = colors.chatInk;
+  // Telegram's default day wallpaper: four soft colour corners under the doodles (its gradient
+  // wallpaper's own colours); by night the doodles sit on plain black.
+  const corners =
+    getThemeMode() === 'light'
+      ? [
+          { id: 'tl', cx: '0%', cy: '0%', color: '#DBDDBB' },
+          { id: 'tr', cx: '100%', cy: '0%', color: '#6BA587' },
+          { id: 'bl', cx: '0%', cy: '100%', color: '#D5D88D' },
+          { id: 'br', cx: '100%', cy: '100%', color: '#88B884' },
+        ]
+      : [];
   return (
     <View pointerEvents="none" style={[StyleSheet.absoluteFill, { backgroundColor: colors.chat }]}>
       <Svg width="100%" height="100%">
         <Defs>
+          {corners.map((c) => (
+            <RadialGradient key={c.id} id={`flock-wall-${c.id}`} cx={c.cx} cy={c.cy} r="85%" gradientUnits="objectBoundingBox">
+              <Stop offset="0" stopColor={c.color} stopOpacity={0.95} />
+              <Stop offset="1" stopColor={c.color} stopOpacity={0} />
+            </RadialGradient>
+          ))}
           <Pattern id="flock-doodles" width={TILE} height={TILE} patternUnits="userSpaceOnUse">
             <G fill="none" stroke={ink} strokeWidth={1.4} strokeLinecap="round" strokeLinejoin="round">
               {/* paper plane */}
@@ -58,6 +76,9 @@ export function ChatWallpaper() {
             </G>
           </Pattern>
         </Defs>
+        {corners.map((c) => (
+          <Rect key={c.id} width="100%" height="100%" fill={`url(#flock-wall-${c.id})`} />
+        ))}
         <Rect width="100%" height="100%" fill="url(#flock-doodles)" />
       </Svg>
     </View>

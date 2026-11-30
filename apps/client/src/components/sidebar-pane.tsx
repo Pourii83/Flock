@@ -3,7 +3,7 @@ import { PanResponder, Platform, View } from 'react-native';
 
 import { isRTL } from '@/lib/i18n';
 import { getSidebarWidth, setSidebarWidth, SIDEBAR_MAX, SIDEBAR_MIN, useSidebarWidth } from '@/lib/sidebar-width';
-import { colors, floatingPane, isGlass } from '@/theme';
+import { colors, floatingPane, floatsPanes } from '@/theme';
 import { PaneBrand } from './shell';
 
 /**
@@ -39,7 +39,7 @@ export function SidebarPane({ children }: { children: ReactNode }) {
 
   const web = Platform.OS === 'web';
   return (
-    <View style={{ width, minWidth: SIDEBAR_MIN, maxWidth: SIDEBAR_MAX, backgroundColor: colors.rail, ...(isGlass() ? floatingPane() : { borderEndWidth: 1, borderEndColor: colors.surfaceHigh }) }}>
+    <View style={{ width, minWidth: SIDEBAR_MIN, maxWidth: SIDEBAR_MAX, backgroundColor: colors.rail, ...(floatsPanes() ? floatingPane() : { borderEndWidth: 1, borderEndColor: colors.surfaceHigh }) }}>
       <PaneBrand />
       {children}
       <View

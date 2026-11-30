@@ -157,6 +157,8 @@ const lookListeners = new Set<() => void>();
 export const getThemeStyle = () => look;
 export const isGlass = () => look === 'glass';
 export const isTelegram = () => look === 'telegram';
+/** Themes whose desktop panes float as rounded sheets (Liquid Glass, Telegram Web). */
+export const floatsPanes = () => look === 'glass' || look === 'telegram';
 /** Liquid Glass with transparency turned down (by the user or the system). */
 export const glassIsSolid = () => userSolid || systemSolid;
 export const getReduceTransparency = () => userSolid;
@@ -240,27 +242,27 @@ export function clear(color: string): string {
 }
 
 // ---------- Telegram ----------
-// Contributed by Alireza Noorizadeh (PR #5). The palette of Telegram's open-source desktop client
-// (colors.tdesktop-palette and its day counterpart, at their published values): white chrome and
-// green outgoing bubbles by day, #17212B chrome and navy bubbles over the #0E1621 conversation by
-// night. The theme owns the accent: Telegram's blue.
+// Contributed by Alireza Noorizadeh (PR #5), retuned to Telegram Web K and the phone apps (user
+// request: the web and mobile look, not the desktop client's): values read from web.telegram.org.
+// The theme owns the accent: blue by day, Telegram's purple by night.
 const TELEGRAM: Record<ThemeMode, Partial<Palette>> = {
+  // Day: Telegram Web's white surfaces over its green pattern wallpaper, blue accent, green bubbles.
   light: {
-    canvas: '#FFFFFF',
-    base: '#FFFFFF',
-    well: '#F1F2F4',
-    chat: '#E6EBEE',
-    chatInk: 'rgba(0, 0, 0, 0.055)',
+    canvas: '#C9D3B1',
+    base: '#C9D3B1',
+    well: '#F4F4F5',
+    chat: '#C9D3B1',
+    chatInk: 'rgba(40, 70, 40, 0.13)',
     rail: '#FFFFFF',
     surface: '#FFFFFF',
-    surfaceHigh: '#F1F2F4',
-    surfaceHighest: '#E3E7EA',
-    border: '#E4E4E5',
-    hairline: 'rgba(0, 0, 0, 0.07)',
+    surfaceHigh: '#F4F4F5',
+    surfaceHighest: '#E7E8EA',
+    border: '#DADCE0',
+    hairline: 'rgba(0, 0, 0, 0.08)',
     hover: 'rgba(0, 0, 0, 0.045)',
     bar: '#FFFFFF',
     barDeep: '#FFFFFF',
-    glass: 'rgba(255, 255, 255, 0.9)',
+    glass: 'rgba(255, 255, 255, 0.92)',
     panel: '#FFFFFF',
     scrim: 'rgba(0, 0, 0, 0.3)',
     bubble: '#FFFFFF',
@@ -270,64 +272,71 @@ const TELEGRAM: Record<ThemeMode, Partial<Palette>> = {
     textDim: '#A2ACB4',
 
     amber: '#3390EC',
-    amberText: '#168ACD',
+    amberText: '#3390EC',
     amberGlow: 'rgba(51, 144, 236, 0.22)',
     amberClear: 'rgba(51, 144, 236, 0)',
     amberLine: 'rgba(51, 144, 236, 0.45)',
-    amberTint: 'rgba(51, 144, 236, 0.1)',
-    amberSoft: '#EFFDDE',
-    amberSoftText: '#168ACD',
+    amberTint: 'rgba(51, 144, 236, 0.08)',
+    amberSoft: '#EEFFDE',
+    amberSoftText: '#3390EC',
     onAmber: '#FFFFFF',
     onAmberMuted: 'rgba(255, 255, 255, 0.85)',
     onAmberSoft: '#000000',
-    amberSoftInk: '#3E8E41',
+    amberSoftInk: '#4FAE4E',
     amberSoftMuted: '#4FAE4E',
-    amberSoftLink: '#3E8E41',
-    amberSoftFill: 'rgba(0, 0, 0, 0.06)',
-    amberSoftFillStrong: 'rgba(0, 0, 0, 0.1)',
-    amberSoftTrack: 'rgba(0, 0, 0, 0.24)',
+    amberSoftLink: '#3A8E39',
+    amberSoftFill: 'rgba(79, 174, 78, 0.12)',
+    amberSoftFillStrong: 'rgba(79, 174, 78, 0.2)',
+    amberSoftTrack: 'rgba(79, 174, 78, 0.4)',
+    online: '#4FAE4E',
+    accept: '#4FAE4E',
+    danger: '#DF3F40',
   },
+  // Night: Telegram Web's neutral greys over a black doodled wallpaper, purple accent and bubbles.
   dark: {
-    canvas: '#17212B',
-    base: '#17212B',
-    well: '#242F3D',
-    chat: '#0E1621',
+    canvas: '#0F0F0F',
+    base: '#0F0F0F',
+    well: '#181818',
+    chat: '#0F0F0F',
     chatInk: 'rgba(255, 255, 255, 0.05)',
-    rail: '#17212B',
-    surface: '#1B2733',
-    surfaceHigh: '#232E3C',
-    surfaceHighest: '#2B3A4A',
-    border: '#101921',
+    rail: '#212121',
+    surface: '#212121',
+    surfaceHigh: '#2C2C2C',
+    surfaceHighest: '#363636',
+    border: '#2B2B2B',
     hairline: 'rgba(255, 255, 255, 0.06)',
-    hover: 'rgba(35, 46, 60, 0.7)',
-    bar: '#17212B',
-    barDeep: '#17212B',
-    glass: 'rgba(23, 33, 43, 0.85)',
-    panel: '#17212B',
+    hover: 'rgba(255, 255, 255, 0.05)',
+    bar: '#212121',
+    barDeep: '#212121',
+    glass: 'rgba(33, 33, 33, 0.92)',
+    panel: '#212121',
     scrim: 'rgba(0, 0, 0, 0.6)',
-    bubble: '#182533',
+    bubble: '#212121',
 
-    text: '#F5F5F5',
-    textMuted: '#708499',
-    textDim: '#5C6C7B',
+    text: '#FFFFFF',
+    textMuted: '#AAAAAA',
+    textDim: '#707579',
 
-    amber: '#5288C1',
-    amberText: '#6AB3F3',
-    amberGlow: 'rgba(82, 136, 193, 0.25)',
-    amberClear: 'rgba(82, 136, 193, 0)',
-    amberLine: 'rgba(82, 136, 193, 0.45)',
-    amberTint: 'rgba(82, 136, 193, 0.16)',
-    amberSoft: '#2B5278',
-    amberSoftText: '#7FB8E8',
+    amber: '#8774E1',
+    amberText: '#9F90EC',
+    amberGlow: 'rgba(135, 116, 225, 0.25)',
+    amberClear: 'rgba(135, 116, 225, 0)',
+    amberLine: 'rgba(135, 116, 225, 0.45)',
+    amberTint: 'rgba(135, 116, 225, 0.12)',
+    amberSoft: '#8774E1',
+    amberSoftText: '#B3A7F0',
     onAmber: '#FFFFFF',
     onAmberMuted: 'rgba(255, 255, 255, 0.8)',
     onAmberSoft: '#FFFFFF',
-    amberSoftInk: '#A9C9E8',
-    amberSoftMuted: '#7FA8CE',
-    amberSoftLink: '#C7DDF2',
-    amberSoftFill: 'rgba(255, 255, 255, 0.08)',
-    amberSoftFillStrong: 'rgba(255, 255, 255, 0.14)',
-    amberSoftTrack: 'rgba(255, 255, 255, 0.26)',
+    amberSoftInk: '#FFFFFF',
+    amberSoftMuted: 'rgba(255, 255, 255, 0.7)',
+    amberSoftLink: '#FFFFFF',
+    amberSoftFill: 'rgba(255, 255, 255, 0.14)',
+    amberSoftFillStrong: 'rgba(255, 255, 255, 0.2)',
+    amberSoftTrack: 'rgba(255, 255, 255, 0.35)',
+    online: '#5CC85E',
+    accept: '#5CC85E',
+    danger: '#FF595A',
   },
 };
 
@@ -355,7 +364,7 @@ export type ChatSkin = {
 const SKINS: Record<ThemeStyle, ChatSkin> = {
   classic: { bubble: 16, bubbleCorner: 4, bubbleGrouped: 4, wallpaper: 'plain', chrome: 'cards', metaInBubble: false, tail: false },
   glass: { bubble: 16, bubbleCorner: 4, bubbleGrouped: 4, wallpaper: 'plain', chrome: 'cards', metaInBubble: false, tail: false },
-  telegram: { bubble: 12, bubbleCorner: 0, bubbleGrouped: 6, wallpaper: 'doodles', chrome: 'flat', metaInBubble: true, tail: true },
+  telegram: { bubble: 15, bubbleCorner: 0, bubbleGrouped: 5, wallpaper: 'doodles', chrome: 'flat', metaInBubble: true, tail: true },
 };
 /** The conversation shape and chrome of the theme in use. */
 export const chatSkin = (): ChatSkin => SKINS[look];
@@ -544,7 +553,23 @@ export const GLASS_GAP = 10;
  * rounded, rimmed, inset from its neighbours by GLASS_GAP. `edges` says which sides keep a gap
  * (the side the previous pane already spaced stays flush). Nothing in the classic style.
  */
-export function floatingPane(edges: { start?: boolean; top?: boolean; end?: boolean; bottom?: boolean } = { top: true, end: true, bottom: true }): object {
+export function floatingPane(
+  edges: { start?: boolean; top?: boolean; end?: boolean; bottom?: boolean } = { top: true, end: true, bottom: true },
+  /** The conversation itself: a pane in Liquid Glass, but open wallpaper in Telegram (Web K). */
+  stage = false,
+): object {
+  if (look === 'telegram') {
+    // Telegram Web K: the side columns are solid rounded sheets floating over the wallpaper.
+    if (stage) return {};
+    return {
+      borderRadius: radius.xl,
+      overflow: 'hidden',
+      ...(edges.start ? { marginStart: GLASS_GAP } : {}),
+      ...(edges.top ? { marginTop: GLASS_GAP } : {}),
+      ...(edges.end ? { marginEnd: GLASS_GAP } : {}),
+      ...(edges.bottom ? { marginBottom: GLASS_GAP } : {}),
+    };
+  }
   if (look !== 'glass') return {};
   return {
     borderRadius: radius.xl,
