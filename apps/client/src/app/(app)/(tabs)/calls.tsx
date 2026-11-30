@@ -17,7 +17,7 @@ import type { CallLog, Room } from '@/lib/types';
 import { useCalls } from '@/state/calls';
 import { getItem, setItem } from '@/lib/storage';
 import { chatStore, useChat, useMark } from '@/state/chat-store';
-import { colors, radius } from '@/theme';
+import { colors, radius, tabBarRoom } from '@/theme';
 import { t, num } from '@/lib/i18n';
 import { confirm } from '@/lib/confirm';
 
@@ -580,7 +580,7 @@ function CallsList() {
       maxToRenderPerBatch={100}
       windowSize={41}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.amber} />}
-      contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 24 }}
+      contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 24 + tabBarRoom() }}
       ListHeaderComponent={
         <View style={{ gap: 18, marginBottom: 6 }}>
           <MeetingsCard />

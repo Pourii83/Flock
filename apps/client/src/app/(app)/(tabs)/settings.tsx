@@ -23,7 +23,7 @@ import { notificationsSupported, requestNotificationPermission, setNotifySetting
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
 import { markRemount, rememberSettingsScroll, settingsScrollToRestore, settingsRestored } from '@/lib/settings-scroll';
-import { colors, DEFAULT_ACCENT, fonts, glassControl, isTelegram, material, radius, setAccent, useAccent } from '@/theme';
+import { colors, DEFAULT_ACCENT, fonts, glassControl, isTelegram, material, radius, setAccent, tabBarRoom, useAccent } from '@/theme';
 import { t } from '@/lib/i18n';
 import { setSwipeLoop, useSwipeLoop } from '@/lib/chat-prefs';
 
@@ -448,7 +448,7 @@ function SettingsBody() {
         viewHeight.current = event.nativeEvent.layout.height;
       }}
       style={wide ? { flex: 1 } : undefined}
-      contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 24, maxWidth: 760, width: '100%', alignSelf: 'center' }}>
+      contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 24 + tabBarRoom(), maxWidth: 760, width: '100%', alignSelf: 'center' }}>
       <Pressable
         onPress={() => router.navigate('/profile')}
         accessibilityRole="button"

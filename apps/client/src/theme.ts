@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { Appearance, Platform } from 'react-native';
+import { Appearance, Dimensions, Platform } from 'react-native';
 
 import { getItem, setItem } from './lib/storage';
 
@@ -967,6 +967,14 @@ export const type = {
 } as const;
 
 export type TypeVariant = keyof typeof type;
+
+/**
+ * Liquid Glass on phones: the tab bar floats over the page (the page runs on under it), so a tab's
+ * scrolling list ends with this much room to clear it. Zero everywhere else.
+ */
+export function tabBarRoom(): number {
+  return look === 'glass' && Dimensions.get('window').width < WIDE_BREAKPOINT ? 96 : 0;
+}
 
 /** Width at which the app switches to the desktop 3-column layout. */
 export const WIDE_BREAKPOINT = 900;

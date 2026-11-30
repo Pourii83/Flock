@@ -30,7 +30,7 @@ import { lastSeenLabel } from "@/lib/format";
 import type { User } from "@/lib/types";
 import { useCalls } from "@/state/calls";
 import { chatStore, useChat } from "@/state/chat-store";
-import { colors, radius } from "@/theme";
+import { colors, radius, tabBarRoom } from "@/theme";
 import { t, num } from "@/lib/i18n";
 
 /** Opens (or creates) the DM with a user and returns the conversation. */
@@ -354,7 +354,7 @@ function PeopleList({ wide }: { wide: boolean }) {
         contentContainerStyle={{
           padding: LIST_PADDING,
           gap: 2,
-          paddingBottom: 24,
+          paddingBottom: 24 + tabBarRoom(),
         }}
         ListHeaderComponent={
           <SearchBar

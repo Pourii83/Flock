@@ -15,7 +15,7 @@ import { plainPreview, systemText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { colors, fadeIn, fonts, isGlass, isTelegram, material, radius } from '@/theme';
+import { colors, fadeIn, fonts, isGlass, isTelegram, material, radius, tabBarRoom } from '@/theme';
 import { ConversationAvatar, MegaphoneIcon, isSavedConversation } from './avatar';
 import { Button, Chip, CHIP_HEIGHT, Icon, IconButton, PushPin, SearchBar, T, Tooltip, UnreadBadge } from './ui';
 import { VideoThumb } from './video-thumb';
@@ -813,7 +813,7 @@ export function ChatList({
         data={list}
         keyExtractor={(c) => c.id}
         ListHeaderComponent={header}
-        contentContainerStyle={{ padding: 16, paddingTop: desktop ? 16 : 4, gap: desktop ? 2 : 8, paddingBottom: 24 }}
+        contentContainerStyle={{ padding: 16, paddingTop: desktop ? 16 : 4, gap: desktop ? 2 : 8, paddingBottom: 24 + (desktop ? 0 : tabBarRoom()) }}
         renderItem={({ item }) => (
           <ChatRow
             c={item}

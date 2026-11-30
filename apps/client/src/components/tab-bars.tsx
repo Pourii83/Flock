@@ -126,10 +126,13 @@ export function BottomTabBar(props: BottomTabBarProps) {
         glass
           ? // Liquid Glass: a capsule of glass floating above the bottom edge, the chosen tab lifted in a lens.
             {
+              // Floating: out of the layout, so the page runs on under it (user request).
+              position: 'absolute',
+              start: 14,
+              end: 14,
+              bottom: Math.max(insets.bottom, 10),
+              zIndex: 20,
               flexDirection: 'row',
-              marginHorizontal: 14,
-              marginTop: 6,
-              marginBottom: Math.max(insets.bottom, 10),
               padding: 5,
               borderRadius: radius.pill,
               borderWidth: 1,

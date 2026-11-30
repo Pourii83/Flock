@@ -12,7 +12,7 @@ import { confirm } from '@/lib/confirm';
 import { t } from '@/lib/i18n';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { colors, material, radius } from '@/theme';
+import { colors, material, radius, tabBarRoom } from '@/theme';
 
 const USERNAME_RE = /^[a-zA-Z0-9_.]{3,24}$/;
 
@@ -153,7 +153,7 @@ function ProfileBody() {
   };
 
   return (
-    <ScrollView contentContainerStyle={{ padding: 20, gap: 20, paddingBottom: 24, maxWidth: 720, width: '100%', alignSelf: 'center' }}>
+    <ScrollView contentContainerStyle={{ padding: 20, gap: 20, paddingBottom: 24 + tabBarRoom(), maxWidth: 720, width: '100%', alignSelf: 'center' }}>
       <Card style={{ alignItems: 'center', gap: 6, paddingVertical: 28, borderRadius: radius.xl }}>
         <ProfilePhoto online={connected} />
         <T variant="headline" style={{ marginTop: 10, fontSize: 26 }}>
