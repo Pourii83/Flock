@@ -139,9 +139,31 @@ export function StylePicker() {
   const forced = systemReducesTransparency();
   return (
     <View style={{ gap: 12 }}>
-      <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 10 }}>
+      {/* Phones: the cards stack, each a full-width row with its preview beside the name and the
+          hint, so nothing is cut off (user request). Wider screens keep them side by side. */}
+      <View accessibilityRole="radiogroup" style={{ flexDirection: compact ? 'column' : 'row', gap: 10 }}>
         {OPTIONS.map((o) => {
           const active = o.value === value;
+          const label = (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 2 }}>
+              {!compact && <Icon name={o.icon} size={14} color={active ? colors.amberText : colors.textMuted} />}
+              <T variant="labelLg" color={active ? colors.amberText : colors.text} numberOfLines={1} style={{ flexShrink: 1 }}>
+                {t(o.label)}
+              </T>
+              <View style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.sm, backgroundColor: colors.surfaceHigh }}>
+                <T variant="labelSm" color={colors.textMuted}>
+                  {t(o.tag)}
+                </T>
+              </View>
+              <View style={{ flex: 1 }} />
+              {active && <Icon name="check-circle" size={15} color={colors.amberText} />}
+            </View>
+          );
+          const hint = (
+            <T variant="bodySm" color={colors.textMuted} numberOfLines={compact ? 3 : 2} style={{ paddingHorizontal: 2 }}>
+              {t(o.hint)}
+            </T>
+          );
           return (
             <Pressable
               key={o.value}
@@ -155,39 +177,34 @@ export function StylePicker() {
                 repaint(() => setThemeStyle(o.value));
               }}
               style={({ hovered }: any) => ({
-                flex: 1,
-                flexBasis: 0,
-                minWidth: 0,
+                ...(compact ? { flexDirection: 'row', alignItems: 'center', gap: 12 } : { flex: 1, flexBasis: 0, minWidth: 0, gap: 8 }),
                 padding: 8,
-                gap: 8,
                 borderRadius: radius.lg,
                 borderWidth: 1.5,
                 borderColor: active ? colors.amber : hovered ? colors.surfaceHighest : colors.border,
                 backgroundColor: active ? colors.amberTint : colors.well,
                 ...glassControl(active || hovered ? colors.surface : 'transparent'),
               })}>
-              <View style={{ height: compact ? 72 : 96, borderRadius: radius.md, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}>
+              <View
+                style={{
+                  ...(compact ? { width: 96, height: 72 } : { height: 96 }),
+                  borderRadius: radius.md,
+                  overflow: 'hidden',
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                }}>
                 <Mini style={o.value} />
               </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 2 }}>
-                {!compact && <Icon name={o.icon} size={14} color={active ? colors.amberText : colors.textMuted} />}
-                <T variant="labelLg" color={active ? colors.amberText : colors.text} numberOfLines={1} style={{ flexShrink: 1 }}>
-                  {t(o.label)}
-                </T>
-                {!compact && (
-                  <View style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.sm, backgroundColor: colors.surfaceHigh }}>
-                    <T variant="labelSm" color={colors.textMuted}>
-                      {t(o.tag)}
-                    </T>
-                  </View>
-                )}
-                <View style={{ flex: 1 }} />
-                {active && <Icon name="check-circle" size={15} color={colors.amberText} />}
-              </View>
-              {!compact && (
-                <T variant="bodySm" color={colors.textMuted} numberOfLines={2} style={{ paddingHorizontal: 2, marginTop: -4 }}>
-                  {t(o.hint)}
-                </T>
+              {compact ? (
+                <View style={{ flex: 1, minWidth: 0, gap: 4 }}>
+                  {label}
+                  {hint}
+                </View>
+              ) : (
+                <>
+                  {label}
+                  <View style={{ marginTop: -4 }}>{hint}</View>
+                </>
               )}
             </Pressable>
           );
