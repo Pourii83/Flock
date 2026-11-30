@@ -39,7 +39,7 @@ import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { useCalls } from '@/state/calls';
 import { chatStore, useChat, useConversation, useMessages, usePinned, usePinnedList, useTyping } from '@/state/chat-store';
-import { appear, clear, colors, fonts, isGlass, material, nestedRadius, radius } from '@/theme';
+import { appear, clear, colors, fonts, isGlass, material, nestedRadius, ownBubbleFill, radius } from '@/theme';
 import { Avatar, ConversationAvatar, MegaphoneIcon } from './avatar';
 import { ContextMenu } from './context-menu';
 import { EmojiPicker } from './emoji-picker';
@@ -1578,7 +1578,7 @@ function Bubble({
   const meId = user?.id;
   const sender = conversation.members.find((u) => u.id === m.senderId);
   const showSender = !mine && first && conversation.type !== 'channel' && (conversation.type === 'group' || desktop);
-  const bubbleBg = mine ? colors.amberSoft : colors.bubble;
+  const bubbleBg = mine ? ownBubbleFill() : colors.bubble;
   const fg = mine ? colors.onAmberSoft : colors.text;
   // Stitch bubbles: 16px corners, the speaker's corner pinched to 4px on the last of a run.
   const r = 16;
@@ -1708,7 +1708,7 @@ function Bubble({
             {
               backgroundColor: bubbleBg,
               // Liquid Glass: a bubble is a small pane of glass (rim and sheen, no blur: bubbles are many).
-              ...(framedMedia ? {} : material('card')),
+              ...(framedMedia ? {} : material(mine ? 'pearl' : 'card')),
               // The border is always there (transparent when idle) so highlighting it doesn't shift the bubble.
               paddingHorizontal: framedMedia ? 0 : 16,
               paddingVertical: framedMedia ? 0 : 11,
@@ -2621,6 +2621,9 @@ function Composer({
   const placeholder = conversation.isSaved ? t('Write a note…') : t('Message');
   // Secret chat not usable on this device yet: the banner above says why.
   if (blocked) return null;
+  // Floating: each piece (the text box, the reply/edit bar, an attachment) is its own pane of glass
+  // over the messages, opaque enough to read and blurred behind.
+  const glassPanel: object = floating ? { backgroundColor: colors.panel, ...material('float') } : {};
 
   return (
     <View
@@ -2629,8 +2632,10 @@ function Composer({
         paddingHorizontal: desktop ? 24 : 8,
         paddingTop: desktop ? 10 : 8,
         paddingBottom: desktop ? 18 : Math.max(insets.bottom, 8),
-        backgroundColor: floating ? colors.bar : desktop ? colors.canvas : colors.barDeep,
-        ...material('chrome'),
+        // Floating (Liquid Glass, web): no bar at all, only the text box and its panels float over the
+        // messages as glass (user request, like Telegram).
+        backgroundColor: floating ? 'transparent' : desktop ? colors.canvas : colors.barDeep,
+        ...(floating ? {} : material('chrome')),
         borderTopWidth: desktop && !floating ? 1 : 0,
         borderTopColor: colors.surfaceHigh,
         gap: 10,
@@ -2639,7 +2644,7 @@ function Composer({
         ...(Platform.OS === 'web' ? ({ overflowX: 'clip' } as object) : {}),
       }}>
       {editing && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderRadius: radius.lg, padding: 10, paddingStart: 14 }}>
+        <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderRadius: radius.lg, padding: 10, paddingStart: 14 }, glassPanel]}>
           <View style={{ width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: colors.amber }} />
           <View style={{ flex: 1, minWidth: 0 }}>
             <T variant="label" color={colors.amberText}>
@@ -2665,7 +2670,7 @@ function Composer({
         </View>
       )}
       {replyTo && !editing && (
-        <View {...appear} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderRadius: radius.lg, padding: 10, paddingStart: 14 }}>
+        <View {...appear} style={[{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderRadius: radius.lg, padding: 10, paddingStart: 14 }, glassPanel]}>
           <View style={{ width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: colors.amber }} />
           {!replyQuote && <ReplyThumb attachment={replyTo.attachment} />}
           <View style={{ flex: 1 }}>
@@ -2692,6 +2697,7 @@ function Composer({
             borderWidth: 1,
             borderColor: colors.surfaceHigh,
             padding: 10,
+            ...glassPanel,
           }}>
           {staged.preview ? (
             <Image source={{ uri: staged.preview }} style={{ width: 76, height: 76, borderRadius: 10, backgroundColor: colors.surfaceHigh }} contentFit="cover" />
@@ -2714,7 +2720,7 @@ function Composer({
         </View>
       )}
       {progress !== null && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 10 }, floating && { borderRadius: radius.lg, paddingHorizontal: 14, paddingVertical: 10 }, glassPanel]}>
           <T variant="bodySm" color={colors.textMuted} style={{ fontVariant: ['tabular-nums'] }}>
             {t('Uploading…')} {Math.round(progress * 100)}%
           </T>
@@ -2742,6 +2748,7 @@ function Composer({
             // Icons stay on the bottom line while the text grows upward.
             alignItems: 'flex-end',
             backgroundColor: colors.surface,
+            ...glassPanel,
             borderRadius: desktop ? radius.lg : 26,
             borderWidth: 1.5,
             borderColor: inputFocused ? colors.amber : colors.border,

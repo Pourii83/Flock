@@ -17,7 +17,7 @@ import {
 import { EMOJI_ALIASES, EMOJI_CATEGORY_TABS, EMOJI_GROUPS, EMOJI_NAMES, type EmojiCategoryId } from '@/lib/emoji';
 import { t } from '@/lib/i18n';
 import { getItem, setItem } from '@/lib/storage';
-import { colors, fonts, nestedRadius, radius } from '@/theme';
+import { colors, fonts, isGlass, material, nestedRadius, radius } from '@/theme';
 import { Icon, T, Tooltip, noOutline, persianFont } from './ui';
 
 const RECENT_KEY = 'flock.emoji.recent';
@@ -191,6 +191,8 @@ export function EmojiPicker({
               borderColor: colors.surfaceHigh,
               padding: 10,
               gap: 8,
+              // Liquid Glass: it floats over the messages, so it is frosted glass you can read on.
+              ...(isGlass() ? { backgroundColor: colors.panel, ...material('float') } : {}),
             }
           : { width: '100%', maxWidth: 380, backgroundColor: 'transparent', padding: 0, gap: 8 },
         style,

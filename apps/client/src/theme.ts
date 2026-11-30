@@ -276,7 +276,7 @@ function glassTokens(m: ThemeMode): Partial<Palette> {
  * - `tint`: an accent-filled control (send, new chat, the chosen tab): tinted glass with a specular highlight.
  * - `lens`: a neutral control with a fill (icon buttons, chips): a small pane of clear glass.
  */
-export type Material = 'chrome' | 'float' | 'card' | 'tint' | 'lens' | 'gem';
+export type Material = 'chrome' | 'float' | 'card' | 'tint' | 'lens' | 'gem' | 'pearl';
 export function material(kind: Material): object {
   if (look !== 'glass' || Platform.OS !== 'web') return {};
   const isDark = mode === 'dark';
@@ -323,6 +323,14 @@ export function material(kind: Material): object {
           'radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.14) 45%, rgba(255, 255, 255, 0) 65%), linear-gradient(180deg, rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.14) 100%)',
         boxShadow: 'inset 1px 1px 0 rgba(255, 255, 255, 0.7), inset -1px -1px 0 rgba(255, 255, 255, 0.2), inset 0 -2px 6px rgba(0, 0, 0, 0.16), 0 3px 10px rgba(0, 0, 0, 0.22)',
       };
+    case 'pearl':
+      // Your own message bubble: pale accent glass you can see the wallpaper through, a curved
+      // highlight across its top, a bright rim and a soft accent glow under it.
+      return {
+        backgroundImage:
+          'radial-gradient(140% 100% at 22% 0%, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.12) 38%, rgba(255, 255, 255, 0) 62%), linear-gradient(180deg, rgba(255, 255, 255, 0) 60%, rgba(255, 255, 255, 0.14) 100%)',
+        boxShadow: `inset 1px 1px 0 rgba(255, 255, 255, 0.85), inset -1px -1px 0 rgba(255, 255, 255, 0.3), inset 0 -4px 12px rgba(0, 0, 0, ${isDark ? 0.08 : 0.04}), 0 6px 20px ${colors.amberGlow}`,
+      };
     case 'lens':
       // Clear glass for a neutral control (icon buttons, chips): a small frosted lens with a rim.
       return {
@@ -344,6 +352,15 @@ export function material(kind: Material): object {
 export function glassControl(fill: string): object {
   if (look !== 'glass' || fill === 'transparent') return {};
   return material(fill === colors.amber ? 'tint' : 'lens');
+}
+
+/**
+ * The fill of your own message bubbles. In Liquid Glass it is the pale accent at 78% so the wallpaper
+ * tints through (still opaque enough for the dark ink on it); solid when transparency is reduced.
+ */
+export function ownBubbleFill(): string {
+  if (look !== 'glass' || glassIsSolid()) return colors.amberSoft;
+  return alpha(colors.amberSoft, 0.78);
 }
 
 /** Chromium only: refraction through an SVG filter in backdrop-filter (Safari and Firefox ignore or reject it). */
