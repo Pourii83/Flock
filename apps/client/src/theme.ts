@@ -560,8 +560,10 @@ export function floatingPane(
   stage = false,
 ): object {
   if (look === 'telegram') {
-    // Telegram Web K: the side columns are solid rounded sheets floating over the wallpaper.
-    if (stage) return {};
+    // Telegram Web K: the side columns are solid rounded sheets floating over the wallpaper. The
+    // conversation is open wallpaper, but keeps the same gap on its far side as the list column keeps
+    // on its own, so the header and composer sit evenly between the panes (user report).
+    if (stage) return edges.end ? { marginEnd: GLASS_GAP } : {};
     return {
       borderRadius: radius.xl,
       overflow: 'hidden',
