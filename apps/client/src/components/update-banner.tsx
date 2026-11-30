@@ -178,7 +178,11 @@ export function ChangelogModal() {
             </View>
           </View>
 
-          <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8 }}>
+          <ScrollView
+            // Chrome makes a scroll box focusable and draws a white frame around it on tap, which
+            // showed as a ring around the notes (user report on the phone). The notes are text.
+            style={{ flexGrow: 0, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : {}) }}
+            contentContainerStyle={{ gap: 8 }}>
             {lines.length ? (
               lines.map((line, index) => (
                 <View key={`${index}-${line}`} style={{ flexDirection: 'row', gap: 8 }}>
