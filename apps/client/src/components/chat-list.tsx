@@ -256,6 +256,19 @@ function tgStyle(selected: boolean | undefined, pressed: boolean, hovered: boole
   };
 }
 
+/**
+ * Liquid Glass: a row is glass too. The open chat is a lens tinted with the accent (no thick accent
+ * edge, which read as the classic theme), a hovered one a clear lens, and phone cards are panes of
+ * glass with a rim and sheen (user report: the rows did not follow the theme).
+ */
+function glassRowStyle(selected: boolean, card: boolean, pressed: boolean, hovered: boolean): object {
+  const edge = { borderWidth: 1, borderStartWidth: 1, paddingStart: 14, borderColor: colors.border, borderStartColor: colors.border };
+  if (selected) return { ...edge, backgroundColor: colors.amberTint, borderColor: colors.amberLine, borderStartColor: colors.amberLine, ...material('inset') };
+  if (pressed || hovered) return { ...edge, backgroundColor: colors.surfaceHigh, ...material('lens') };
+  if (card) return { ...edge, backgroundColor: colors.surface, ...material('card') };
+  return { borderStartWidth: 1, paddingStart: 14, borderColor: 'transparent', borderStartColor: 'transparent' };
+}
+
 export function ChatRow({
   c,
   selected,
@@ -345,6 +358,7 @@ export function ChatRow({
           // Desktop rows run the full width of the list, past the header's padding.
           marginHorizontal: card ? 0 : -8,
           ...(tgRow ? tgStyle(selected, pressed, hovered) : null),
+          ...(isGlass() ? glassRowStyle(!!selected, !!card, pressed, hovered) : null),
         })}>
         <ConversationAvatar conversation={c} meId={user?.id} size={card ? 52 : 48} ringBg={selected ? colors.surface : colors.canvas} />
         <View style={{ flex: 1, gap: 4 }}>
