@@ -11,7 +11,7 @@ import { EmptyStage } from '@/components/empty-state';
 import { DesktopTopBar } from '@/components/shell';
 import { useIsWide, useShowDetailsPanel } from '@/hooks/use-layout';
 import { useChat } from '@/state/chat-store';
-import { colors } from '@/theme';
+import { colors, floatingPane } from '@/theme';
 import { t } from '@/lib/i18n';
 
 export default function ChatsScreen() {
@@ -57,7 +57,7 @@ export default function ChatsScreen() {
         </SidebarPane>
         {selected ? (
           <>
-            <View style={{ flex: 1 }}>
+            <View style={[{ flex: 1 }, floatingPane()]}>
               <ChatThread
                 key={selected}
                 conversationId={selected}

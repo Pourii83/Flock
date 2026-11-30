@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
-import { colors, radius } from '@/theme';
+import { colors, isGlass, radius } from '@/theme';
 import { AppInfoDialog } from './app-info-dialog';
 import { Avatar } from './avatar';
 import { FlockMark } from './logo';
@@ -38,7 +38,7 @@ export function DesktopTopBar({ title, pill, pillColor, right }: { title?: strin
         paddingHorizontal: 28,
         gap: 18,
         backgroundColor: colors.canvas,
-        borderBottomWidth: 1,
+        borderBottomWidth: isGlass() ? 0 : 1,
         borderBottomColor: colors.surfaceHigh,
       }}>
       <T variant="headlineSm" style={{ fontSize: 22 }}>

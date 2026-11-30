@@ -10,6 +10,7 @@ import { Avatar } from '@/components/avatar';
 import { ColorPicker, ColorWheel } from '@/components/color-picker';
 import { LanguagePicker } from '@/components/language-picker';
 import { NoisePicker } from '@/components/noise-picker';
+import { StylePicker } from '@/components/style-picker';
 import { ThemePicker } from '@/components/theme-picker';
 import { DesktopTopBar, MobileHeader } from '@/components/shell';
 import { Button, Card, Icon, SectionLabel, T, noOutline, type IconName } from '@/components/ui';
@@ -21,7 +22,7 @@ import { notificationsSupported, requestNotificationPermission, setNotifySetting
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
 import { markRemount, rememberSettingsScroll, settingsScrollToRestore, settingsRestored } from '@/lib/settings-scroll';
-import { colors, fonts, radius, DEFAULT_ACCENT, setAccent, useAccent } from '@/theme';
+import { colors, fonts, material, radius, DEFAULT_ACCENT, setAccent, useAccent } from '@/theme';
 import { t } from '@/lib/i18n';
 
 function InfoRow({ icon, label, value }: { icon: IconName; label: string; value: string }) {
@@ -192,7 +193,7 @@ function AccentPicker() {
             borderRadius: radius.lg,
             borderWidth: 1,
             borderColor: valid ? colors.surfaceHigh : colors.danger,
-            backgroundColor: colors.canvas,
+            backgroundColor: colors.well,
             paddingHorizontal: 14,
           }}>
           <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: valid ? trimmed : colors.surfaceHigh, borderWidth: 1, borderColor: colors.surfaceHighest }} />
@@ -297,7 +298,7 @@ function NotificationSettings() {
   );
 }
 
-type SectionKey = 'appearance' | 'language' | 'audio' | 'notifications' | 'server' | 'admin' | 'about';
+type SectionKey = 'theme' | 'appearance' | 'language' | 'audio' | 'notifications' | 'server' | 'admin' | 'about';
 
 /** One settings card (Stitch): an amber icon tile, a title and a one-line description over its controls. */
 function SettingsSection({
@@ -318,7 +319,7 @@ function SettingsSection({
   return (
     <View
       onLayout={(e) => onY?.(section, e.nativeEvent.layout.y)}
-      style={{ backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: 20, gap: 18 }}>
+      style={[{ backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: 20, gap: 18 }, material('card')]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
         <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: colors.amberTint, alignItems: 'center', justifyContent: 'center' }}>
           <Icon name={icon} size={20} color={colors.amberText} />
@@ -387,7 +388,7 @@ function SettingsBody() {
   const wide = useIsWide();
   // Desktop: a section menu beside the page jumps to each card (Stitch Settings).
   const offsets = useRef<Partial<Record<SectionKey, number>>>({});
-  const [activeSection, setActiveSection] = useState<SectionKey>('appearance');
+  const [activeSection, setActiveSection] = useState<SectionKey>('theme');
   const recordY = (key: SectionKey, y: number) => {
     offsets.current[key] = y;
   };
@@ -397,6 +398,7 @@ function SettingsBody() {
     if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - 12), animated: true });
   };
   const sections: { key: SectionKey; icon: IconName; label: string; show: boolean }[] = [
+    { key: 'theme', icon: 'layers', label: t('Theme'), show: true },
     { key: 'appearance', icon: 'droplet', label: t('Appearance'), show: true },
     { key: 'language', icon: 'globe', label: t('Language'), show: true },
     { key: 'audio', icon: 'mic', label: t('Calls & audio'), show: true },
@@ -443,6 +445,7 @@ function SettingsBody() {
           borderWidth: 1,
           borderColor: colors.border,
           backgroundColor: hovered ? colors.surfaceHigh : colors.surface,
+          ...material('card'),
         })}>
         <Avatar user={user ? { ...user, online: connected } : null} size={56} ringBg={colors.surface} />
         <View style={{ flex: 1 }}>
@@ -456,7 +459,11 @@ function SettingsBody() {
         <Icon name="chevron-right" size={18} color={colors.textMuted} />
       </Pressable>
 
-      <SettingsSection icon="droplet" title={t('Appearance')} subtitle={t('Theme and accent color for the whole app.')} section="appearance" onY={recordY}>
+      <SettingsSection icon="layers" title={t('Theme')} subtitle={t('What the whole app is made of: solid surfaces or Liquid Glass.')} section="theme" onY={recordY}>
+        <StylePicker />
+      </SettingsSection>
+
+      <SettingsSection icon="droplet" title={t('Appearance')} subtitle={t('Light or dark, and the accent color.')} section="appearance" onY={recordY}>
         <ThemePicker />
         <SubLabel>{t('Theme color')}</SubLabel>
         <AccentPicker />

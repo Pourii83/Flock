@@ -326,7 +326,7 @@ export function JoinAudio({ joining }: { joining: boolean }) {
               style={{
                 padding: 4,
                 borderRadius: radius.lg,
-                backgroundColor: colors.canvas,
+                backgroundColor: colors.well,
                 borderWidth: 1,
                 borderColor: colors.surfaceHigh,
               }}>

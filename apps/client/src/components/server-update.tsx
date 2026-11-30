@@ -7,7 +7,7 @@ import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, View } from 
 import { api, type ServerUpdateInfo } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { useAuth } from '@/state/auth';
-import { colors, radius } from '@/theme';
+import { colors, material, radius } from '@/theme';
 import { Icon, T, Tooltip } from './ui';
 
 const POLL_MS = 10 * 60 * 1000;
@@ -121,6 +121,7 @@ export function ServerUpdateButton({ variant }: { variant: 'rail' | 'header' }) 
               maxWidth: 460,
               maxHeight: '82%',
               backgroundColor: colors.rail,
+              ...material('float'),
               borderRadius: radius.xl,
               borderWidth: 1,
               borderColor: colors.surfaceHigh,

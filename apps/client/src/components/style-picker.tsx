@@ -1,0 +1,197 @@
+import { router } from 'expo-router';
+import { useState } from 'react';
+import { Platform, Pressable, View, useWindowDimensions } from 'react-native';
+
+import { t } from '@/lib/i18n';
+import { markRemount } from '@/lib/settings-scroll';
+import {
+  colors,
+  getAccent,
+  getReduceTransparency,
+  getThemeMode,
+  getThemeStyle,
+  radius,
+  setReduceTransparency,
+  setThemeStyle,
+  systemReducesTransparency,
+  wallpaper,
+  wallpaperImage,
+  type ThemeStyle,
+} from '@/theme';
+import { Icon, T, type IconName } from './ui';
+
+const OPTIONS: { value: ThemeStyle; label: string; hint: string; icon: IconName; tag: string }[] = [
+  { value: 'classic', label: 'Flock', hint: 'Solid slate surfaces, calm and sharp', icon: 'square', tag: 'Solid' },
+  { value: 'glass', label: 'Liquid Glass', hint: 'Frosted glass over a soft wallpaper from your accent', icon: 'layers', tag: 'Glass' },
+];
+
+// Fixed colors: each card previews its own style in the current light/dark mode, whatever style is showing now.
+const CLASSIC = {
+  dark: { canvas: '#0A0D14', rail: '#0E121B', card: '#141A26', line: '#20293D' },
+  light: { canvas: '#F8FAFC', rail: '#FFFFFF', card: '#FFFFFF', line: '#E2E8F0' },
+};
+
+/** A tiny desktop window (rail, list, thread) drawn in one style. */
+function Mini({ style }: { style: ThemeStyle }) {
+  const mode = getThemeMode();
+  const accent = getAccent();
+  const glass = style === 'glass';
+  const isDark = mode === 'dark';
+  const c = CLASSIC[mode];
+  const pane = glass ? (isDark ? 'rgba(22, 27, 42, 0.5)' : 'rgba(255, 255, 255, 0.55)') : c.rail;
+  const card = glass ? (isDark ? 'rgba(22, 27, 42, 0.62)' : 'rgba(255, 255, 255, 0.78)') : c.card;
+  const line = glass ? (isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.9)') : c.line;
+  const rim = glass && Platform.OS === 'web' ? ({ boxShadow: `inset 0 1px 0 ${isDark ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,1)'}` } as object) : {};
+  const bar = (width: `${number}%`, color: string, end = false) => (
+    <View style={{ height: 6, width, borderRadius: 3, backgroundColor: color, alignSelf: end ? 'flex-end' : 'flex-start' }} />
+  );
+  return (
+    <View
+      style={[
+        { flex: 1, flexDirection: 'row', padding: 6, gap: 5 },
+        glass ? ({ backgroundColor: wallpaper(mode, accent).base, backgroundImage: wallpaperImage(mode, accent) } as object) : { backgroundColor: c.canvas },
+      ]}>
+      <View style={[{ width: 14, borderRadius: 5, backgroundColor: pane, borderWidth: 1, borderColor: line, alignItems: 'center', paddingTop: 5, gap: 4 }, rim]}>
+        <View style={{ width: 6, height: 6, borderRadius: 2, backgroundColor: accent }} />
+        <View style={{ width: 6, height: 6, borderRadius: 2, backgroundColor: line }} />
+      </View>
+      <View style={[{ width: '30%', borderRadius: 5, backgroundColor: pane, borderWidth: 1, borderColor: line, padding: 5, gap: 4 }, rim]}>
+        {bar('80%', line)}
+        {bar('60%', line)}
+        {bar('70%', line)}
+      </View>
+      <View style={{ flex: 1, justifyContent: 'flex-end', gap: 4, paddingBottom: 2 }}>
+        <View style={[{ padding: 4, borderRadius: 5, backgroundColor: card, borderWidth: 1, borderColor: line, width: '70%' }, rim]}>{bar('90%', line)}</View>
+        <View style={{ padding: 4, borderRadius: 5, backgroundColor: accent, width: '55%', alignSelf: 'flex-end' }}>{bar('80%', 'rgba(0,0,0,0.18)', true)}</View>
+        <View style={[{ height: 10, borderRadius: 5, backgroundColor: pane, borderWidth: 1, borderColor: line }, rim]} />
+      </View>
+    </View>
+  );
+}
+
+/** A switch row like the notification settings. */
+function SwitchRow({ label, description, value, onChange }: { label: string; description: string; value: boolean; onChange: (next: boolean) => void }) {
+  return (
+    <Pressable
+      accessibilityRole="switch"
+      accessibilityLabel={label}
+      accessibilityState={{ checked: value }}
+      onPress={() => onChange(!value)}
+      style={({ hovered }: any) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 14,
+        padding: 12,
+        borderRadius: radius.lg,
+        borderWidth: 1,
+        borderColor: colors.border,
+        backgroundColor: hovered ? colors.surfaceHigh : colors.well,
+      })}>
+      <View style={{ flex: 1, gap: 2 }}>
+        <T variant="labelLg">{label}</T>
+        <T variant="bodySm" color={colors.textMuted}>
+          {description}
+        </T>
+      </View>
+      <View
+        style={{
+          width: 42,
+          height: 24,
+          borderRadius: 12,
+          padding: 3,
+          backgroundColor: value ? colors.amber : colors.surfaceHighest,
+          alignItems: value ? 'flex-end' : 'flex-start',
+        }}>
+        <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: value ? colors.onAmber : colors.textMuted }} />
+      </View>
+    </Pressable>
+  );
+}
+
+/** Repaint the app and come back to Settings at the same spot (like the light/dark picker). */
+function repaint(change: () => Promise<void>) {
+  markRemount();
+  void change();
+  setTimeout(() => router.navigate('/settings'), 0);
+}
+
+/** Flock / Liquid Glass as preview cards, and Liquid Glass's transparency switch. */
+export function StylePicker() {
+  const [value, setValue] = useState(getThemeStyle());
+  const [solid, setSolid] = useState(getReduceTransparency());
+  const compact = useWindowDimensions().width < 520;
+  const forced = systemReducesTransparency();
+  return (
+    <View style={{ gap: 12 }}>
+      <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 10 }}>
+        {OPTIONS.map((o) => {
+          const active = o.value === value;
+          return (
+            <Pressable
+              key={o.value}
+              accessibilityRole="radio"
+              accessibilityLabel={t(o.label)}
+              accessibilityHint={t(o.hint)}
+              accessibilityState={{ selected: active }}
+              onPress={() => {
+                if (active) return;
+                setValue(o.value);
+                repaint(() => setThemeStyle(o.value));
+              }}
+              style={({ hovered }: any) => ({
+                flex: 1,
+                flexBasis: 0,
+                minWidth: 0,
+                padding: 8,
+                gap: 8,
+                borderRadius: radius.lg,
+                borderWidth: 1.5,
+                borderColor: active ? colors.amber : hovered ? colors.surfaceHighest : colors.border,
+                backgroundColor: active ? colors.amberTint : colors.well,
+              })}>
+              <View style={{ height: compact ? 72 : 96, borderRadius: radius.md, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}>
+                <Mini style={o.value} />
+              </View>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 2 }}>
+                {!compact && <Icon name={o.icon} size={14} color={active ? colors.amberText : colors.textMuted} />}
+                <T variant="labelLg" color={active ? colors.amberText : colors.text} numberOfLines={1} style={{ flexShrink: 1 }}>
+                  {t(o.label)}
+                </T>
+                {!compact && (
+                  <View style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.sm, backgroundColor: colors.surfaceHigh }}>
+                    <T variant="labelSm" color={colors.textMuted}>
+                      {t(o.tag)}
+                    </T>
+                  </View>
+                )}
+                <View style={{ flex: 1 }} />
+                {active && <Icon name="check-circle" size={15} color={colors.amberText} />}
+              </View>
+              {!compact && (
+                <T variant="bodySm" color={colors.textMuted} numberOfLines={2} style={{ paddingHorizontal: 2, marginTop: -4 }}>
+                  {t(o.hint)}
+                </T>
+              )}
+            </Pressable>
+          );
+        })}
+      </View>
+      {value === 'glass' && (
+        <SwitchRow
+          label={t('Reduce transparency')}
+          description={
+            forced
+              ? t('Your device asks for less transparency, so glass is solid.')
+              : t('Solid glass instead of see-through, for easier reading.')
+          }
+          value={solid || forced}
+          onChange={(next) => {
+            if (forced) return;
+            setSolid(next);
+            repaint(() => setReduceTransparency(next));
+          }}
+        />
+      )}
+    </View>
+  );
+}

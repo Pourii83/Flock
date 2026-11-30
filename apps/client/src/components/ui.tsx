@@ -19,7 +19,7 @@ import {
 import Svg, { Path } from 'react-native-svg';
 
 import { isRTL, num, t } from '@/lib/i18n';
-import { colors, fonts, radius, type, type TypeVariant } from '@/theme';
+import { colors, fonts, material, radius, type, type TypeVariant } from '@/theme';
 
 // App-styled hover tooltip (web/desktop); platform files: tooltip.web.tsx / tooltip.tsx.
 export { Tooltip } from './tooltip';
@@ -246,6 +246,9 @@ export function Button({
           shadowOffset: { width: 0, height: 4 },
           elevation: 6,
         },
+        // Liquid Glass: the accent button gets a specular top edge; the ghost one is a pane of glass.
+        variant === 'primary' && material('tint'),
+        variant === 'ghost' && material('card'),
         style,
       ]}>
       {loading ? (
@@ -288,7 +291,7 @@ export const Field = forwardRef<
         style={{
           flexDirection: 'row',
           alignItems: 'center',
-          backgroundColor: colors.canvas,
+          backgroundColor: colors.well,
           borderRadius: radius.lg,
           borderWidth: 1.5,
           borderColor: error ? colors.danger : focused ? colors.amber : 'transparent',

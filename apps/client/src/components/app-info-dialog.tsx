@@ -5,7 +5,7 @@ import { Linking, Modal, Pressable, ScrollView, View } from 'react-native';
 import { getRepoUrl, useBranding } from '@/lib/brand';
 import { t } from '@/lib/i18n';
 import { CLIENT_VERSION, displayVersion } from '@/lib/update';
-import { colors, radius } from '@/theme';
+import { colors, material, radius } from '@/theme';
 import { FlockTile } from './logo';
 import { Button, Icon, IconButton, T, Tooltip } from './ui';
 
@@ -35,6 +35,7 @@ export function AppInfoDialog({ visible, onClose }: { visible: boolean; onClose:
             maxWidth: 440,
             maxHeight: '92%',
             backgroundColor: colors.rail,
+            ...material('float'),
             borderRadius: radius.xl,
             borderWidth: 1,
             borderColor: colors.surfaceHigh,
@@ -120,7 +121,7 @@ function SupportCard() {
       {WALLETS.map((w) => (
         <View key={w.address} style={{ gap: 6 }}>
           <T variant="label">{w.label}</T>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingStart: 10, paddingEnd: 4, paddingVertical: 4, borderRadius: radius.md, backgroundColor: colors.canvas, borderWidth: 1, borderColor: colors.surfaceHigh }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingStart: 10, paddingEnd: 4, paddingVertical: 4, borderRadius: radius.md, backgroundColor: colors.well, borderWidth: 1, borderColor: colors.surfaceHigh }}>
             <T variant="bodySm" selectable style={{ flex: 1, fontFamily: 'monospace', writingDirection: 'ltr', textAlign: 'left' }} numberOfLines={1}>
               {w.address}
             </T>

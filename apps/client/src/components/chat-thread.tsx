@@ -39,7 +39,7 @@ import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { useCalls } from '@/state/calls';
 import { chatStore, useChat, useConversation, useMessages, usePinned, usePinnedList, useTyping } from '@/state/chat-store';
-import { appear, colors, fonts, nestedRadius, radius } from '@/theme';
+import { appear, clear, colors, fonts, material, nestedRadius, radius } from '@/theme';
 import { Avatar, ConversationAvatar, MegaphoneIcon } from './avatar';
 import { ContextMenu } from './context-menu';
 import { EmojiPicker } from './emoji-picker';
@@ -621,6 +621,7 @@ function FormatBar({ desktop, onFormat }: { desktop: boolean; onFormat: (marker:
         padding: 4,
         borderRadius: radius.pill,
         backgroundColor: colors.panel,
+        ...material('float'),
         borderWidth: 1,
         borderColor: colors.surfaceHigh,
         ...(Platform.OS === 'web' ? ({ boxShadow: '0 8px 24px rgba(0,0,0,0.35)' } as object) : {}),
@@ -892,6 +893,7 @@ function PinnedBanner({
         paddingEnd: 8,
         paddingVertical: 8,
         backgroundColor: colors.panel,
+        ...material('chrome'),
         borderBottomWidth: 1,
         borderBottomColor: colors.surfaceHigh,
         borderStartWidth: 3,
@@ -1144,6 +1146,7 @@ function ThreadHeader({
         paddingBottom: 14,
         paddingHorizontal: desktop ? 24 : 10,
         backgroundColor: desktop ? colors.canvas : colors.bar,
+        ...material('chrome'),
         borderBottomWidth: 1,
         borderBottomColor: colors.surfaceHigh,
       }}>
@@ -1693,6 +1696,8 @@ function Bubble({
           style={[
             {
               backgroundColor: bubbleBg,
+              // Liquid Glass: a bubble is a small pane of glass (rim and sheen, no blur: bubbles are many).
+              ...(framedMedia ? {} : material('card')),
               // The border is always there (transparent when idle) so highlighting it doesn't shift the bubble.
               paddingHorizontal: framedMedia ? 0 : 16,
               paddingVertical: framedMedia ? 0 : 11,
@@ -2605,6 +2610,7 @@ function Composer({
         paddingTop: desktop ? 10 : 8,
         paddingBottom: desktop ? 18 : Math.max(insets.bottom, 8),
         backgroundColor: desktop ? colors.canvas : colors.barDeep,
+        ...material('chrome'),
         borderTopWidth: desktop ? 1 : 0,
         borderTopColor: colors.surfaceHigh,
         gap: 10,
@@ -2894,10 +2900,10 @@ function Composer({
             />
             {/* Phones (native): the same fades, drawn over the text in the box's own color. */}
             {Platform.OS !== 'web' && (inputMore === 'top' || inputMore === 'both') && (
-              <LinearGradient pointerEvents="none" colors={[colors.surface, `${colors.surface}00`]} style={{ position: 'absolute', top: 0, start: 0, end: 0, height: 22 }} />
+              <LinearGradient pointerEvents="none" colors={[colors.surface, clear(colors.surface)]} style={{ position: 'absolute', top: 0, start: 0, end: 0, height: 22 }} />
             )}
             {Platform.OS !== 'web' && (inputMore === 'bottom' || inputMore === 'both') && (
-              <LinearGradient pointerEvents="none" colors={[`${colors.surface}00`, colors.surface]} style={{ position: 'absolute', bottom: 0, start: 0, end: 0, height: 22 }} />
+              <LinearGradient pointerEvents="none" colors={[clear(colors.surface), colors.surface]} style={{ position: 'absolute', bottom: 0, start: 0, end: 0, height: 22 }} />
             )}
           </View>
           {!desktop && filesAllowed && !voice.recording && !voiceClip && (

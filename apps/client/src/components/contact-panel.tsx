@@ -14,7 +14,7 @@ import type { Conversation, GroupRole, User } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { useCalls } from '@/state/calls';
 import { chatStore, useConversation } from '@/state/chat-store';
-import { colors, radius } from '@/theme';
+import { colors, floatingPane, isGlass, radius } from '@/theme';
 import { Avatar, ConversationAvatar } from './avatar';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
 import { SharedMedia } from './shared-media';
@@ -58,7 +58,7 @@ function Action({ icon, pin, label, onPress, active }: { icon?: IconName; pin?: 
 /** Desktop right-hand panel ("Contact Info" / "Group Info"). */
 export function ContactPanel({ conversationId, onClose }: { conversationId: string; onClose: () => void }) {
   return (
-    <View style={{ width: 360, backgroundColor: colors.rail, borderStartWidth: 1, borderStartColor: colors.border }}>
+    <View style={{ width: 360, backgroundColor: colors.rail, ...(isGlass() ? floatingPane() : { borderStartWidth: 1, borderStartColor: colors.border }) }}>
       <ConversationInfo conversationId={conversationId} onClose={onClose} />
     </View>
   );

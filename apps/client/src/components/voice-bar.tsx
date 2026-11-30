@@ -23,7 +23,7 @@ import {
   toggleVoice,
   useVoice,
 } from '@/state/voice';
-import { colors, radius } from '@/theme';
+import { colors, material, radius } from '@/theme';
 import { Slider } from './slider';
 import { IconButton, T } from './ui';
 
@@ -132,6 +132,7 @@ function Panel({ children, onClose, width = 236, centered }: { children: ReactNo
             padding: 12,
             gap: 10,
             backgroundColor: colors.panel,
+            ...material('float'),
             borderRadius: radius.lg,
             borderWidth: 1,
             borderColor: colors.surfaceHigh,
@@ -156,6 +157,7 @@ function Panel({ children, onClose, width = 236, centered }: { children: ReactNo
         gap: 8,
         zIndex: 60,
         backgroundColor: colors.panel,
+        ...material('float'),
         borderRadius: radius.lg,
         borderWidth: 1,
         borderColor: colors.surfaceHigh,
@@ -320,6 +322,7 @@ export function VoiceBar() {
         borderBottomWidth: 1,
         borderBottomColor: colors.hairline,
         backgroundColor: colors.rail,
+        ...material('chrome'),
         zIndex: 15,
       }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>

@@ -27,7 +27,7 @@ import { loadNoisePreference } from '@/lib/noise';
 import { appRevealed } from '@/lib/settings-scroll';
 import { CallProvider } from '@/state/calls';
 import { AuthProvider, useAuth } from '@/state/auth';
-import { colors, loadTheme, useAccent, useThemeMode } from '@/theme';
+import { colors, loadTheme, pageStyle, useAccent, useThemeMode, useThemeStyleKey } from '@/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
 
@@ -113,7 +113,7 @@ function RootStack() {
 
   return (
     <View style={{ flex: 1, opacity: shown ? 1 : 0 }}>
-      <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
+      <Stack screenOptions={{ headerShown: false, contentStyle: pageStyle() }}>
         <Stack.Protected guard={!!user && !user.mustChangePassword}>
           <Stack.Screen name="(app)" />
         </Stack.Protected>
@@ -141,6 +141,7 @@ function LocalizedApp() {
   const lang = useLang();
   const mode = useThemeMode();
   const accent = useAccent();
+  const look = useThemeStyleKey();
   const brand = useBranding();
   // Derived from `lang` (not isRTL()) so the React Compiler sees the dependency.
   const dir = lang === 'fa' ? 'rtl' : 'ltr';
@@ -153,7 +154,7 @@ function LocalizedApp() {
     // change repaints (and re-translates) every screen.
     <ThemeProvider value={navigationTheme(mode)}>
       <StatusBar style={mode === 'light' ? 'dark' : 'light'} />
-      <View key={`${lang}-${mode}-${accent}-${brand.appName}`} {...({ dir } as object)} style={{ flex: 1, direction: dir, backgroundColor: colors.canvas }}>
+      <View key={`${lang}-${mode}-${accent}-${look}-${brand.appName}`} {...({ dir } as object)} style={[{ flex: 1, direction: dir }, pageStyle()]}>
         <PathTracker />
         <RootStack />
         <CallOverlay />

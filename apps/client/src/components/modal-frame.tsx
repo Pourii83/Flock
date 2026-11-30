@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useIsWide } from '@/hooks/use-layout';
 import { t } from '@/lib/i18n';
-import { colors, radius } from '@/theme';
+import { colors, pageStyle, radius } from '@/theme';
 import { IconButton, T } from './ui';
 
 /** Sheet used by New chat / New group / Add members: centered dialog on wide screens, full screen on phones. */
@@ -69,5 +69,5 @@ export function ModalFrame({
       </Pressable>
     );
   }
-  return <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas, padding: 16 }}>{content}</SafeAreaView>;
+  return <SafeAreaView style={[{ flex: 1, padding: 16 }, pageStyle()]}>{content}</SafeAreaView>;
 }

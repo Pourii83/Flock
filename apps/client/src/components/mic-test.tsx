@@ -239,7 +239,7 @@ export function MicTest() {
             marginTop: -4,
             padding: 4,
             borderRadius: radius.lg,
-            backgroundColor: colors.canvas,
+            backgroundColor: colors.well,
             borderWidth: 1,
             borderColor: colors.surfaceHigh,
           }}
@@ -290,7 +290,7 @@ export function MicTest() {
             gap: 8,
             padding: 12,
             borderRadius: radius.lg,
-            backgroundColor: colors.canvas,
+            backgroundColor: colors.well,
             borderWidth: 1,
             borderColor: colors.surfaceHigh,
           }}
