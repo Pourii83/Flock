@@ -13,7 +13,7 @@ import { pickAvatar } from '@/lib/avatar-upload';
 import { num, t } from '@/lib/i18n';
 import type { User } from '@/lib/types';
 import { chatStore } from '@/state/chat-store';
-import { colors } from '@/theme';
+import { colors, material } from '@/theme';
 
 /** New group or channel in two clear steps: ① choose members ② name, photo and description. */
 export default function NewGroupScreen() {
@@ -107,6 +107,7 @@ export default function NewGroupScreen() {
                 height: 34,
                 borderRadius: 17,
                 backgroundColor: colors.amber,
+                ...material('tint'),
                 borderWidth: 3,
                 borderColor: colors.rail,
                 alignItems: 'center',

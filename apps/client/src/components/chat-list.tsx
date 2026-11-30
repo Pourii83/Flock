@@ -695,6 +695,8 @@ export function ChatList({
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: colors.amber,
+            // Liquid Glass: tinted glass like the desktop "+" (user report: this one stayed flat).
+            ...material('tint'),
             transform: [{ scale: pressed ? 0.94 : 1 }],
           })}>
           <Icon name="plus" size={19} color={colors.onAmber} />

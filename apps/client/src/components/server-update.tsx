@@ -212,6 +212,7 @@ export function ServerUpdateButton({ variant }: { variant: 'rail' | 'header' }) 
                   alignItems: 'center',
                   justifyContent: 'center',
                   backgroundColor: colors.amber,
+                  ...material('tint'),
                   opacity: busy || phase !== 'idle' ? 0.6 : pressed ? 0.85 : 1,
                 })}>
                 {busy && phase === 'idle' ? (

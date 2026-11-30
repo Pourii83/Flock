@@ -12,7 +12,7 @@ import type { User } from '@/lib/types';
 import { ensureDevice } from '@/lib/e2e';
 import { useAuth } from '@/state/auth';
 import { chatStore } from '@/state/chat-store';
-import { colors, radius } from '@/theme';
+import { colors, material, radius } from '@/theme';
 
 /** New chat: pick one person for a direct chat, or start the New group flow. */
 export default function NewChatScreen() {
@@ -91,6 +91,7 @@ export default function NewChatScreen() {
               height: 46,
               borderRadius: 23,
               backgroundColor: colors.amber,
+              ...material('tint'),
               alignItems: 'center',
               justifyContent: 'center',
             }}>

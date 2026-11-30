@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Pressable } from 'react-native';
 
 import { t } from '@/lib/i18n';
-import { colors, radius } from '@/theme';
+import { colors, material, radius } from '@/theme';
 import { Icon, T } from './ui';
 
 /**
@@ -53,6 +53,7 @@ export function RemoteAudio({ stream, version, outputDeviceId = 'default', volum
             paddingVertical: 14,
             borderRadius: radius.pill,
             backgroundColor: colors.amber,
+            ...material('tint'),
           }}>
           <Icon name="volume-2" size={20} color={colors.onAmber} />
           <T variant="labelLg" color={colors.onAmber}>

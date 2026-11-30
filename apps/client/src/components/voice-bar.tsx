@@ -216,6 +216,7 @@ function VolumeSlider({ value, onChange }: { value: number; onChange: (value: nu
           height: thumb,
           borderRadius: thumb / 2,
           backgroundColor: colors.amber,
+          ...material('gem'),
         }}
       />
     </View>

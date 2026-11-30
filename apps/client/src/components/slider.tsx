@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Platform, View, type GestureResponderEvent, type ViewInstance } from 'react-native';
 
-import { colors } from '@/theme';
+import { colors, material } from '@/theme';
 
 /**
  * A plain 0…1 slider (no native module needed). Drag or tap anywhere on the track; arrow keys
@@ -80,6 +80,7 @@ export function Slider({
           height: thumb,
           borderRadius: thumb / 2,
           backgroundColor: colors.amber,
+          ...material('gem'),
           borderWidth: 3,
           borderColor: colors.canvas,
         }}

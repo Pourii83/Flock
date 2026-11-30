@@ -14,7 +14,7 @@ import type { Conversation, GroupRole, User } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { useCalls } from '@/state/calls';
 import { chatStore, useConversation } from '@/state/chat-store';
-import { colors, floatingPane, floatsPanes, radius } from '@/theme';
+import { colors, floatingPane, floatsPanes, material, radius } from '@/theme';
 import { Avatar, ConversationAvatar } from './avatar';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
 import { SharedMedia } from './shared-media';
@@ -257,6 +257,7 @@ function GroupHeader({ conversation }: { conversation: Conversation }) {
               height: 34,
               borderRadius: 17,
               backgroundColor: colors.amber,
+              ...material('tint'),
               borderWidth: 3,
               borderColor: colors.surface,
               alignItems: 'center',

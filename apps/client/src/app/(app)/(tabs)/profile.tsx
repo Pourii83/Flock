@@ -12,7 +12,7 @@ import { confirm } from '@/lib/confirm';
 import { t } from '@/lib/i18n';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { colors, radius } from '@/theme';
+import { colors, material, radius } from '@/theme';
 
 const USERNAME_RE = /^[a-zA-Z0-9_.]{3,24}$/;
 
@@ -53,6 +53,7 @@ function ProfilePhoto({ online }: { online: boolean }) {
             height: 34,
             borderRadius: 17,
             backgroundColor: colors.amber,
+            ...material('tint'),
             borderWidth: 3,
             borderColor: colors.surface,
             alignItems: 'center',
