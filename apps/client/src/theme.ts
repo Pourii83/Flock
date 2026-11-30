@@ -61,6 +61,8 @@ const dark = {
   amberSoftTrack: 'rgba(61, 38, 0, 0.32)',
 
   online: '#10B981',
+  /** Waiting states (connecting): an orange that is not the accent. */
+  warning: '#F59E0B',
   accept: '#22C55E',
   teal: '#4EDEA3',
   tealTint: 'rgba(78, 222, 163, 0.12)',
@@ -116,6 +118,7 @@ const light: Palette = {
   amberSoftTrack: 'rgba(61, 38, 0, 0.32)',
 
   online: '#059669',
+  warning: '#D97706',
   accept: '#16A34A',
   teal: '#0F9F76',
   tealTint: 'rgba(15, 159, 118, 0.12)',
@@ -270,9 +273,10 @@ function glassTokens(m: ThemeMode): Partial<Palette> {
  * - `float`: anything above the page (menus, popovers, dialogs, tooltips): stronger blur, a rim
  *   of light along the top edge, and a soft drop shadow that lifts it off the page.
  * - `card`: content cards on the wallpaper: no blur (nothing busy is behind them), just the rim.
- * - `tint`: an accent-filled control (the primary button): a specular top edge on the color.
+ * - `tint`: an accent-filled control (send, new chat, the chosen tab): tinted glass with a specular highlight.
+ * - `lens`: a neutral control with a fill (icon buttons, chips): a small pane of clear glass.
  */
-export type Material = 'chrome' | 'float' | 'card' | 'tint';
+export type Material = 'chrome' | 'float' | 'card' | 'tint' | 'lens';
 export function material(kind: Material): object {
   if (look !== 'glass' || Platform.OS !== 'web') return {};
   const isDark = mode === 'dark';
@@ -305,9 +309,23 @@ export function material(kind: Material): object {
     case 'card':
       return { backgroundImage: sheen, boxShadow: `${rim}, 0 10px 34px rgba(${isDark ? '0, 0, 0, 0.22' : '30, 40, 80, 0.08'})` };
     case 'tint':
+      // Tinted glass: the accent is the glass's colour; a curved specular highlight sits on its upper
+      // left, the near rim catches light, the lower edge is a touch darker (thickness), and it glows.
       return {
-        backgroundImage: 'linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 55%)',
-        boxShadow: `inset 1px 1px 0 rgba(255, 255, 255, 0.5), inset -1px -1px 0 rgba(0, 0, 0, 0.1), 0 8px 22px ${colors.amberGlow}`,
+        backgroundImage:
+          'radial-gradient(130% 95% at 28% 0%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.14) 42%, rgba(255, 255, 255, 0) 62%), linear-gradient(180deg, rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.12) 100%)',
+        boxShadow: `inset 1px 1px 0 rgba(255, 255, 255, 0.7), inset -1px -1px 0 rgba(255, 255, 255, 0.22), inset 0 -3px 8px rgba(0, 0, 0, 0.14), 0 6px 20px ${colors.amberGlow}, 0 1px 2px rgba(0, 0, 0, 0.18)`,
+      };
+    case 'lens':
+      // Clear glass for a neutral control (icon buttons, chips): a small frosted lens with a rim.
+      return {
+        ...frost(12, 170),
+        backgroundImage: isDark
+          ? 'radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 50%, rgba(255, 255, 255, 0) 70%)'
+          : 'radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, 0.85) 0%, rgba(255, 255, 255, 0.3) 50%, rgba(255, 255, 255, 0.1) 75%)',
+        boxShadow: isDark
+          ? 'inset 1px 1px 0 rgba(255, 255, 255, 0.22), inset -1px -1px 0 rgba(255, 255, 255, 0.06), 0 4px 14px rgba(0, 0, 0, 0.25)'
+          : 'inset 1px 1px 0 rgba(255, 255, 255, 1), inset -1px -1px 0 rgba(255, 255, 255, 0.5), 0 4px 14px rgba(30, 40, 80, 0.1)',
       };
   }
 }
@@ -346,7 +364,7 @@ export const GLASS_GAP = 10;
  * rounded, rimmed, inset from its neighbours by GLASS_GAP. `edges` says which sides keep a gap
  * (the side the previous pane already spaced stays flush). Nothing in the classic style.
  */
-export function floatingPane(edges: { start?: boolean; top?: boolean; end?: boolean; bottom?: boolean } = { end: true, bottom: true }): object {
+export function floatingPane(edges: { start?: boolean; top?: boolean; end?: boolean; bottom?: boolean } = { top: true, end: true, bottom: true }): object {
   if (look !== 'glass') return {};
   return {
     borderRadius: radius.xl,

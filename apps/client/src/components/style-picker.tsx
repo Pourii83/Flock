@@ -70,7 +70,7 @@ function Mini({ style }: { style: ThemeStyle }) {
 }
 
 /** A switch row like the notification settings. */
-function SwitchRow({ label, description, value, onChange }: { label: string; description: string; value: boolean; onChange: (next: boolean) => void }) {
+export function SwitchRow({ label, description, value, onChange }: { label: string; description: string; value: boolean; onChange: (next: boolean) => void }) {
   return (
     <Pressable
       accessibilityRole="switch"

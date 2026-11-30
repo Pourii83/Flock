@@ -27,6 +27,7 @@ import { loadNoisePreference } from '@/lib/noise';
 import { appRevealed } from '@/lib/settings-scroll';
 import { CallProvider } from '@/state/calls';
 import { AuthProvider, useAuth } from '@/state/auth';
+import { loadChatPrefs } from '@/lib/chat-prefs';
 import { colors, loadTheme, pageStyle, useAccent, useThemeMode, useThemeStyleKey } from '@/theme';
 
 SplashScreen.preventAutoHideAsync().catch(() => {});
@@ -167,7 +168,7 @@ function LocalizedApp() {
 export default function RootLayout() {
   const [langReady, setLangReady] = useState(false);
   useEffect(() => {
-    Promise.all([loadLang(), loadNoisePreference(), loadTheme()]).finally(() => setLangReady(true));
+    Promise.all([loadLang(), loadNoisePreference(), loadTheme(), loadChatPrefs()]).finally(() => setLangReady(true));
   }, []);
   // Public brand settings (app name, repository link, server version). The saved server URL is
   // resolved first so installed apps ask the right server; web uses its own origin.

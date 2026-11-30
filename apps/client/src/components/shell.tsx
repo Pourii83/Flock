@@ -1,15 +1,15 @@
 import { router } from 'expo-router';
-import { useState, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Platform, Pressable, View } from 'react-native';
 
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
-import { colors, isGlass, radius } from '@/theme';
+import { colors, radius } from '@/theme';
 import { AppInfoDialog } from './app-info-dialog';
 import { Avatar } from './avatar';
 import { FlockMark } from './logo';
 import { ServerUpdateButton } from './server-update';
-import { Icon, T, Tooltip } from './ui';
+import { T, Tooltip } from './ui';
 import { t } from '@/lib/i18n';
 
 /** A short status pill next to a page title ("Synced", "Offline"). */
@@ -23,54 +23,57 @@ function TitlePill({ label, color }: { label: string; color?: string }) {
   );
 }
 
+export type NetworkStatus = 'online' | 'connecting' | 'offline';
+
 /**
- * Desktop top bar: the app name, then the page's own title, then the connection status. The page title
- * lives here so the list column below can start straight with its tools.
+ * Where the app stands, like Telegram's title: online (socket up), connecting (the device has a network
+ * but the server isn't reached yet) or offline (the browser says there is no network at all). Native has
+ * no network signal without another dependency, so it only tells online from connecting.
  */
-export function DesktopTopBar({ title, pill, pillColor, right }: { title?: string; pill?: string; pillColor?: string; right?: ReactNode }) {
+export function useNetworkStatus(): NetworkStatus {
   const connected = useChat((s) => s.connected);
+  const [online, setOnline] = useState(() => Platform.OS !== 'web' || typeof navigator === 'undefined' || navigator.onLine !== false);
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener('online', up);
+    window.addEventListener('offline', down);
+    return () => {
+      window.removeEventListener('online', up);
+      window.removeEventListener('offline', down);
+    };
+  }, []);
+  return connected ? 'online' : online ? 'connecting' : 'offline';
+}
+
+const STATUS_LABEL: Record<Exclude<NetworkStatus, 'online'>, string> = {
+  connecting: 'Connecting…',
+  offline: 'Waiting for network…',
+};
+
+function StatusDot({ status }: { status: NetworkStatus }) {
+  const color = status === 'online' ? colors.online : status === 'connecting' ? colors.warning : colors.danger;
+  return <View accessibilityElementsHidden importantForAccessibility="no" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />;
+}
+
+/**
+ * Desktop: the app name with a status dot, at the top of a page's first column (the chat list, the calls
+ * list, the settings menu). While the app is not live, the name gives way to what it is waiting for.
+ * Replaces the old full-width top bar, so the other panes reach the top of the window.
+ */
+export function PaneBrand({ style }: { style?: object }) {
+  const status = useNetworkStatus();
+  const label = status === 'online' ? t('Flock') : t(STATUS_LABEL[status]);
   return (
     <View
-      style={{
-        height: 72,
-        flexDirection: 'row',
-        alignItems: 'center',
-        paddingHorizontal: 28,
-        gap: 18,
-        backgroundColor: colors.canvas,
-        borderBottomWidth: isGlass() ? 0 : 1,
-        borderBottomColor: colors.surfaceHigh,
-      }}>
-      <T variant="headlineSm" style={{ fontSize: 22 }}>
-        {t('Flock')}
+      accessibilityRole="header"
+      accessibilityLabel={status === 'online' ? `${t('Flock')} · ${t('Connected')}` : label}
+      style={[{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingTop: 18, paddingBottom: 2, minHeight: 44 }, style]}>
+      <T variant="headlineSm" numberOfLines={1} style={{ fontSize: status === 'online' ? 22 : 18, letterSpacing: 0, flexShrink: 1 }}>
+        {label}
       </T>
-      {title ? (
-        <>
-          <View style={{ width: 1, height: 24, backgroundColor: colors.surfaceHigh }} />
-          {/* No negative tracking: Persian glyphs overhang their box and were clipped at the edge. */}
-          <T variant="headlineSm" style={{ fontSize: 22, letterSpacing: 0 }} numberOfLines={1}>
-            {title}
-          </T>
-          {pill && <TitlePill label={pill} color={pillColor} />}
-        </>
-      ) : null}
-      <View style={{ flex: 1 }} />
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 8,
-          backgroundColor: colors.surface,
-          borderRadius: radius.pill,
-          paddingHorizontal: 14,
-          paddingVertical: 7,
-        }}>
-        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: connected ? colors.online : colors.amber }} />
-        <T variant="label" color={colors.textMuted}>
-          {connected ? t('Connected · Live sync') : t('Reconnecting…')}
-        </T>
-      </View>
-      {right}
+      <StatusDot status={status} />
     </View>
   );
 }
@@ -79,10 +82,13 @@ export function DesktopTopBar({ title, pill, pillColor, right }: { title?: strin
  * Phone header: the Flock mark (opens app info) with the page's title beside it, the page's own buttons,
  * and the profile avatar. One row, so the page content starts right under it.
  */
-export function MobileHeader({ title, pill, pillColor, actions }: { title?: string; pill?: string; pillColor?: string; actions?: ReactNode }) {
+export function MobileHeader({ title: pageTitle, pill, pillColor, actions }: { title?: string; pill?: string; pillColor?: string; actions?: ReactNode }) {
   const { user } = useAuth();
   const [about, setAbout] = useState(false);
   const aboutLabel = t('About {name}', { name: t('Flock') });
+  // Like Telegram: while the app is not live, the page title says what it is waiting for.
+  const status = useNetworkStatus();
+  const title = status !== 'online' ? t(STATUS_LABEL[status]) : pageTitle;
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, gap: 8, minHeight: 56 }}>
       <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 }}>
@@ -108,10 +114,11 @@ export function MobileHeader({ title, pill, pillColor, actions }: { title?: stri
           </Pressable>
         </Tooltip>
         {title ? (
-          <T variant="headlineSm" numberOfLines={1} style={{ fontSize: 24, letterSpacing: 0, flexShrink: 1 }}>
+          <T variant="headlineSm" numberOfLines={1} style={{ fontSize: status === 'online' ? 24 : 19, letterSpacing: 0, flexShrink: 1 }}>
             {title}
           </T>
         ) : null}
+        {status !== 'online' && <StatusDot status={status} />}
         {pill && <TitlePill label={pill} color={pillColor} />}
       </View>
       {actions}
@@ -123,27 +130,6 @@ export function MobileHeader({ title, pill, pillColor, actions }: { title?: stri
         </Pressable>
       </Tooltip>
       <AppInfoDialog visible={about} onClose={() => setAbout(false)} />
-    </View>
-  );
-}
-
-export function ConnectionBanner() {
-  const connected = useChat((s) => s.connected);
-  if (connected) return null;
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        backgroundColor: colors.amberTint,
-        paddingVertical: 6,
-      }}>
-      <Icon name="wifi-off" size={14} color={colors.amberText} />
-      <T variant="label" color={colors.amberText}>
-        {t('Reconnecting to Flock…')}
-      </T>
     </View>
   );
 }

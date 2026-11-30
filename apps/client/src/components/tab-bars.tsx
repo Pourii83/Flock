@@ -84,6 +84,8 @@ export function RailTabBar(props: BottomTabBarProps) {
                     justifyContent: 'center',
                     backgroundColor: focused ? colors.amber : hovered ? colors.surface : 'transparent',
                     ...(focused && Platform.OS === 'web' ? { boxShadow: `0 0 18px ${colors.amberGlow}` } : {}),
+                    // Liquid Glass: the chosen tab is tinted glass, a hovered one a clear lens.
+                    ...(focused ? material('tint') : hovered ? material('lens') : {}),
                   })}>
                   <Icon name={tab.icon} size={22} color={focused ? colors.onAmber : colors.textMuted} />
                   {route.name === 'index' && !focused && (

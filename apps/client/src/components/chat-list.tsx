@@ -1,9 +1,10 @@
+import { getSwipeLoop } from '@/lib/chat-prefs';
 import { compareConversations } from '@/lib/conversation-order';
 import { router } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Children, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ActivityIndicator, FlatList, Modal, Platform, Pressable, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, FlatList, Modal, PanResponder, Platform, Pressable, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ContextMenu, type ContextMenuItem } from '@/components/context-menu';
 import { ChangelogModal, UpdateBanner } from '@/components/update-banner';
@@ -14,15 +15,28 @@ import { plainPreview, systemText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { colors, fonts, radius } from '@/theme';
+import { colors, fadeIn, fonts, material, radius } from '@/theme';
 import { ConversationAvatar, MegaphoneIcon, isSavedConversation } from './avatar';
 import { Button, Chip, CHIP_HEIGHT, Icon, IconButton, PushPin, SearchBar, T, Tooltip, UnreadBadge } from './ui';
 import { VideoThumb } from './video-thumb';
 import { VoiceBar } from './voice-bar';
-import { ConnectionBanner, MobileHeader } from './shell';
+import { MobileHeader } from './shell';
 import { t, num, isRTL } from '@/lib/i18n';
 
 type Filter = 'all' | 'unread' | 'people' | 'groups' | 'channels';
+/** The filters in tab order (a swipe steps through them). */
+const FILTERS: Filter[] = ['all', 'unread', 'people', 'groups', 'channels'];
+/**
+ * The filter a swipe lands on. Toward the end of the row is "next" (a leftward swipe in English,
+ * rightward in Persian). Past either end it stays put, unless the loop setting is on: then it wraps
+ * (user request; off by default).
+ */
+function nextFilter(current: Filter, dx: number): Filter {
+  const forward = isRTL() ? dx > 0 : dx < 0;
+  const index = FILTERS.indexOf(current) + (forward ? 1 : -1);
+  if (index >= 0 && index < FILTERS.length) return FILTERS[index]!;
+  return getSwipeLoop() ? FILTERS[(index + FILTERS.length) % FILTERS.length]! : current;
+}
 
 /** Window coordinates of a press. react-native-web exposes clientX/clientY or pageX/pageY. */
 function pressPoint(event: any): { x: number; y: number } {
@@ -358,15 +372,26 @@ function ChipRow({
   children,
   cueHeight = CHIP_HEIGHT,
   contentStyle,
+  activeIndex,
 }: {
   desktop: boolean;
   children: ReactNode;
   /** Height of the edge lines: the items' own height. */
   cueHeight?: number;
   contentStyle?: StyleProp<ViewStyle>;
+  /** The chosen item: scrolled into view when it changes (a swipe can pick one that is off screen). */
+  activeIndex?: number;
 }) {
   const [box, setBox] = useState({ view: 0, content: 0, x: 0 });
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const items = useRef<(ComponentRef<typeof View> | null)[]>([]);
+  const itemX = useRef<number[]>([]);
+  useEffect(() => {
+    if (activeIndex === undefined) return;
+    const node = items.current[activeIndex] as unknown as { scrollIntoView?: (options: object) => void } | null;
+    if (Platform.OS === 'web' && node?.scrollIntoView) node.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
+    else scrollRef.current?.scrollTo({ x: Math.max(0, (itemX.current[activeIndex] ?? 0) - 16), animated: true });
+  }, [activeIndex]);
   // A mouse wheel or a drag scrolls the row sideways (user request: an easy scroll for the desktop tabs). Wheel only
   // while the row overflows and the wheel moves up/down; a sideways trackpad swipe keeps its own way.
   useEffect(() => {
@@ -470,7 +495,19 @@ function ChipRow({
         }}
         scrollEventThrottle={16}
         contentContainerStyle={[{ gap: 8 }, contentStyle]}>
-        {children}
+        {activeIndex === undefined
+          ? children
+          : Children.map(children, (child, index) => (
+              <View
+                ref={(node) => {
+                  items.current[index] = node;
+                }}
+                onLayout={(e) => {
+                  itemX.current[index] = e.nativeEvent.layout.x;
+                }}>
+                {child}
+              </View>
+            ))}
       </ScrollView>
       {moreAtStart && fade('start')}
       {moreAtEnd && fade('end')}
@@ -622,8 +659,21 @@ export function ChatList({
     </>
   );
 
+  // Phones: a sideways swipe over the list steps to the next or previous filter, like Telegram's folders
+  // (see nextFilter). The responder is made once; it only ever hands the state setter a function.
+  const [swipe] = useState(() =>
+    PanResponder.create({
+      // Only a clearly sideways move: vertical scrolling and taps stay with the list.
+      onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dx) > 24 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+      onPanResponderRelease: (_e, g) => {
+        if (Math.abs(g.dx) > 56 || Math.abs(g.vx) > 0.5) setFilter((current) => nextFilter(current, g.dx));
+      },
+      onPanResponderTerminationRequest: () => true,
+    }),
+  );
+
   const chips = (
-    <ChipRow desktop={desktop}>
+    <ChipRow desktop={desktop} activeIndex={FILTERS.indexOf(filter)}>
       <Chip label={t('All')} count={all.length} active={filter === 'all'} onPress={() => setFilter('all')} />
       <Chip label={t('Unread')} dot={unreadCount > 0} active={filter === 'unread'} onPress={() => setFilter('unread')} />
       <Chip label={t('People')} count={peopleCount} active={filter === 'people'} onPress={() => setFilter('people')} />
@@ -650,6 +700,7 @@ export function ChatList({
               alignItems: 'center',
               justifyContent: 'center',
               backgroundColor: colors.amber,
+              ...material('tint'),
               opacity: hovered ? 0.9 : 1,
               transform: [{ scale: pressed ? 0.94 : 1 }],
             })}>
@@ -696,13 +747,17 @@ export function ChatList({
       {!desktop && (
         <>
           <MobileHeader title={t('Chats')} actions={actions} />
-          <ConnectionBanner />
           {/* Phones: the list owns the screen, so the voice player sits here; inside a chat the thread
               shows it under the header. */}
           <VoiceBar />
         </>
       )}
+      <View
+        style={[{ flex: 1 }, !desktop && Platform.OS === 'web' ? ({ touchAction: 'pan-y' } as object) : null]}
+        {...(desktop ? {} : swipe.panHandlers)}>
       <FlatList
+        key={desktop ? 'list' : filter}
+        {...(desktop ? {} : fadeIn)}
         data={list}
         keyExtractor={(c) => c.id}
         ListHeaderComponent={header}
@@ -731,6 +786,7 @@ export function ChatList({
           )
         }
       />
+      </View>
       <ContextMenu point={newMenu} items={newChatItems} onClose={() => setNewMenu(null)} />
       <ChangelogModal />
     </View>

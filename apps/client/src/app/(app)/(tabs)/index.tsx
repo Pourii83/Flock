@@ -8,7 +8,6 @@ import { ChatList } from '@/components/chat-list';
 import { ChatThread } from '@/components/chat-thread';
 import { ContactPanel } from '@/components/contact-panel';
 import { EmptyStage } from '@/components/empty-state';
-import { DesktopTopBar } from '@/components/shell';
 import { useIsWide, useShowDetailsPanel } from '@/hooks/use-layout';
 import { useChat } from '@/state/chat-store';
 import { colors, floatingPane } from '@/theme';
@@ -50,7 +49,6 @@ export default function ChatsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <DesktopTopBar title={t('Chats')} />
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <SidebarPane>
           <ChatList variant="desktop" selectedId={selected} onOpen={(c) => router.setParams({ c: c.id })} onNewChat={newChat} />

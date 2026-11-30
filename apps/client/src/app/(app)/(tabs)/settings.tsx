@@ -10,9 +10,9 @@ import { Avatar } from '@/components/avatar';
 import { ColorPicker, ColorWheel } from '@/components/color-picker';
 import { LanguagePicker } from '@/components/language-picker';
 import { NoisePicker } from '@/components/noise-picker';
-import { StylePicker } from '@/components/style-picker';
+import { StylePicker, SwitchRow } from '@/components/style-picker';
 import { ThemePicker } from '@/components/theme-picker';
-import { DesktopTopBar, MobileHeader } from '@/components/shell';
+import { MobileHeader, PaneBrand } from '@/components/shell';
 import { Button, Card, Icon, SectionLabel, T, noOutline, type IconName } from '@/components/ui';
 import { useIsWide } from '@/hooks/use-layout';
 import { ServerField, useServerField } from '@/components/server-field';
@@ -24,6 +24,7 @@ import { useChat } from '@/state/chat-store';
 import { markRemount, rememberSettingsScroll, settingsScrollToRestore, settingsRestored } from '@/lib/settings-scroll';
 import { colors, fonts, material, radius, DEFAULT_ACCENT, setAccent, useAccent } from '@/theme';
 import { t } from '@/lib/i18n';
+import { setSwipeLoop, useSwipeLoop } from '@/lib/chat-prefs';
 
 function InfoRow({ icon, label, value }: { icon: IconName; label: string; value: string }) {
   return (
@@ -298,7 +299,7 @@ function NotificationSettings() {
   );
 }
 
-type SectionKey = 'theme' | 'appearance' | 'language' | 'audio' | 'notifications' | 'server' | 'admin' | 'about';
+type SectionKey = 'theme' | 'appearance' | 'chats' | 'language' | 'audio' | 'notifications' | 'server' | 'admin' | 'about';
 
 /** One settings card (Stitch): an amber icon tile, a title and a one-line description over its controls. */
 function SettingsSection({
@@ -344,6 +345,18 @@ function SubLabel({ children }: { children: ReactNode }) {
     <T variant="overline" color={colors.textMuted} style={{ textTransform: 'uppercase', marginBottom: -6 }}>
       {children}
     </T>
+  );
+}
+
+function SwipeLoopSetting() {
+  const loop = useSwipeLoop();
+  return (
+    <SwitchRow
+      label={t('Swipe between tabs in a loop')}
+      description={t('Swipe left or right over the chat list to change tabs; with this on, the last tab leads back to the first.')}
+      value={loop}
+      onChange={(next) => void setSwipeLoop(next)}
+    />
   );
 }
 
@@ -469,6 +482,13 @@ function SettingsBody() {
         <AccentPicker />
       </SettingsSection>
 
+      {/* Phones only: the swipe between chat filters (desktop has no swipe). */}
+      {!wide && (
+        <SettingsSection icon="message-circle" title={t('Chats')} subtitle={t('How the chat list behaves on this device.')} section="chats" onY={recordY}>
+          <SwipeLoopSetting />
+        </SettingsSection>
+      )}
+
       <SettingsSection icon="globe" title={t('Language')} subtitle={t('English or Persian; Persian lays the app out right to left.')} section="language" onY={recordY}>
         <LanguagePicker />
       </SettingsSection>
@@ -517,7 +537,8 @@ function SettingsBody() {
   if (!wide) return page;
   return (
     <View style={{ flex: 1, flexDirection: 'row', alignSelf: 'center', width: '100%', maxWidth: 1040 }}>
-      <View style={{ width: 230, paddingStart: 20, paddingTop: 20, gap: 4 }}>
+      <View style={{ width: 230, paddingStart: 20, paddingTop: 2, gap: 4 }}>
+        <PaneBrand style={{ paddingHorizontal: 14, paddingBottom: 14 }} />
         {sections
           .filter((x) => x.show)
           .map((x) => {
@@ -562,7 +583,6 @@ export default function SettingsScreen() {
   }
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <DesktopTopBar title={t('Settings')} />
       <SettingsBody />
     </View>
   );

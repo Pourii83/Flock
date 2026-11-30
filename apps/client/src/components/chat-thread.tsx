@@ -39,7 +39,7 @@ import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { useCalls } from '@/state/calls';
 import { chatStore, useChat, useConversation, useMessages, usePinned, usePinnedList, useTyping } from '@/state/chat-store';
-import { appear, clear, colors, fonts, material, nestedRadius, radius } from '@/theme';
+import { appear, clear, colors, fonts, isGlass, material, nestedRadius, radius } from '@/theme';
 import { Avatar, ConversationAvatar, MegaphoneIcon } from './avatar';
 import { ContextMenu } from './context-menu';
 import { EmojiPicker } from './emoji-picker';
@@ -121,6 +121,9 @@ export function ChatThread({
   const [editing, setEditing] = useState<Message | null>(null);
   const [menu, setMenu] = useState<{ message: Message; point: { x: number; y: number } } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  // Liquid Glass (web): the composer floats over the thread; the list keeps this much room under it.
+  const floatDock = isGlass() && Platform.OS === 'web';
+  const [dockHeight, setDockHeight] = useState(0);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   // The words a reply quoted from the message it jumps to: marked in that message for as long as it glows.
   const [highlightQuote, setHighlightQuote] = useState<string | null>(null);
@@ -482,7 +485,7 @@ export function ChatThread({
             listRef.current?.scrollToOffset({ offset: Math.max(0, info.averageItemLength * info.index), animated: false });
             setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true }), 120);
           }}
-          contentContainerStyle={{ paddingHorizontal: desktop ? 32 : 14, paddingVertical: 16, maxWidth: desktop ? 900 : undefined, width: '100%', alignSelf: 'center' }}
+          contentContainerStyle={{ paddingHorizontal: desktop ? 32 : 14, paddingVertical: 16, paddingTop: 16 + (floatDock ? dockHeight : 0), maxWidth: desktop ? 900 : undefined, width: '100%', alignSelf: 'center' }}
           ListFooterComponent={messages.length === 0 ? <EmptyThread conversation={conversation} /> : undefined}
           renderItem={({ item }) =>
             item.type === 'day' ? (
@@ -544,29 +547,37 @@ export function ChatThread({
           }}
         />
       )}
-      <TypingIndicator conversation={conversation} />
-      {conversation.blocked ? (
-        <BlockedBar conversation={conversation} />
-      ) : conversation.blockedByPeer ? (
-        <BlockedBar conversation={conversation} side="peer" />
-      ) : canPost ? (
-        <Composer
-          conversation={conversation}
-          desktop={desktop}
-          replyTo={replyTo}
-          replyQuote={reply?.quote}
-          onClearReply={() => setReplyTo(null)}
-          editing={editing}
-          onCancelEdit={() => setEditing(null)}
-          onSent={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })}
-          onEditLast={() => {
-            const last = [...messages].reverse().find((m) => m.senderId === user?.id && (m.kind === 'text' || m.kind === 'file') && !m.pending && !m.failed);
-            if (last) setEditing(last);
-          }}
-        />
-      ) : (
-        <ReadOnlyBar />
-      )}
+      {/* Liquid Glass on the web: the composer floats over the thread, so messages scroll on under its
+          glass (user request, like Telegram). Native keeps it in the flow, where the keyboard moves it. */}
+      <View
+        pointerEvents="box-none"
+        onLayout={floatDock ? (e) => setDockHeight(e.nativeEvent.layout.height) : undefined}
+        style={floatDock ? { position: 'absolute', start: 0, end: 0, bottom: 0, zIndex: 4 } : undefined}>
+        <TypingIndicator conversation={conversation} floating={floatDock} />
+        {conversation.blocked ? (
+          <BlockedBar conversation={conversation} />
+        ) : conversation.blockedByPeer ? (
+          <BlockedBar conversation={conversation} side="peer" />
+        ) : canPost ? (
+          <Composer
+            floating={floatDock}
+            conversation={conversation}
+            desktop={desktop}
+            replyTo={replyTo}
+            replyQuote={reply?.quote}
+            onClearReply={() => setReplyTo(null)}
+            editing={editing}
+            onCancelEdit={() => setEditing(null)}
+            onSent={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })}
+            onEditLast={() => {
+              const last = [...messages].reverse().find((m) => m.senderId === user?.id && (m.kind === 'text' || m.kind === 'file') && !m.pending && !m.failed);
+              if (last) setEditing(last);
+            }}
+          />
+        ) : (
+          <ReadOnlyBar />
+        )}
+      </View>
       {menu && (
         <MessageMenu
           message={menu.message}
@@ -2056,12 +2067,18 @@ function EmptyThread({ conversation }: { conversation: Conversation }) {
   );
 }
 
-function TypingIndicator({ conversation }: { conversation: Conversation }) {
+function TypingIndicator({ conversation, floating }: { conversation: Conversation; floating?: boolean }) {
   const typing = useTyping(conversation.id);
   if (!typing.length) return null;
   const names = typing.map((id) => conversation.members.find((m) => m.id === id)?.displayName.split(' ')[0]).filter(Boolean);
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 24, paddingBottom: 6 }}>
+    <View
+      style={
+        floating
+          ? // Over the messages: a small glass pill, so the words never sit on a bubble's text.
+            [{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', marginStart: 16, marginBottom: 6, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: colors.panel }, material('float')]
+          : { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 24, paddingBottom: 6 }
+      }>
       <TypingDots />
       <T variant="bodySm" color={colors.textMuted}>
         {t(names.length > 1 ? '{names} are typing…' : '{names} is typing…', { names: names.join(isRTL() ? '، ' : ', ') })}
@@ -2082,9 +2099,12 @@ function Composer({
   onCancelEdit,
   onSent,
   onEditLast,
+  floating,
 }: {
   conversation: Conversation;
   desktop: boolean;
+  /** Liquid Glass on the web: the composer floats over the messages (a glass bar they pass under). */
+  floating?: boolean;
   replyTo: Message | null;
   /** Only this part of `replyTo`'s text is quoted. */
   replyQuote?: string;
@@ -2609,9 +2629,9 @@ function Composer({
         paddingHorizontal: desktop ? 24 : 8,
         paddingTop: desktop ? 10 : 8,
         paddingBottom: desktop ? 18 : Math.max(insets.bottom, 8),
-        backgroundColor: desktop ? colors.canvas : colors.barDeep,
+        backgroundColor: floating ? colors.bar : desktop ? colors.canvas : colors.barDeep,
         ...material('chrome'),
-        borderTopWidth: desktop ? 1 : 0,
+        borderTopWidth: desktop && !floating ? 1 : 0,
         borderTopColor: colors.surfaceHigh,
         gap: 10,
         position: 'relative',
@@ -2930,6 +2950,7 @@ function Composer({
                 backgroundColor: mainEnabled ? colors.amber : colors.surfaceHigh,
                 alignItems: 'center',
                 justifyContent: 'center',
+                ...material(mainEnabled ? 'tint' : 'lens'),
               }}>
               {savingEdit ? <ActivityIndicator color={colors.onAmber} size="small" /> : <Icon name={mainIcon} size={18} color={mainEnabled ? colors.onAmber : colors.textMuted} />}
             </Pressable>
@@ -2997,6 +3018,7 @@ function Composer({
               shadowColor: colors.amber,
               shadowOpacity: mainEnabled ? 0.4 : 0,
               shadowRadius: 12,
+              ...(mainEnabled ? material('tint') : {}),
               // No text selection, callout menu or scrolling from a held finger.
               ...(Platform.OS === 'web' ? ({ userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none', touchAction: 'none' } as object) : {}),
             })}>

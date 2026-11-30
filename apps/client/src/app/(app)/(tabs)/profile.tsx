@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
-import { DesktopTopBar, MobileHeader } from '@/components/shell';
+import { MobileHeader, PaneBrand } from '@/components/shell';
 import { Button, Card, Field, Icon, SectionLabel, T } from '@/components/ui';
 import { useIsWide } from '@/hooks/use-layout';
 import { pickAvatar } from '@/lib/avatar-upload';
@@ -211,7 +211,7 @@ export default function ProfileScreen() {
   }
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <DesktopTopBar title={t('Profile')} />
+      <PaneBrand style={{ paddingHorizontal: 24 }} />
       <ProfileBody />
     </View>
   );

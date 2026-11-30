@@ -14,7 +14,7 @@ import { SafeAreaView } from "react-native-safe-area-context";
 
 import { Avatar } from "@/components/avatar";
 import { EmptyStage } from "@/components/empty-state";
-import { DesktopTopBar, MobileHeader } from "@/components/shell";
+import { MobileHeader } from "@/components/shell";
 import {
   Icon,
   IconButton,
@@ -420,7 +420,6 @@ export default function ContactsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <DesktopTopBar title={t("Contacts")} />
       <View style={{ flex: 1, flexDirection: "row" }}>
         <SidebarPane>
           <PeopleList wide />

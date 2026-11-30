@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
 import { EmptyStage } from '@/components/empty-state';
-import { DesktopTopBar, MobileHeader } from '@/components/shell';
+import { MobileHeader } from '@/components/shell';
 import { Button, Field, Icon, IconButton, SectionLabel, T, Tooltip } from '@/components/ui';
 import { useIsWide } from '@/hooks/use-layout';
 import { api } from '@/lib/api';
@@ -667,15 +667,11 @@ function CallsList() {
 
 export default function CallsScreen() {
   const wide = useIsWide();
-  const connected = useChat((s) => s.connected);
-
   if (!wide) {
     return (
       <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.canvas }}>
         <MobileHeader
           title={t('Calls')}
-          pill={connected ? t('Synced') : t('Offline')}
-          pillColor={connected ? colors.teal : colors.amber}
           actions={
             <Tooltip label={t('New Call')} side="bottom" style={{ alignSelf: 'center' }}>
               <IconButton
@@ -698,7 +694,6 @@ export default function CallsScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
-      <DesktopTopBar title={t('Calls')} pill={connected ? t('Synced') : t('Offline')} pillColor={connected ? colors.teal : colors.amber} />
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <SidebarPane>
           <CallsList />
