@@ -15,7 +15,7 @@ import { plainPreview, systemText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { colors, fadeIn, fonts, material, radius } from '@/theme';
+import { colors, fadeIn, fonts, isGlass, material, radius } from '@/theme';
 import { ConversationAvatar, MegaphoneIcon, isSavedConversation } from './avatar';
 import { Button, Chip, CHIP_HEIGHT, Icon, IconButton, PushPin, SearchBar, T, Tooltip, UnreadBadge } from './ui';
 import { VideoThumb } from './video-thumb';
@@ -708,17 +708,23 @@ export function ChatList({
           </Pressable>
         </Tooltip>
       </View>
-      <FilterTabs
-        active={filter}
-        onPick={setFilter}
-        tabs={[
-          { id: 'all', label: t('All'), count: all.length },
-          { id: 'unread', label: t('Unread'), badge: unreadCount },
-          { id: 'people', label: t('People'), count: peopleCount },
-          { id: 'groups', label: t('Groups'), count: groupCount },
-          { id: 'channels', label: t('Channels'), count: channelCount },
-        ]}
-      />
+      {/* Liquid Glass: the desktop filters are glass pills like the phone's (user request); the classic
+          look keeps its underlined text tabs. */}
+      {isGlass() ? (
+        chips
+      ) : (
+        <FilterTabs
+          active={filter}
+          onPick={setFilter}
+          tabs={[
+            { id: 'all', label: t('All'), count: all.length },
+            { id: 'unread', label: t('Unread'), badge: unreadCount },
+            { id: 'people', label: t('People'), count: peopleCount },
+            { id: 'groups', label: t('Groups'), count: groupCount },
+            { id: 'channels', label: t('Channels'), count: channelCount },
+          ]}
+        />
+      )}
     </>
   );
 
