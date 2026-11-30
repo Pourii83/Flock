@@ -215,8 +215,11 @@ export function Button({
   size?: 'sm' | 'md' | 'lg';
   trailing?: ReactNode;
 }) {
+  // Liquid Glass: an unavailable accent button is plain clear glass with quiet text, not a faded,
+  // glowing accent (it read as a muddy brown on the wallpaper).
+  const glassOff = isGlass() && !!disabled && variant === 'primary';
   const palette = {
-    primary: { bg: colors.amber, fg: colors.onAmber, border: colors.amber },
+    primary: glassOff ? { bg: colors.surface, fg: colors.textMuted, border: colors.border } : { bg: colors.amber, fg: colors.onAmber, border: colors.amber },
     ghost: { bg: colors.surface, fg: colors.text, border: colors.surfaceHigh },
     // Destructive actions read as a warning, not an alarm: tinted surface, red text and icon.
     danger: { bg: colors.dangerTint, fg: colors.danger, border: colors.dangerTint },
@@ -240,10 +243,10 @@ export function Button({
           alignItems: 'center',
           justifyContent: 'center',
           gap: 8,
-          opacity: disabled ? 0.5 : pressed ? 0.85 : 1,
+          opacity: disabled && !glassOff ? 0.5 : pressed ? 0.85 : 1,
           transform: [{ scale: pressed ? 0.98 : 1 }],
         },
-        variant === 'primary' && {
+        variant === 'primary' && !glassOff && {
           shadowColor: colors.amber,
           shadowOpacity: hovered ? 0.45 : 0.3,
           shadowRadius: 16,
@@ -251,7 +254,7 @@ export function Button({
           elevation: 6,
         },
         // Liquid Glass: the accent button gets a specular top edge; the ghost one is a pane of glass.
-        variant === 'primary' && material('tint'),
+        variant === 'primary' && material(glassOff ? 'lens' : 'tint'),
         variant === 'ghost' && material('card'),
         variant === 'danger' && material('lens'),
         style,

@@ -229,7 +229,8 @@ function AccentPicker() {
           }}>
           <ColorWheel />
         </Pressable>
-        <Button title={t('Apply')} size="sm" onPress={apply} disabled={!valid || trimmed === current} />
+        {/* As tall as the colour field and the wheel beside it, so the row lines up. */}
+        <Button title={t('Apply')} size="sm" onPress={apply} disabled={!valid || trimmed === current} style={{ height: 46 }} />
       </View>
       {pickerOpen && <ColorPicker value={valid ? trimmed : current} onChange={setHex} />}
       {!valid && (
