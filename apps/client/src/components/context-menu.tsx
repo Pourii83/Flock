@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { Modal, Pressable, View, useWindowDimensions } from 'react-native';
 
-import { colors, material, nestedRadius, radius } from '@/theme';
+import { colors, nestedRadius, radius } from '@/theme';
 import { Icon, PushPin, T, type IconName } from './ui';
 import { t } from '@/lib/i18n';
 
@@ -63,7 +63,6 @@ export function ContextMenu({
             ...(point.bottom != null ? { bottom: Math.max(8, point.bottom) } : { top: y }),
             minWidth: 190,
             backgroundColor: colors.panel,
-            ...material('float'),
             borderRadius: radius.lg,
             borderWidth: 1,
             borderColor: colors.surfaceHigh,

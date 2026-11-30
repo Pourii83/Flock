@@ -1,197 +1,124 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Platform, Pressable, View, useWindowDimensions } from 'react-native';
+import { Pressable, View, useWindowDimensions } from 'react-native';
 
 import { t } from '@/lib/i18n';
 import { markRemount } from '@/lib/settings-scroll';
-import {
-  colors,
-  getAccent,
-  getReduceTransparency,
-  getThemeMode,
-  getThemeStyle,
-  radius,
-  setReduceTransparency,
-  setThemeStyle,
-  systemReducesTransparency,
-  wallpaper,
-  wallpaperImage,
-  type ThemeStyle,
-} from '@/theme';
+import { colors, getAccent, getThemeMode, getThemeStyle, radius, setThemeStyle, type ThemeMode, type ThemeStyle } from '@/theme';
 import { Icon, T, type IconName } from './ui';
 
-const OPTIONS: { value: ThemeStyle; label: string; hint: string; icon: IconName; tag: string }[] = [
-  { value: 'classic', label: 'Flock', hint: 'Solid slate surfaces, calm and sharp', icon: 'square', tag: 'Solid' },
-  { value: 'glass', label: 'Liquid Glass', hint: 'Frosted glass over a soft wallpaper from your accent', icon: 'layers', tag: 'Glass' },
+const OPTIONS: { value: ThemeStyle; label: string; hint: string; icon: IconName }[] = [
+  { value: 'flock', label: 'Flock', hint: 'The look Flock has today.', icon: 'layers' },
+  { value: 'telegram', label: 'Telegram', hint: 'Telegram colors, bubble shape and doodled wallpaper.', icon: 'send' },
 ];
 
-// Fixed colors: each card previews its own style in the current light/dark mode, whatever style is showing now.
-const CLASSIC = {
-  dark: { canvas: '#0A0D14', rail: '#0E121B', card: '#141A26', line: '#20293D' },
-  light: { canvas: '#F8FAFC', rail: '#FFFFFF', card: '#FFFFFF', line: '#E2E8F0' },
+// Fixed colors: each card previews its own theme in the current light/dark mode, whatever is on now.
+const SWATCH: Record<ThemeStyle, Record<ThemeMode, { bg: string; chrome: string; line: string; card: string; out: string }>> = {
+  flock: {
+    dark: { bg: '#0A0D14', chrome: '#0E121B', line: '#20293D', card: '#141A26', out: '#FFDCB0' },
+    light: { bg: '#F8FAFC', chrome: '#FFFFFF', line: '#E2E8F0', card: '#FFFFFF', out: '#FFE3BC' },
+  },
+  telegram: {
+    dark: { bg: '#0E1621', chrome: '#17212B', line: '#101921', card: '#182533', out: '#2B5278' },
+    light: { bg: '#E6EBEE', chrome: '#FFFFFF', line: '#E4E4E5', card: '#FFFFFF', out: '#EFFDDE' },
+  },
 };
 
-/** A tiny desktop window (rail, list, thread) drawn in one style. */
-function Mini({ style }: { style: ThemeStyle }) {
-  const mode = getThemeMode();
-  const accent = getAccent();
-  const glass = style === 'glass';
-  const isDark = mode === 'dark';
-  const c = CLASSIC[mode];
-  const pane = glass ? (isDark ? 'rgba(22, 27, 42, 0.5)' : 'rgba(255, 255, 255, 0.55)') : c.rail;
-  const card = glass ? (isDark ? 'rgba(22, 27, 42, 0.62)' : 'rgba(255, 255, 255, 0.78)') : c.card;
-  const line = glass ? (isDark ? 'rgba(255, 255, 255, 0.12)' : 'rgba(255, 255, 255, 0.9)') : c.line;
-  const rim = glass && Platform.OS === 'web' ? ({ boxShadow: `inset 0 1px 0 ${isDark ? 'rgba(255,255,255,0.16)' : 'rgba(255,255,255,1)'}` } as object) : {};
-  const bar = (width: `${number}%`, color: string, end = false) => (
-    <View style={{ height: 6, width, borderRadius: 3, backgroundColor: color, alignSelf: end ? 'flex-end' : 'flex-start' }} />
-  );
+/** A tiny conversation drawn in one theme's colors: its chrome, its wallpaper and its two bubbles. */
+function Mini({ kind, mode }: { kind: ThemeStyle; mode: ThemeMode }) {
+  const s = SWATCH[kind][mode];
+  const accent = kind === 'telegram' ? (mode === 'dark' ? '#5288C1' : '#3390EC') : getAccent();
+  // Telegram's own bubbles are a little rounder than Flock's, and its conversation is doodled.
+  const bubble = kind === 'telegram' ? 6 : 4;
   return (
-    <View
-      style={[
-        { flex: 1, flexDirection: 'row', padding: 6, gap: 5 },
-        glass ? ({ backgroundColor: wallpaper(mode, accent).base, backgroundImage: wallpaperImage(mode, accent) } as object) : { backgroundColor: c.canvas },
-      ]}>
-      <View style={[{ width: 14, borderRadius: 5, backgroundColor: pane, borderWidth: 1, borderColor: line, alignItems: 'center', paddingTop: 5, gap: 4 }, rim]}>
-        <View style={{ width: 6, height: 6, borderRadius: 2, backgroundColor: accent }} />
-        <View style={{ width: 6, height: 6, borderRadius: 2, backgroundColor: line }} />
+    <View style={{ flex: 1, backgroundColor: s.bg }}>
+      {kind === 'telegram' &&
+        [
+          { left: '12%', top: '34%' },
+          { left: '36%', top: '20%' },
+          { left: '64%', top: '38%' },
+          { left: '84%', top: '18%' },
+          { left: '22%', top: '58%' },
+          { left: '72%', top: '56%' },
+        ].map((at) => (
+          <View key={at.left} style={{ position: 'absolute', left: at.left, top: at.top, width: 2, height: 2, borderRadius: 1, backgroundColor: s.line, opacity: 0.8 }} />
+        ))}
+      <View
+        style={{
+          height: 12,
+          backgroundColor: s.chrome,
+          borderBottomWidth: 1,
+          borderBottomColor: s.line,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 3,
+          paddingHorizontal: 5,
+        }}>
+        <View style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: accent }} />
+        <View style={{ height: 3, width: 26, borderRadius: 2, backgroundColor: s.line }} />
       </View>
-      <View style={[{ width: '30%', borderRadius: 5, backgroundColor: pane, borderWidth: 1, borderColor: line, padding: 5, gap: 4 }, rim]}>
-        {bar('80%', line)}
-        {bar('60%', line)}
-        {bar('70%', line)}
-      </View>
-      <View style={{ flex: 1, justifyContent: 'flex-end', gap: 4, paddingBottom: 2 }}>
-        <View style={[{ padding: 4, borderRadius: 5, backgroundColor: card, borderWidth: 1, borderColor: line, width: '70%' }, rim]}>{bar('90%', line)}</View>
-        <View style={{ padding: 4, borderRadius: 5, backgroundColor: accent, width: '55%', alignSelf: 'flex-end' }}>{bar('80%', 'rgba(0,0,0,0.18)', true)}</View>
-        <View style={[{ height: 10, borderRadius: 5, backgroundColor: pane, borderWidth: 1, borderColor: line }, rim]} />
+      <View style={{ flex: 1, justifyContent: 'flex-end', gap: 3, padding: 6 }}>
+        <View style={{ height: 8, width: '48%', borderRadius: bubble, backgroundColor: s.card, borderWidth: kind === 'telegram' && mode === 'light' ? 1 : 0, borderColor: s.line }} />
+        <View style={{ height: 8, width: '62%', borderRadius: bubble, borderBottomEndRadius: kind === 'telegram' ? 2 : bubble, backgroundColor: s.out, alignSelf: 'flex-end' }} />
+        <View style={{ height: 8, width: '36%', borderRadius: bubble, borderBottomStartRadius: kind === 'telegram' ? 2 : bubble, backgroundColor: s.card, borderWidth: kind === 'telegram' && mode === 'light' ? 1 : 0, borderColor: s.line }} />
       </View>
     </View>
   );
 }
 
-/** A switch row like the notification settings. */
-function SwitchRow({ label, description, value, onChange }: { label: string; description: string; value: boolean; onChange: (next: boolean) => void }) {
-  return (
-    <Pressable
-      accessibilityRole="switch"
-      accessibilityLabel={label}
-      accessibilityState={{ checked: value }}
-      onPress={() => onChange(!value)}
-      style={({ hovered }: any) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 14,
-        padding: 12,
-        borderRadius: radius.lg,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: hovered ? colors.surfaceHigh : colors.well,
-      })}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <T variant="labelLg">{label}</T>
-        <T variant="bodySm" color={colors.textMuted}>
-          {description}
-        </T>
-      </View>
-      <View
-        style={{
-          width: 42,
-          height: 24,
-          borderRadius: 12,
-          padding: 3,
-          backgroundColor: value ? colors.amber : colors.surfaceHighest,
-          alignItems: value ? 'flex-end' : 'flex-start',
-        }}>
-        <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: value ? colors.onAmber : colors.textMuted }} />
-      </View>
-    </Pressable>
-  );
-}
-
-/** Repaint the app and come back to Settings at the same spot (like the light/dark picker). */
-function repaint(change: () => Promise<void>) {
-  markRemount();
-  void change();
-  setTimeout(() => router.navigate('/settings'), 0);
-}
-
-/** Flock / Liquid Glass as preview cards, and Liquid Glass's transparency switch. */
+/** Flock or Telegram as preview cards. The app repaints right away, like the light/dark picker. */
 export function StylePicker() {
   const [value, setValue] = useState(getThemeStyle());
-  const [solid, setSolid] = useState(getReduceTransparency());
+  const mode = getThemeMode();
   const compact = useWindowDimensions().width < 520;
-  const forced = systemReducesTransparency();
   return (
-    <View style={{ gap: 12 }}>
-      <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 10 }}>
-        {OPTIONS.map((o) => {
-          const active = o.value === value;
-          return (
-            <Pressable
-              key={o.value}
-              accessibilityRole="radio"
-              accessibilityLabel={t(o.label)}
-              accessibilityHint={t(o.hint)}
-              accessibilityState={{ selected: active }}
-              onPress={() => {
-                if (active) return;
-                setValue(o.value);
-                repaint(() => setThemeStyle(o.value));
-              }}
-              style={({ hovered }: any) => ({
-                flex: 1,
-                flexBasis: 0,
-                minWidth: 0,
-                padding: 8,
-                gap: 8,
-                borderRadius: radius.lg,
-                borderWidth: 1.5,
-                borderColor: active ? colors.amber : hovered ? colors.surfaceHighest : colors.border,
-                backgroundColor: active ? colors.amberTint : colors.well,
-              })}>
-              <View style={{ height: compact ? 72 : 96, borderRadius: radius.md, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}>
-                <Mini style={o.value} />
-              </View>
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 2 }}>
-                {!compact && <Icon name={o.icon} size={14} color={active ? colors.amberText : colors.textMuted} />}
-                <T variant="labelLg" color={active ? colors.amberText : colors.text} numberOfLines={1} style={{ flexShrink: 1 }}>
-                  {t(o.label)}
-                </T>
-                {!compact && (
-                  <View style={{ paddingHorizontal: 6, paddingVertical: 1, borderRadius: radius.sm, backgroundColor: colors.surfaceHigh }}>
-                    <T variant="labelSm" color={colors.textMuted}>
-                      {t(o.tag)}
-                    </T>
-                  </View>
-                )}
-                <View style={{ flex: 1 }} />
-                {active && <Icon name="check-circle" size={15} color={colors.amberText} />}
-              </View>
-              {!compact && (
-                <T variant="bodySm" color={colors.textMuted} numberOfLines={2} style={{ paddingHorizontal: 2, marginTop: -4 }}>
-                  {t(o.hint)}
-                </T>
-              )}
-            </Pressable>
-          );
-        })}
-      </View>
-      {value === 'glass' && (
-        <SwitchRow
-          label={t('Reduce transparency')}
-          description={
-            forced
-              ? t('Your device asks for less transparency, so glass is solid.')
-              : t('Solid glass instead of see-through, for easier reading.')
-          }
-          value={solid || forced}
-          onChange={(next) => {
-            if (forced) return;
-            setSolid(next);
-            repaint(() => setReduceTransparency(next));
-          }}
-        />
-      )}
+    <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', gap: 10 }}>
+      {OPTIONS.map((o) => {
+        const active = o.value === value;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="radio"
+            accessibilityLabel={t(o.label)}
+            accessibilityHint={t(o.hint)}
+            accessibilityState={{ selected: active }}
+            onPress={() => {
+              if (active) return;
+              setValue(o.value);
+              markRemount();
+              void setThemeStyle(o.value);
+              // The app root remounts to repaint; come back to Settings afterwards.
+              setTimeout(() => router.navigate('/settings'), 0);
+            }}
+            style={({ hovered }: any) => ({
+              flex: 1,
+              flexBasis: 0,
+              minWidth: 0,
+              padding: 8,
+              gap: 8,
+              borderRadius: radius.lg,
+              borderWidth: 1.5,
+              borderColor: active ? colors.amber : hovered ? colors.surfaceHighest : colors.border,
+              backgroundColor: active ? colors.amberTint : colors.canvas,
+            })}>
+            <View style={{ height: compact ? 64 : 84, borderRadius: radius.md, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}>
+              <Mini kind={o.value} mode={mode} />
+            </View>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 2 }}>
+              {!compact && <Icon name={o.icon} size={14} color={active ? colors.amberText : colors.textMuted} />}
+              <T variant="labelLg" color={active ? colors.amberText : colors.text} numberOfLines={1} style={{ flex: 1 }}>
+                {t(o.label)}
+              </T>
+              {active && !compact && <Icon name="check-circle" size={15} color={colors.amberText} />}
+            </View>
+            {!compact && (
+              <T variant="bodySm" color={colors.textMuted} numberOfLines={2} style={{ paddingHorizontal: 2, marginTop: -4 }}>
+                {t(o.hint)}
+              </T>
+            )}
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from '
 import { createPortal as portal } from 'react-dom';
 import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { colors, fonts, material, radius } from '@/theme';
+import { colors, fonts, radius } from '@/theme';
 
 export function Tooltip({
   label,
@@ -84,7 +84,6 @@ export function Tooltip({
             style={{
               maxWidth: 260,
               backgroundColor: colors.panel,
-              ...material('float'),
               borderWidth: 1,
               borderColor: colors.surfaceHigh,
               borderRadius: radius.md,

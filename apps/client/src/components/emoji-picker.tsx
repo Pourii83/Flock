@@ -203,7 +203,7 @@ export function EmojiPicker({
             alignItems: 'center',
             gap: 8,
             height: 38,
-            backgroundColor: colors.well,
+            backgroundColor: colors.canvas,
             borderRadius: nestedRadius(radius.lg, 11),
             borderWidth: 1,
             borderColor: colors.surfaceHigh,

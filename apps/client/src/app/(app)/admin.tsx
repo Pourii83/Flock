@@ -261,7 +261,7 @@ function Resources({ usage, cpu, mem }: { usage: ServerUsage; cpu: number[]; mem
 /** A live percentage with its recent history (CPU, memory). */
 function ChartCard({ icon, label, percent, values, detail }: { icon: IconName; label: string; percent: number; values: number[]; detail: string }) {
   return (
-    <View style={{ gap: 10, padding: 14, borderRadius: radius.lg, backgroundColor: colors.well, borderWidth: 1, borderColor: colors.border }}>
+    <View style={{ gap: 10, padding: 14, borderRadius: radius.lg, backgroundColor: colors.canvas, borderWidth: 1, borderColor: colors.border }}>
       <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 8 }}>
         <Icon name={icon} size={15} color={colors.textMuted} />
         <T variant="label" color={colors.textMuted} style={{ flex: 1 }}>
@@ -628,7 +628,7 @@ ${t('Password')}: ${created.password}`).catch(() => {});
 
 function Toggle({ label, hint, value, onChange }: { label: string; hint: string; value: boolean; onChange: (v: boolean) => void }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radius.lg, backgroundColor: colors.well, borderWidth: 1, borderColor: colors.border }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radius.lg, backgroundColor: colors.canvas, borderWidth: 1, borderColor: colors.border }}>
       <View style={{ flex: 1, gap: 2 }}>
         <T variant="labelLg">{label}</T>
         <T variant="bodySm" color={colors.textMuted}>

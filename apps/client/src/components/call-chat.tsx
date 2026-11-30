@@ -7,7 +7,7 @@ import { useIsWide } from '@/hooks/use-layout';
 import { clock } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { useCalls } from '@/state/calls';
-import { appear, colors, fonts, material, radius } from '@/theme';
+import { appear, colors, fonts, radius } from '@/theme';
 import { EmojiPicker } from './emoji-picker';
 import { LinkedText } from './linked-text';
 import { Icon, IconButton, noOutline, persianFont, PushPin, T, Tooltip } from './ui';
@@ -129,7 +129,6 @@ export function CallChatPanel({
         {
           position: 'absolute',
           backgroundColor: colors.panel,
-          ...material('float'),
           borderColor: colors.hairline,
           borderWidth: 1,
           overflow: 'hidden',

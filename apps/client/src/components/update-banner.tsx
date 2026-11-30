@@ -15,7 +15,7 @@ import {
   takeChangelog,
   useUpdateInfo,
 } from '@/lib/update';
-import { colors, material, radius } from '@/theme';
+import { colors, radius } from '@/theme';
 import { Icon, T } from './ui';
 
 /**
@@ -157,7 +157,6 @@ export function ChangelogModal() {
             maxWidth: 460,
             maxHeight: '80%',
             backgroundColor: colors.rail,
-            ...material('float'),
             borderRadius: radius.xl,
             borderWidth: 1,
             borderColor: colors.surfaceHigh,

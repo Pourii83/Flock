@@ -4,7 +4,7 @@ import { Pressable, View, useWindowDimensions } from 'react-native';
 
 import { t } from '@/lib/i18n';
 import { markRemount } from '@/lib/settings-scroll';
-import { colors, getAccent, getThemePreference, radius, setThemePreference, type ThemePreference } from '@/theme';
+import { colors, getThemePreference, getThemeStyle, paletteFor, radius, setThemePreference, type ThemeMode, type ThemePreference } from '@/theme';
 import { Icon, T, type IconName } from './ui';
 
 const OPTIONS: { value: ThemePreference; label: string; hint: string; icon: IconName }[] = [
@@ -13,15 +13,9 @@ const OPTIONS: { value: ThemePreference; label: string; hint: string; icon: Icon
   { value: 'system', label: 'System', hint: 'Follows your device', icon: 'smartphone' },
 ];
 
-// Fixed colors: each card previews its own theme, whatever theme is showing now.
-const SWATCH = {
-  dark: { canvas: '#0A0D14', card: '#141A26', line: '#20293D' },
-  light: { canvas: '#F8FAFC', card: '#FFFFFF', line: '#E2E8F0' },
-};
-
-/** A tiny chat window drawn in one theme's colors. */
-function Mini({ tone }: { tone: 'dark' | 'light' }) {
-  const c = SWATCH[tone];
+/** A tiny chat window drawn in a mode's colors, in whichever theme is showing now. */
+function Mini({ tone }: { tone: ThemeMode }) {
+  const c = paletteFor(getThemeStyle(), tone);
   return (
     <View style={{ flex: 1, backgroundColor: c.canvas, padding: 8, gap: 5 }}>
       <View style={{ flexDirection: 'row', gap: 3 }}>
@@ -29,9 +23,9 @@ function Mini({ tone }: { tone: 'dark' | 'light' }) {
           <View key={dot} style={{ width: 5, height: 5, borderRadius: 3, backgroundColor: dot }} />
         ))}
       </View>
-      <View style={{ height: 7, width: '70%', borderRadius: 4, backgroundColor: c.card, borderWidth: 1, borderColor: c.line }} />
-      <View style={{ height: 7, width: '45%', borderRadius: 4, backgroundColor: getAccent(), alignSelf: 'flex-end' }} />
-      <View style={{ height: 7, width: '58%', borderRadius: 4, backgroundColor: c.card, borderWidth: 1, borderColor: c.line }} />
+      <View style={{ height: 7, width: '70%', borderRadius: 4, backgroundColor: c.surface, borderWidth: 1, borderColor: c.surfaceHighest }} />
+      <View style={{ height: 7, width: '45%', borderRadius: 4, backgroundColor: c.amberSoft, alignSelf: 'flex-end' }} />
+      <View style={{ height: 7, width: '58%', borderRadius: 4, backgroundColor: c.surface, borderWidth: 1, borderColor: c.surfaceHighest }} />
     </View>
   );
 }

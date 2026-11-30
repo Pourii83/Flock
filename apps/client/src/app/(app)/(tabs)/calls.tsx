@@ -279,7 +279,7 @@ function MeetingsCard() {
         const expiry = untilLabel(room.expiresAt);
         return (
         // Name and expiry on the left, actions beside them; a stronger border so each link stands out.
-        <View key={room.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.surfaceHighest, backgroundColor: colors.well }}>
+        <View key={room.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.surfaceHighest, backgroundColor: colors.canvas }}>
           <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: people > 0 ? colors.tealTint : colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name="video" size={16} color={people > 0 ? colors.teal : colors.textMuted} />
           </View>

@@ -5,7 +5,7 @@ import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useIsWide } from '@/hooks/use-layout';
-import { clear, colors, radius } from '@/theme';
+import { colors, radius } from '@/theme';
 import { LanguagePicker } from './language-picker';
 import { FlockMark, FlockTile } from './logo';
 import { Icon, T, type IconName } from './ui';
@@ -94,7 +94,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
     return (
       <SafeAreaView style={{ flex: 1, backgroundColor: colors.canvas }}>
         <LinearGradient
-          colors={[colors.amberTint, clear(colors.canvas)]}
+          colors={[colors.amberTint, `${colors.canvas}00`]}
           style={{ position: 'absolute', left: 0, right: 0, top: 0, height: 360 }}
         />
         {scroll(form)}
@@ -106,7 +106,7 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
     <View style={{ flex: 1, flexDirection: 'row', backgroundColor: colors.canvas }}>
       <View style={{ flex: 1, padding: 64, justifyContent: 'space-between', overflow: 'hidden' }}>
         <LinearGradient
-          colors={[colors.amberTint, clear(colors.canvas), colors.rail]}
+          colors={[colors.amberTint, `${colors.canvas}00`, colors.rail]}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={{ position: 'absolute', inset: 0 } as any}

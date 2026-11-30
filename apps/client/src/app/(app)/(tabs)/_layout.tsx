@@ -2,7 +2,7 @@ import { Tabs } from 'expo-router/tabs';
 
 import { BottomTabBar, RailTabBar } from '@/components/tab-bars';
 import { useIsWide } from '@/hooks/use-layout';
-import { pageStyle } from '@/theme';
+import { colors } from '@/theme';
 import { t } from '@/lib/i18n';
 
 export default function TabsLayout() {
@@ -13,7 +13,7 @@ export default function TabsLayout() {
       screenOptions={{
         headerShown: false,
         tabBarPosition: wide ? 'left' : 'bottom',
-        sceneStyle: pageStyle(),
+        sceneStyle: { backgroundColor: colors.canvas },
       }}>
       <Tabs.Screen name="index" options={{ title: t('Chats') }} />
       <Tabs.Screen name="calls" options={{ title: t('Calls') }} />

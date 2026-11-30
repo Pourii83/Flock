@@ -9,10 +9,10 @@ import { getItem, setItem } from './lib/storage';
 // 2026-11-19: tones refreshed from Stitch's "Obsidian Kinetic" pass (same roles, deeper indigo slates).
 const dark = {
   canvas: '#0A0D14', // L0 canvas
-  /** Always opaque: what the page itself is painted with (the canvas is see-through in Liquid Glass). */
-  base: '#0A0D14',
-  /** Inset wells inside a card: text fields, pickers, list boxes. */
-  well: '#0A0D14',
+  /** The conversation area behind the messages (a theme may paint it its own wallpaper). */
+  chat: '#0A0D14',
+  /** The doodles on the conversation wallpaper; only a theme with a wallpaper draws them. */
+  chatInk: 'transparent',
   rail: '#0E121B', // L1 recessed: rail, sidebars
   surface: '#141A26', // L2 cards, panels, threads
   surfaceHigh: '#1A2232', // hover / inset fields
@@ -77,8 +77,8 @@ export type ThemeMode = 'dark' | 'light';
 
 const light: Palette = {
   canvas: '#F8FAFC',
-  base: '#F8FAFC',
-  well: '#F8FAFC',
+  chat: '#F8FAFC',
+  chatInk: 'transparent',
   rail: '#FFFFFF',
   surface: '#FFFFFF',
   surfaceHigh: '#EDF0F5',
@@ -129,267 +129,156 @@ const light: Palette = {
 const PALETTES: Record<ThemeMode, Palette> = { dark, light };
 export const colors: Palette = { ...dark };
 
-// ---------- theme style: Flock (classic) or Liquid Glass ----------
-// Separate from light/dark: the style decides what the surfaces are made of. Liquid Glass puts the
-// whole app on a soft wallpaper drawn from the accent; the navigation layer (rail, bars, composer)
-// and everything that floats (menus, dialogs, tooltips) is frosted glass, and content sits on
-// lighter, see-through cards. Blur exists only on the web build (Chromium/Electron/Safari/Firefox):
-// native Android gets the same colors with more opaque chrome instead, so text never sits on an
-// unblurred busy background. "Reduce transparency" (the user's switch, or the system's
-// prefers-reduced-transparency) makes every surface solid again.
+// ---------- theme style: Flock or Telegram ----------
+// A theme is a palette, not a second design system: it repaints the same tokens every screen
+// already reads, so no component has to know which look is on. Flock is the app's own palette.
+// Telegram is the palette of Telegram's open-source desktop client (colors.tdesktop-palette and
+// its day counterpart, at their published values): white chrome and green outgoing bubbles, or
+// #17212B chrome and navy bubbles over the #0E1621 conversation. The light/dark mode stays the
+// user's choice; the theme only decides what the tokens are made of.
 
-export type ThemeStyle = 'classic' | 'glass';
+export type ThemeStyle = 'flock' | 'telegram';
 const STYLE_KEY = 'flock.style';
-const SOLID_KEY = 'flock.glass.solid';
-let look: ThemeStyle = 'classic';
-let userSolid = false;
-let systemSolid = false;
-const lookListeners = new Set<() => void>();
-export const getThemeStyle = () => look;
-export const isGlass = () => look === 'glass';
-/** Liquid Glass with transparency turned down (by the user or the system). */
-export const glassIsSolid = () => userSolid || systemSolid;
-export const getReduceTransparency = () => userSolid;
-export const systemReducesTransparency = () => systemSolid;
-const lookKey = () => `${look}${look === 'glass' && glassIsSolid() ? '-solid' : ''}`;
-const onLookChange = (fn: () => void) => {
-  lookListeners.add(fn);
-  return () => void lookListeners.delete(fn);
+let style: ThemeStyle = 'flock';
+const styleListeners = new Set<() => void>();
+export const getThemeStyle = () => style;
+const onStyleChange = (fn: () => void) => {
+  styleListeners.add(fn);
+  return () => void styleListeners.delete(fn);
 };
-/** The style plus its transparency setting, as one key: the app root remounts when it changes. */
-export function useThemeStyleKey() {
-  return useSyncExternalStore(onLookChange, lookKey, lookKey);
-}
-
-/** The accent's hue family, for the wallpaper glows. */
-function toHsl({ r, g, b }: Rgb) {
-  const [R, G, B] = [r / 255, g / 255, b / 255];
-  const max = Math.max(R, G, B);
-  const min = Math.min(R, G, B);
-  const l = (max + min) / 2;
-  if (max === min) return { h: 0, s: 0, l };
-  const d = max - min;
-  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-  const h = max === R ? (G - B) / d + (G < B ? 6 : 0) : max === G ? (B - R) / d + 2 : (R - G) / d + 4;
-  return { h: h * 60, s, l };
-}
-function hslRgb(h: number, s: number, l: number): Rgb {
-  const hue = (((h % 360) + 360) % 360) / 360;
-  const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
-  const p = 2 * l - q;
-  const ch = (tt: number) => {
-    const x = tt < 0 ? tt + 1 : tt > 1 ? tt - 1 : tt;
-    if (x < 1 / 6) return p + (q - p) * 6 * x;
-    if (x < 1 / 2) return q;
-    if (x < 2 / 3) return p + (q - p) * (2 / 3 - x) * 6;
-    return p;
-  };
-  return { r: ch(hue + 1 / 3) * 255, g: ch(hue) * 255, b: ch(hue - 1 / 3) * 255 };
-}
-
-export type Glow = { x: number; y: number; reach: number; color: string };
-/**
- * The Liquid Glass wallpaper: a quiet base with four soft glows, the strongest in the accent and
- * the others its close neighbours on the color wheel (analogous, so they never clash), so glass
- * has something to bend and every accent gets its own mood. Dark keeps the glows deep (white text stays readable over any of them);
- * light keeps them pastel (dark text stays readable).
- */
-export function wallpaper(m: ThemeMode = mode, hex: string = accent): { base: string; glows: Glow[] } {
-  const c = parseHex(hex) ?? parseHex(DEFAULT_ACCENT)!;
-  const { h, s } = toHsl(c);
-  const sat = Math.max(0.55, Math.min(0.9, s || 0.6));
-  const isDark = m === 'dark';
-  const glow = (dh: number, x: number, y: number, reach: number, a: number): Glow => {
-    const rgb = hslRgb(h + dh, sat, isDark ? 0.5 : 0.74);
-    return { x, y, reach, color: `rgba(${Math.round(rgb.r)}, ${Math.round(rgb.g)}, ${Math.round(rgb.b)}, ${a})` };
-  };
-  return isDark
-    ? {
-        base: '#0A0E1A',
-        glows: [glow(0, 8, 4, 55, 0.55), glow(38, 96, 14, 48, 0.4), glow(-34, 84, 100, 52, 0.42), glow(72, 0, 96, 44, 0.26)],
-      }
-    : {
-        base: '#EEF2FA',
-        glows: [glow(0, 8, 4, 56, 0.75), glow(38, 96, 14, 50, 0.6), glow(-34, 84, 100, 54, 0.6), glow(72, 0, 96, 46, 0.45)],
-      };
-}
-
-/** The wallpaper as a CSS background-image (web and React Native's backgroundImage both read it). */
-export function wallpaperImage(m: ThemeMode = mode, hex: string = accent): string {
-  return wallpaper(m, hex)
-    .glows.map((g) => `radial-gradient(circle at ${g.x}% ${g.y}%, ${g.color} 0%, ${clear(g.color)} ${g.reach}%)`)
-    .join(', ');
-}
-
-/** A fully transparent version of a color token (hex, rgb/rgba or a name), for the far end of a fade. */
-export function clear(color: string): string {
-  const rgb = parseHex(color);
-  if (rgb) return `rgba(${rgb.r}, ${rgb.g}, ${rgb.b}, 0)`;
-  const m = /^rgba?\(([^,]+),([^,]+),([^,)]+)/i.exec(color);
-  return m ? `rgba(${m[1]!.trim()}, ${m[2]!.trim()}, ${m[3]!.trim()}, 0)` : 'transparent';
-}
-
-/** Surface tokens of Liquid Glass, laid over the light or dark palette (accent tokens stay). */
-function glassTokens(m: ThemeMode): Partial<Palette> {
-  const isDark = m === 'dark';
-  const solid = glassIsSolid();
-  const blurs = Platform.OS === 'web' && !solid;
-  // Dark glass is smoked slate; light glass is clear white. `web` is the alpha with a backdrop blur
-  // behind it, `native` without one (chrome over scrolling content must hide what is under it).
-  const tint = isDark ? '22, 27, 42' : '255, 255, 255';
-  const a = (web: number, native: number) => `rgba(${tint}, ${solid ? 0.95 : blurs ? web : native})`;
-  const ink = isDark ? '255, 255, 255' : '15, 23, 42';
-  return {
-    canvas: 'transparent',
-    base: wallpaper(m).base,
-    // A recess in the glass: darker smoke in dark, milkier white in light.
-    well: isDark ? `rgba(6, 9, 18, ${solid ? 0.9 : 0.34})` : `rgba(255, 255, 255, ${solid ? 0.95 : 0.62})`,
-    rail: isDark ? a(0.3, 0.82) : a(0.38, 0.84),
-    surface: isDark ? a(0.38, 0.56) : a(0.45, 0.64),
-    bubble: isDark ? a(0.5, 0.64) : a(0.66, 0.8),
-    bar: isDark ? a(0.42, 0.9) : a(0.5, 0.9),
-    barDeep: isDark ? a(0.48, 0.92) : a(0.56, 0.92),
-    glass: isDark ? a(0.38, 0.82) : a(0.45, 0.86),
-    panel: isDark ? a(0.55, 0.96) : a(0.62, 0.97),
-    surfaceHigh: `rgba(${ink}, ${isDark ? 0.07 : 0.05})`,
-    surfaceHighest: `rgba(${ink}, ${isDark ? 0.12 : 0.09})`,
-    border: `rgba(${ink}, ${isDark ? 0.1 : 0.08})`,
-    hairline: `rgba(${ink}, ${isDark ? 0.09 : 0.08})`,
-    hover: `rgba(${ink}, ${isDark ? 0.06 : 0.04})`,
-    scrim: isDark ? 'rgba(3, 5, 12, 0.42)' : 'rgba(30, 40, 70, 0.2)',
-    // A touch more contrast for secondary text: it sits on glass, not on a flat slate.
-    textMuted: isDark ? '#A7B2C5' : '#4A5669',
-    textDim: isDark ? '#7D899E' : '#677386',
-  };
-}
 
 /**
- * What a surface is made of in Liquid Glass. Spread it into the style of the View whose background
- * is the matching token; in the classic style it adds nothing.
- * - `chrome`: the navigation layer content scrolls under (bars, rail, side panes, composer).
- * - `float`: anything above the page (menus, popovers, dialogs, tooltips): stronger blur, a rim
- *   of light along the top edge, and a soft drop shadow that lifts it off the page.
- * - `card`: content cards on the wallpaper: no blur (nothing busy is behind them), just the rim.
- * - `tint`: an accent-filled control (the primary button): a specular top edge on the color.
+ * Telegram's day and night palettes. The accent family is Telegram's blue; your own bubbles take
+ * its green (day) or navy (night) fill, with the green timestamps Telegram draws on them.
  */
-export type Material = 'chrome' | 'float' | 'card' | 'tint';
-export function material(kind: Material): object {
-  if (look !== 'glass' || Platform.OS !== 'web') return {};
-  const isDark = mode === 'dark';
-  const solid = glassIsSolid();
-  // Light falls from the top left: the near edges catch it (a bright 1px line), the far edges
-  // only glint, and a faint inner glow gives the glass its thickness.
-  const rim = isDark
-    ? 'inset 1px 1px 0 rgba(255, 255, 255, 0.2), inset -1px -1px 0 rgba(255, 255, 255, 0.06), inset 0 0 22px rgba(255, 255, 255, 0.04)'
-    : 'inset 1px 1px 0 rgba(255, 255, 255, 0.95), inset -1px -1px 0 rgba(255, 255, 255, 0.45), inset 0 0 22px rgba(255, 255, 255, 0.35)';
-  // The sheen: a specular wash across the top of the glass that fades out before the middle.
-  const sheen = isDark
-    ? 'linear-gradient(165deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.03) 32%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.035) 100%)'
-    : 'linear-gradient(165deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.18) 34%, rgba(255, 255, 255, 0.04) 60%, rgba(255, 255, 255, 0.22) 100%)';
-  const frost = (amount: number, sat: number) => {
-    if (solid) return {};
-    // Chromium (Chrome, Edge, Electron) can bend what is behind the glass through an SVG
-    // displacement filter (installed by applyTheme); elsewhere the glass is frosted only.
-    const value = `${refracts ? 'url(#flock-refract) ' : ''}blur(${amount}px) saturate(${sat}%) brightness(${isDark ? 1 : 1.04})`;
-    return { backdropFilter: value, WebkitBackdropFilter: `blur(${amount}px) saturate(${sat}%)` };
-  };
-  switch (kind) {
-    case 'chrome':
-      return { ...frost(22, 180), backgroundImage: sheen, boxShadow: rim };
-    case 'float':
-      return {
-        ...frost(30, 190),
-        backgroundImage: sheen,
-        boxShadow: `${rim}, 0 24px 60px rgba(${isDark ? '0, 0, 0, 0.5' : '30, 40, 80, 0.18'}), 0 2px 8px rgba(0, 0, 0, ${isDark ? 0.25 : 0.06})`,
-      };
-    case 'card':
-      return { backgroundImage: sheen, boxShadow: `${rim}, 0 10px 34px rgba(${isDark ? '0, 0, 0, 0.22' : '30, 40, 80, 0.08'})` };
-    case 'tint':
-      return {
-        backgroundImage: 'linear-gradient(180deg, rgba(255, 255, 255, 0.28) 0%, rgba(255, 255, 255, 0) 55%)',
-        boxShadow: `inset 1px 1px 0 rgba(255, 255, 255, 0.5), inset -1px -1px 0 rgba(0, 0, 0, 0.1), 0 8px 22px ${colors.amberGlow}`,
-      };
-  }
-}
+const TELEGRAM: Record<ThemeMode, Partial<Palette>> = {
+  light: {
+    canvas: '#FFFFFF',
+    chat: '#E6EBEE',
+    chatInk: 'rgba(0, 0, 0, 0.055)',
+    rail: '#FFFFFF',
+    surface: '#FFFFFF',
+    surfaceHigh: '#F1F2F4',
+    surfaceHighest: '#E3E7EA',
+    border: '#E4E4E5',
+    hairline: 'rgba(0, 0, 0, 0.07)',
+    hover: 'rgba(0, 0, 0, 0.045)',
+    bar: '#FFFFFF',
+    barDeep: '#FFFFFF',
+    glass: 'rgba(255, 255, 255, 0.9)',
+    panel: '#FFFFFF',
+    scrim: 'rgba(0, 0, 0, 0.3)',
+    bubble: '#FFFFFF',
 
-/** Chromium only: refraction through an SVG filter in backdrop-filter (Safari and Firefox ignore or reject it). */
-const refracts =
-  Platform.OS === 'web' &&
-  typeof navigator !== 'undefined' &&
-  /Chrome\//.test(navigator.userAgent) &&
-  !/Firefox|FxiOS|CriOS/.test(navigator.userAgent) &&
-  !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    text: '#000000',
+    textMuted: '#707579',
+    textDim: '#A2ACB4',
+
+    amber: '#3390EC',
+    amberText: '#168ACD',
+    amberGlow: 'rgba(51, 144, 236, 0.22)',
+    amberClear: 'rgba(51, 144, 236, 0)',
+    amberLine: 'rgba(51, 144, 236, 0.45)',
+    amberTint: 'rgba(51, 144, 236, 0.1)',
+    amberSoft: '#EFFDDE',
+    amberSoftText: '#168ACD',
+    onAmber: '#FFFFFF',
+    onAmberMuted: 'rgba(255, 255, 255, 0.85)',
+    onAmberSoft: '#000000',
+    amberSoftInk: '#3E8E41',
+    amberSoftMuted: '#4FAE4E',
+    amberSoftLink: '#3E8E41',
+    amberSoftFill: 'rgba(0, 0, 0, 0.06)',
+    amberSoftFillStrong: 'rgba(0, 0, 0, 0.1)',
+    amberSoftTrack: 'rgba(0, 0, 0, 0.24)',
+  },
+  dark: {
+    canvas: '#17212B',
+    chat: '#0E1621',
+    chatInk: 'rgba(255, 255, 255, 0.05)',
+    rail: '#17212B',
+    surface: '#1B2733',
+    surfaceHigh: '#232E3C',
+    surfaceHighest: '#2B3A4A',
+    border: '#101921',
+    hairline: 'rgba(255, 255, 255, 0.06)',
+    hover: 'rgba(35, 46, 60, 0.7)',
+    bar: '#17212B',
+    barDeep: '#17212B',
+    glass: 'rgba(23, 33, 43, 0.85)',
+    panel: '#17212B',
+    scrim: 'rgba(0, 0, 0, 0.6)',
+    bubble: '#182533',
+
+    text: '#F5F5F5',
+    textMuted: '#708499',
+    textDim: '#5C6C7B',
+
+    amber: '#5288C1',
+    amberText: '#6AB3F3',
+    amberGlow: 'rgba(82, 136, 193, 0.25)',
+    amberClear: 'rgba(82, 136, 193, 0)',
+    amberLine: 'rgba(82, 136, 193, 0.45)',
+    amberTint: 'rgba(82, 136, 193, 0.16)',
+    amberSoft: '#2B5278',
+    amberSoftText: '#7FB8E8',
+    onAmber: '#FFFFFF',
+    onAmberMuted: 'rgba(255, 255, 255, 0.8)',
+    onAmberSoft: '#FFFFFF',
+    amberSoftInk: '#A9C9E8',
+    amberSoftMuted: '#7FA8CE',
+    amberSoftLink: '#C7DDF2',
+    amberSoftFill: 'rgba(255, 255, 255, 0.08)',
+    amberSoftFillStrong: 'rgba(255, 255, 255, 0.14)',
+    amberSoftTrack: 'rgba(255, 255, 255, 0.26)',
+  },
+};
 
 /**
- * The lens: low-frequency noise, softened, displaces the backdrop by a few pixels, so text and
- * shapes behind the glass bend gently like they do through real glass instead of only blurring.
+ * What a theme decides about the conversation besides its colors: its bubble shape, whether its
+ * wallpaper is drawn, and whether the chrome is a flat bar (Telegram) or cards (Flock). Components
+ * read this at render; the app root is remounted on a switch, so it is always current.
  */
-function installRefraction() {
-  if (!refracts || typeof document === 'undefined' || document.getElementById('flock-refract-svg')) return;
-  const holder = document.createElement('div');
-  holder.id = 'flock-refract-svg';
-  holder.setAttribute('aria-hidden', 'true');
-  holder.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
-  holder.innerHTML = `<svg width="0" height="0"><filter id="flock-refract" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-    <feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="2" seed="7" result="noise"/>
-    <feGaussianBlur in="noise" stdDeviation="3" result="soft"/>
-    <feDisplacementMap in="SourceGraphic" in2="soft" scale="28" xChannelSelector="R" yChannelSelector="G"/>
-  </filter></svg>`;
-  document.body.appendChild(holder);
+export type ChatSkin = {
+  /** Corner of a message bubble. */
+  bubble: number;
+  /** The speaker-side bottom corner of the last bubble of a run (Telegram's pinched corner). */
+  bubbleCorner: number;
+  /** The corners facing another bubble of the same run. */
+  bubbleGrouped: number;
+  /** The theme's doodle wallpaper (see components/chat-wallpaper.tsx). */
+  wallpaper: 'plain' | 'doodles';
+  /** Flat bars and pills with a round send button, instead of Flock's cards and rounded squares. */
+  chrome: 'cards' | 'flat';
+  /** Time, pin and ticks live inside the bubble, at its bottom end, like Telegram's. */
+  metaInBubble: boolean;
+};
+
+const SKINS: Record<ThemeStyle, ChatSkin> = {
+  flock: { bubble: 16, bubbleCorner: 4, bubbleGrouped: 4, wallpaper: 'plain', chrome: 'cards', metaInBubble: false },
+  telegram: { bubble: 12, bubbleCorner: 2, bubbleGrouped: 6, wallpaper: 'doodles', chrome: 'flat', metaInBubble: true },
+};
+
+/** The conversation shape and chrome of the theme in use. */
+export const chatSkin = (): ChatSkin => SKINS[style];
+
+/** What a theme paints for a mode, without switching to it: the Settings previews. */
+export function paletteFor(theme: ThemeStyle, m: ThemeMode = mode): Palette {
+  return theme === 'telegram' ? { ...PALETTES[m], ...TELEGRAM[m] } : PALETTES[m];
 }
 
-/** Liquid Glass on desktop: the gap around the panes, which float over the wallpaper as islands. */
-export const GLASS_GAP = 10;
-
-/**
- * A desktop pane (the rail, the chat list, the thread, the info panel) as a floating sheet of glass:
- * rounded, rimmed, inset from its neighbours by GLASS_GAP. `edges` says which sides keep a gap
- * (the side the previous pane already spaced stays flush). Nothing in the classic style.
- */
-export function floatingPane(edges: { start?: boolean; top?: boolean; end?: boolean; bottom?: boolean } = { end: true, bottom: true }): object {
-  if (look !== 'glass') return {};
-  return {
-    borderRadius: radius.xl,
-    borderWidth: 1,
-    borderColor: colors.border,
-    overflow: 'hidden',
-    ...(edges.start ? { marginStart: GLASS_GAP } : {}),
-    ...(edges.top ? { marginTop: GLASS_GAP } : {}),
-    ...(edges.end ? { marginEnd: GLASS_GAP } : {}),
-    ...(edges.bottom ? { marginBottom: GLASS_GAP } : {}),
-    ...material('chrome'),
-  };
+/** Re-renders when the theme style changes (the app root is keyed by it). */
+export function useThemeStyle() {
+  return useSyncExternalStore(onStyleChange, getThemeStyle, getThemeStyle);
 }
 
-/**
- * The page itself: the base color, plus the wallpaper in Liquid Glass. Used by the app root and by
- * every screen container and full-screen modal, so a screen pushed on top of another one never lets
- * the one under it show through its see-through canvas. On the web the wallpaper is fixed to the
- * window, so all of those layers line up into one picture.
- */
-export function pageStyle(): object {
-  if (look !== 'glass') return { backgroundColor: colors.canvas };
-  return {
-    backgroundColor: colors.base,
-    backgroundImage: wallpaperImage(),
-    ...(Platform.OS === 'web' ? { backgroundAttachment: 'fixed' } : {}),
-  };
-}
-
-/** Switches between Flock and Liquid Glass; the app root remounts to repaint. */
+/** Switches the theme; the app root remounts, like the light/dark switch. Per device. */
 export async function setThemeStyle(next: ThemeStyle) {
-  look = next;
+  if (next === style) return;
+  style = next;
   applyTheme(mode);
-  lookListeners.forEach((fn) => fn());
+  styleListeners.forEach((fn) => fn());
   await setItem(STYLE_KEY, next);
-}
-
-/** Liquid Glass: make every surface solid (for legibility), whatever the system says. */
-export async function setReduceTransparency(next: boolean) {
-  userSolid = next;
-  applyTheme(mode);
-  lookListeners.forEach((fn) => fn());
-  await setItem(SOLID_KEY, next ? '1' : '0');
 }
 
 // ---------- accent color ----------
@@ -471,11 +360,7 @@ function applyAccentTokens() {
 
 function paintColors() {
   Object.assign(colors, PALETTES[mode]);
-  if (look === 'glass') {
-    Object.assign(colors, glassTokens(mode));
-    // Light glass: a pale accent bubble would melt into the pastel wallpaper, so it is a shade deeper.
-    if (mode === 'light' && parseHex(accent)) colors.amberSoft = mix(accent, '#FFFFFF', 0.6);
-  }
+  if (style === 'telegram') Object.assign(colors, TELEGRAM[mode]);
 }
 
 /**
@@ -514,8 +399,8 @@ export function applyTheme(next: ThemeMode) {
   paintColors();
   if (Platform.OS === 'web' && typeof document !== 'undefined') {
     document.documentElement.style.colorScheme = next;
-    document.body.style.backgroundColor = colors.base;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', colors.base);
+    document.body.style.backgroundColor = colors.canvas;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', colors.canvas);
     // Scrollbars are styled in public/index.html for the dark theme.
     let sheet = document.getElementById('flock-theme') as HTMLStyleElement | null;
     if (!sheet) {
@@ -524,13 +409,9 @@ export function applyTheme(next: ThemeMode) {
       document.head.appendChild(sheet);
     }
     // The sideways filter row's bar (public/index.html) reads its colors from these variables.
-    const glass = look === 'glass';
-    if (glass) installRefraction();
-    sheet.textContent = `html, body { background-color: ${colors.base}; }
-      ${glass ? `body { background-image: ${wallpaperImage()}; background-attachment: fixed; }` : ''}
+    sheet.textContent = `html, body { background-color: ${colors.canvas}; }
       :root { --flock-hscroll: ${colors.textDim}; --flock-hscroll-hover: ${colors.amber}; }
-      ::-webkit-scrollbar-thumb { background: ${colors.surfaceHighest}; border-color: ${colors.base}; }
-      ${glass ? '::-webkit-scrollbar-thumb { border-color: transparent; background-clip: padding-box; }' : ''}
+      ::-webkit-scrollbar-thumb { background: ${colors.surfaceHighest}; border-color: ${colors.canvas}; }
       /* Chat thread: the bar is not drawn, and while older messages sit above the viewport the top
          edge fades out, so it reads as "there is more" instead of a hard cut. */
       [data-chat-scroll] { scrollbar-width: none; -ms-overflow-style: none; }
@@ -630,19 +511,7 @@ export async function loadTheme() {
     accent = savedAccent.trim().startsWith('#') ? savedAccent.trim().toUpperCase() : `#${savedAccent.trim()}`.toUpperCase();
   }
   const savedStyle = await getItem(STYLE_KEY);
-  if (savedStyle === 'classic' || savedStyle === 'glass') look = savedStyle;
-  userSolid = (await getItem(SOLID_KEY)) === '1';
-  // The system's own "reduce transparency" (macOS, iOS, Windows' transparency effects off) wins too.
-  if (Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia) {
-    const query = window.matchMedia('(prefers-reduced-transparency: reduce)');
-    systemSolid = query.matches;
-    query.addEventListener?.('change', (e) => {
-      systemSolid = e.matches;
-      if (look !== 'glass') return;
-      applyTheme(mode);
-      lookListeners.forEach((fn) => fn());
-    });
-  }
+  if (savedStyle === 'flock' || savedStyle === 'telegram') style = savedStyle;
   applyTheme(resolve(preference));
   Appearance.addChangeListener(() => {
     if (preference === 'system') applyTheme(resolve('system'));

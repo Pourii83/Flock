@@ -22,7 +22,7 @@ import { notificationsSupported, requestNotificationPermission, setNotifySetting
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
 import { markRemount, rememberSettingsScroll, settingsScrollToRestore, settingsRestored } from '@/lib/settings-scroll';
-import { colors, fonts, material, radius, DEFAULT_ACCENT, setAccent, useAccent } from '@/theme';
+import { colors, fonts, radius, DEFAULT_ACCENT, getThemeStyle, setAccent, useAccent } from '@/theme';
 import { t } from '@/lib/i18n';
 
 function InfoRow({ icon, label, value }: { icon: IconName; label: string; value: string }) {
@@ -193,7 +193,7 @@ function AccentPicker() {
             borderRadius: radius.lg,
             borderWidth: 1,
             borderColor: valid ? colors.surfaceHigh : colors.danger,
-            backgroundColor: colors.well,
+            backgroundColor: colors.canvas,
             paddingHorizontal: 14,
           }}>
           <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: valid ? trimmed : colors.surfaceHigh, borderWidth: 1, borderColor: colors.surfaceHighest }} />
@@ -319,7 +319,7 @@ function SettingsSection({
   return (
     <View
       onLayout={(e) => onY?.(section, e.nativeEvent.layout.y)}
-      style={[{ backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: 20, gap: 18 }, material('card')]}>
+      style={{ backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: 20, gap: 18 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
         <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: colors.amberTint, alignItems: 'center', justifyContent: 'center' }}>
           <Icon name={icon} size={20} color={colors.amberText} />
@@ -445,7 +445,6 @@ function SettingsBody() {
           borderWidth: 1,
           borderColor: colors.border,
           backgroundColor: hovered ? colors.surfaceHigh : colors.surface,
-          ...material('card'),
         })}>
         <Avatar user={user ? { ...user, online: connected } : null} size={56} ringBg={colors.surface} />
         <View style={{ flex: 1 }}>
@@ -459,14 +458,28 @@ function SettingsBody() {
         <Icon name="chevron-right" size={18} color={colors.textMuted} />
       </Pressable>
 
-      <SettingsSection icon="layers" title={t('Theme')} subtitle={t('What the whole app is made of: solid surfaces or Liquid Glass.')} section="theme" onY={recordY}>
+      <SettingsSection icon="layers" title={t('Theme')} subtitle={t('The look of the whole app, from its colors to its bubbles.')} section="theme" onY={recordY}>
         <StylePicker />
       </SettingsSection>
 
-      <SettingsSection icon="droplet" title={t('Appearance')} subtitle={t('Light or dark, and the accent color.')} section="appearance" onY={recordY}>
+      <SettingsSection
+        icon="droplet"
+        title={t('Appearance')}
+        subtitle={t(getThemeStyle() === 'telegram' ? 'Light or dark.' : 'Light or dark, and the accent color.')}
+        section="appearance"
+        onY={recordY}>
+        <SubLabel>{t('Mode')}</SubLabel>
         <ThemePicker />
-        <SubLabel>{t('Theme color')}</SubLabel>
-        <AccentPicker />
+        {getThemeStyle() === 'telegram' ? (
+          <T variant="bodySm" color={colors.textMuted}>
+            {t('Telegram keeps its own blue.')}
+          </T>
+        ) : (
+          <>
+            <SubLabel>{t('Accent color')}</SubLabel>
+            <AccentPicker />
+          </>
+        )}
       </SettingsSection>
 
       <SettingsSection icon="globe" title={t('Language')} subtitle={t('English or Persian; Persian lays the app out right to left.')} section="language" onY={recordY}>

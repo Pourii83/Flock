@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
-import { colors, floatingPane, isGlass, material, radius } from '@/theme';
+import { colors, radius } from '@/theme';
 import { AppInfoDialog } from './app-info-dialog';
 import { Avatar } from './avatar';
 import { FlockMark } from './logo';
@@ -47,8 +47,6 @@ export function RailTabBar(props: BottomTabBarProps) {
         backgroundColor: colors.canvas,
         borderEndWidth: 1,
         borderEndColor: colors.surfaceHigh,
-        // Liquid Glass: a slimmer column of glass floating beside the panes.
-        ...(isGlass() ? { width: 68, backgroundColor: colors.rail, borderEndWidth: undefined, ...floatingPane({ start: true, top: true, end: true, bottom: true }) } : {}),
         alignItems: 'center',
         paddingVertical: 16,
         justifyContent: 'space-between',
@@ -116,34 +114,17 @@ export function BottomTabBar(props: BottomTabBarProps) {
   const press = usePress(props);
   const insets = useSafeAreaInsets();
   const unread = useUnreadTotal();
-  const glass = isGlass();
 
   return (
     <View
-      style={
-        glass
-          ? // Liquid Glass: a capsule of glass floating above the bottom edge, the chosen tab lifted in a lens.
-            {
-              flexDirection: 'row',
-              marginHorizontal: 14,
-              marginTop: 6,
-              marginBottom: Math.max(insets.bottom, 10),
-              padding: 5,
-              borderRadius: radius.pill,
-              borderWidth: 1,
-              borderColor: colors.border,
-              backgroundColor: colors.barDeep,
-              ...material('float'),
-            }
-          : {
-              flexDirection: 'row',
-              backgroundColor: colors.barDeep,
-              borderTopWidth: 1,
-              borderTopColor: colors.surfaceHigh,
-              paddingTop: 10,
-              paddingBottom: Math.max(insets.bottom, 12),
-            }
-      }>
+      style={{
+        flexDirection: 'row',
+        backgroundColor: colors.barDeep,
+        borderTopWidth: 1,
+        borderTopColor: colors.surfaceHigh,
+        paddingTop: 10,
+        paddingBottom: Math.max(insets.bottom, 12),
+      }}>
       {state.routes.map((route, index) => {
         const tab = TABS[route.name];
         if (!tab) return null;
@@ -156,12 +137,7 @@ export function BottomTabBar(props: BottomTabBarProps) {
             accessibilityLabel={t(tab.label)}
             accessibilityState={{ selected: focused }}
             onPress={() => press(route.key, focused)}
-            style={{
-              flex: 1,
-              alignItems: 'center',
-              gap: 4,
-              ...(glass ? { paddingVertical: 6, borderRadius: radius.pill, backgroundColor: focused ? colors.surfaceHighest : 'transparent' } : {}),
-            }}>
+            style={{ flex: 1, alignItems: 'center', gap: 4 }}>
             <View>
               <Icon name={tab.icon} size={24} color={tint} />
               {route.name === 'index' && <UnreadBadge count={unread} style={{ position: 'absolute', top: -8, end: -14 }} />}

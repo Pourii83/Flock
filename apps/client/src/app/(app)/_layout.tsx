@@ -3,7 +3,7 @@ import { useEffect } from 'react';
 
 import { useIsWide } from '@/hooks/use-layout';
 import { takePendingInvite } from '@/lib/pending-invite';
-import { pageStyle } from '@/theme';
+import { colors } from '@/theme';
 
 export default function AppLayout() {
   const wide = useIsWide();
@@ -16,7 +16,7 @@ export default function AppLayout() {
     ? ({ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } } as const)
     : ({ presentation: 'modal', animation: 'slide_from_bottom' } as const);
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: pageStyle() }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="chat/[id]" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="info/[id]" options={{ animation: 'slide_from_right' }} />

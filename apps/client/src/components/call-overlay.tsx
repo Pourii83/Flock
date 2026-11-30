@@ -16,7 +16,7 @@ import { getNoisePreference, strongNoiseSupported } from '@/lib/noise';
 import { setCallChatSounds, setReactionSounds, useCallSoundSettings } from '@/lib/call-sounds';
 import { REACTION_MS, STREAM_PRESETS, useCalls, type CallChatMessage, type CallReaction, type CallRemote, type NetQuality, type StreamFps, type StreamQuality, type VoiceBitrate } from '@/state/calls';
 import { useConversation } from '@/state/chat-store';
-import { appear, clear, colors, fadeIn, onThemeChange, pageStyle, radius } from '@/theme';
+import { appear, colors, fadeIn, onThemeChange, radius } from '@/theme';
 import { Avatar, ConversationAvatar } from './avatar';
 import { Button, HandIcon, Icon, T, Tooltip, type IconName, UnreadBadge } from './ui';
 import type { User } from '@/lib/types';
@@ -84,7 +84,7 @@ export function CallOverlay() {
       {minimized ? (
         <MiniCall />
       ) : (
-        <View style={[StyleSheet.absoluteFill, pageStyle()]}>{call.phase === 'active' ? <ActiveCall /> : <RingingCall />}</View>
+        <View style={[StyleSheet.absoluteFill, { backgroundColor: colors.canvas }]}>{call.phase === 'active' ? <ActiveCall /> : <RingingCall />}</View>
       )}
       {/* One persistent audio output per participant (web) — it keeps playing while minimized. */}
       {call.phase === 'active' &&
@@ -543,7 +543,7 @@ function RingingCall() {
   if (landscape) {
     return (
       <SafeAreaView style={{ flex: 1 }}>
-        <LinearGradient colors={[colors.amberTint, clear(colors.canvas)]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: '60%' }} />
+        <LinearGradient colors={[colors.amberTint, `${colors.canvas}00`]} style={{ position: 'absolute', left: 0, right: 0, top: 0, height: '60%' }} />
         <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 24, paddingVertical: 12, gap: 24, maxWidth: 900, width: '100%', alignSelf: 'center' }}>
           <Animated.View style={{ flex: 1, alignItems: 'center', gap: 8, opacity: ringFade }}>
             {badge}
@@ -562,7 +562,7 @@ function RingingCall() {
   return (
     <SafeAreaView style={{ flex: 1 }}>
       <LinearGradient
-        colors={[colors.amberTint, clear(colors.canvas)]}
+        colors={[colors.amberTint, `${colors.canvas}00`]}
         style={{ position: 'absolute', left: 0, right: 0, top: 0, height: '60%' }}
       />
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'space-between', padding: compact ? 14 : 24, maxWidth: 520, width: '100%', alignSelf: 'center' }}>
@@ -1868,7 +1868,7 @@ function MoreSheet({ items, onClose, bottom, onReact }: { items: MenuItem[]; onC
             <EmojiPicker onPick={(emoji) => onReact(emoji)} onClose={() => setMore(false)} closeOnPick maxHeight={240} framed={false} style={{ maxWidth: '100%' }} />
           </View>
         ) : (
-        <View style={{ flexDirection: 'row', gap: 6, padding: 6, borderRadius: radius.lg, backgroundColor: colors.well }}>
+        <View style={{ flexDirection: 'row', gap: 6, padding: 6, borderRadius: radius.lg, backgroundColor: colors.canvas }}>
           {REACTIONS.map((e) => (
             <Pressable
               key={e}
