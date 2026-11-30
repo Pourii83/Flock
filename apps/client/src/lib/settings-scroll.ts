@@ -62,14 +62,29 @@ export function settingsRestored() {
   if (revealed) thaw();
 }
 
-/** Removes the picture (after the next paint, so the new page is already drawn under it). */
+/** How long the old picture takes to fade into the new page (a theme or accent change cross-fades). */
+const FADE_MS = 360;
+
+/**
+ * Removes the picture once the new page is drawn under it: it fades out, so a theme, accent or
+ * language change melts into the new look instead of switching in one frame (user request). With
+ * reduced motion it goes at once.
+ */
 function thaw() {
   if (thawTimer) clearTimeout(thawTimer);
   thawTimer = null;
   const copy = frozen;
   frozen = null;
   if (!copy) return;
-  requestAnimationFrame(() => requestAnimationFrame(() => copy.remove()));
+  const still = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      if (still) return copy.remove();
+      copy.style.transition = `opacity ${FADE_MS}ms cubic-bezier(0.4, 0, 0.2, 1)`;
+      copy.style.opacity = '0';
+      setTimeout(() => copy.remove(), FADE_MS + 40);
+    }),
+  );
 }
 
 /** Call right before an action that remounts the app. */

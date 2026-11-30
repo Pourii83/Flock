@@ -5,7 +5,7 @@ import { Platform, Pressable, View, useWindowDimensions } from 'react-native';
 import { t } from '@/lib/i18n';
 import { markRemount } from '@/lib/settings-scroll';
 import { colors, getAccent, getReduceTransparency, getThemeMode, getThemeStyle, glassControl, radius, setReduceTransparency, setThemeStyle, systemReducesTransparency, type ThemeStyle, wallpaper, wallpaperImage } from '@/theme';
-import { Icon, T, type IconName } from './ui';
+import { Icon, T, Toggle, type IconName } from './ui';
 
 const OPTIONS: { value: ThemeStyle; label: string; hint: string; icon: IconName; tag: string }[] = [
   { value: 'classic', label: 'Flock', hint: 'Solid slate surfaces, calm and sharp', icon: 'square', tag: 'Solid' },
@@ -80,18 +80,7 @@ export function SwitchRow({ label, description, value, onChange }: { label: stri
           {description}
         </T>
       </View>
-      <View
-        style={{
-          width: 42,
-          height: 24,
-          borderRadius: 12,
-          padding: 3,
-          backgroundColor: value ? colors.amber : colors.surfaceHighest,
-          ...glassControl(value ? colors.amber : colors.surfaceHighest),
-          alignItems: value ? 'flex-end' : 'flex-start',
-        }}>
-        <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: value ? colors.onAmber : colors.textMuted }} />
-      </View>
+      <Toggle value={value} />
     </Pressable>
   );
 }
@@ -176,8 +165,9 @@ export function StylePicker() {
           value={solid || forced}
           onChange={(next) => {
             if (forced) return;
+            // The knob slides first; then the app repaints and cross-fades into the new glass.
             setSolid(next);
-            repaint(() => setReduceTransparency(next));
+            setTimeout(() => repaint(() => setReduceTransparency(next)), 230);
           }}
         />
       )}

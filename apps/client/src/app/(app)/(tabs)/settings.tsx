@@ -14,7 +14,7 @@ import { StylePicker, SwitchRow } from '@/components/style-picker';
 import { ThemePicker } from '@/components/theme-picker';
 import { MobileHeader } from '@/components/shell';
 import { SidebarPane } from '@/components/sidebar-pane';
-import { Button, Card, Icon, SectionLabel, T, noOutline, type IconName } from '@/components/ui';
+import { Button, Card, Icon, SectionLabel, T, Toggle, noOutline, type IconName } from '@/components/ui';
 import { useIsWide } from '@/hooks/use-layout';
 import { ServerField, useServerField } from '@/components/server-field';
 import { useBranding } from '@/lib/brand';
@@ -269,18 +269,7 @@ function NotificationSettings() {
           {description}
         </T>
       </View>
-      <View
-        style={{
-          width: 42,
-          height: 24,
-          borderRadius: 12,
-          padding: 3,
-          backgroundColor: settings[key] ? colors.amber : colors.surfaceHighest,
-          ...glassControl(settings[key] ? colors.amber : colors.surfaceHighest),
-          alignItems: settings[key] ? 'flex-end' : 'flex-start',
-        }}>
-        <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: settings[key] ? colors.onAmber : colors.textMuted }} />
-      </View>
+      <Toggle value={settings[key]} />
     </Pressable>
   );
   return (

@@ -1,7 +1,9 @@
 import Feather from '@expo/vector-icons/Feather';
-import { forwardRef, isValidElement, useState, type ComponentProps, type ReactNode } from 'react';
+import { forwardRef, isValidElement, useEffect, useState, type ComponentProps, type ReactNode } from 'react';
 import {
   ActivityIndicator,
+  Animated,
+  Easing,
   Platform,
   Pressable,
   StyleSheet,
@@ -516,6 +518,49 @@ export function SectionLabel({ children, right }: { children: ReactNode; right?:
         {children}
       </T>
       {right}
+    </View>
+  );
+}
+
+// ---------- toggle ----------
+
+const TOGGLE_MS = 220;
+
+/**
+ * The on/off switch drawn inside a switch row: the knob slides across and the track's colour fades
+ * (it used to jump). The row around it owns the press and the accessibility state.
+ */
+export function Toggle({ value }: { value: boolean }) {
+  const web = Platform.OS === 'web';
+  const [x] = useState(() => new Animated.Value(value ? 1 : 0));
+  useEffect(() => {
+    // Phones: Animated on the native thread. The web slides with a CSS transition instead, which the
+    // browser runs on its compositor, smooth even while a repaint keeps the page busy.
+    if (web) return;
+    Animated.timing(x, { toValue: value ? 1 : 0, duration: TOGGLE_MS, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [value, x, web]);
+  // The knob travels 18px toward the end: rightward in English, leftward in Persian.
+  const travel = isRTL() ? -18 : 18;
+  const ease = 'cubic-bezier(0.2, 0.7, 0.3, 1)';
+  const knobStyle = { width: 18, height: 18, borderRadius: 9, backgroundColor: value ? colors.onAmber : colors.textMuted };
+  return (
+    <View
+      style={[
+        { width: 42, height: 24, borderRadius: 12, padding: 3, backgroundColor: value ? colors.amber : colors.surfaceHighest },
+        glassControl(value ? colors.amber : colors.surfaceHighest),
+        web ? ({ transition: `background-color ${TOGGLE_MS}ms ease, box-shadow ${TOGGLE_MS}ms ease` } as object) : null,
+      ]}>
+      {web ? (
+        <View
+          style={[
+            knobStyle,
+            { transform: [{ translateX: value ? travel : 0 }] },
+            { transition: `transform ${TOGGLE_MS}ms ${ease}, background-color ${TOGGLE_MS}ms ease` } as object,
+          ]}
+        />
+      ) : (
+        <Animated.View style={[knobStyle, { transform: [{ translateX: x.interpolate({ inputRange: [0, 1], outputRange: [0, travel] }) }] }]} />
+      )}
     </View>
   );
 }
