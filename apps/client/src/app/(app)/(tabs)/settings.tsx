@@ -149,6 +149,7 @@ function AccentPicker() {
   const valid = HEX_RE.test(trimmed);
   // Free color: dragging only edits the field; Apply commits (applying remounts the app, so not per drag).
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [rowWidth, setRowWidth] = useState(320);
   const apply = () => {
     if (!valid) return;
     markRemount();
@@ -185,21 +186,29 @@ function AccentPicker() {
           );
         })}
       </View>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <View
+        onLayout={(e) => setRowWidth(e.nativeEvent.layout.width)}
+        style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <View
           style={{
-            width: 156,
+            // Grows into the room the row has (up to its old width) and gives way on a narrow card, so the
+            // wheel and Apply never spill out of the box (user report).
+            flex: 1,
+            minWidth: 0,
+            maxWidth: 200,
             flexDirection: 'row',
             alignItems: 'center',
-            gap: 10,
+            gap: 8,
             height: 46,
             borderRadius: radius.lg,
             borderWidth: 1,
             borderColor: valid ? colors.surfaceHigh : colors.danger,
             backgroundColor: colors.well,
-            paddingHorizontal: 14,
+            paddingStart: 12,
+            paddingEnd: 10,
           }}>
-          <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: valid ? trimmed : colors.surfaceHigh, borderWidth: 1, borderColor: colors.surfaceHighest }} />
+          {/* A very narrow card (small phones) drops the dot so the whole code fits; the swatch above shows the colour. */}
+          {rowWidth >= 270 && <View style={{ width: 16, height: 16, borderRadius: 8, backgroundColor: valid ? trimmed : colors.surfaceHigh, borderWidth: 1, borderColor: colors.surfaceHighest }} />}
           <TextInput
             value={hex}
             onChangeText={setHex}
@@ -220,6 +229,7 @@ function AccentPicker() {
           style={{
             width: 46,
             height: 46,
+            flexShrink: 0,
             borderRadius: 23,
             alignItems: 'center',
             justifyContent: 'center',
@@ -230,7 +240,7 @@ function AccentPicker() {
           <ColorWheel />
         </Pressable>
         {/* As tall as the colour field and the wheel beside it, so the row lines up. */}
-        <Button title={t('Apply')} size="sm" onPress={apply} disabled={!valid || trimmed === current} style={{ height: 46 }} />
+        <Button title={t('Apply')} size="sm" onPress={apply} disabled={!valid || trimmed === current} style={{ height: 46, flexShrink: 0, paddingHorizontal: 14 }} />
       </View>
       {pickerOpen && <ColorPicker value={valid ? trimmed : current} onChange={setHex} />}
       {!valid && (
