@@ -4,7 +4,7 @@ import { Pressable, View, useWindowDimensions } from 'react-native';
 
 import { t } from '@/lib/i18n';
 import { markRemount } from '@/lib/settings-scroll';
-import { colors, getAccent, getThemePreference, glassControl, radius, setThemePreference, type ThemePreference } from '@/theme';
+import { colors, getAccent, getThemePreference, getThemeStyle, glassControl, isGlass, isTelegram, paletteFor, radius, setThemePreference, type ThemePreference } from '@/theme';
 import { Icon, T, type IconName } from './ui';
 
 const OPTIONS: { value: ThemePreference; label: string; hint: string; icon: IconName }[] = [
@@ -21,7 +21,9 @@ const SWATCH = {
 
 /** A tiny chat window drawn in one theme's colors. */
 function Mini({ tone }: { tone: 'dark' | 'light' }) {
-  const c = SWATCH[tone];
+  // Each mode is drawn in the theme that is on (PR #5), so Telegram's cards show Telegram's colours.
+  const p = paletteFor(getThemeStyle(), tone);
+  const c = isGlass() ? SWATCH[tone] : { canvas: p.chat, card: p.bubble, line: p.surfaceHighest };
   return (
     <View style={{ flex: 1, backgroundColor: c.canvas, padding: 8, gap: 5 }}>
       <View style={{ flexDirection: 'row', gap: 3 }}>
@@ -30,7 +32,7 @@ function Mini({ tone }: { tone: 'dark' | 'light' }) {
         ))}
       </View>
       <View style={{ height: 7, width: '70%', borderRadius: 4, backgroundColor: c.card, borderWidth: 1, borderColor: c.line }} />
-      <View style={{ height: 7, width: '45%', borderRadius: 4, backgroundColor: getAccent(), alignSelf: 'flex-end' }} />
+      <View style={{ height: 7, width: '45%', borderRadius: 4, backgroundColor: isTelegram() ? p.amberSoft : getAccent(), alignSelf: 'flex-end' }} />
       <View style={{ height: 7, width: '58%', borderRadius: 4, backgroundColor: c.card, borderWidth: 1, borderColor: c.line }} />
     </View>
   );

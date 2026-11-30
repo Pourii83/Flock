@@ -23,7 +23,7 @@ import { notificationsSupported, requestNotificationPermission, setNotifySetting
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
 import { markRemount, rememberSettingsScroll, settingsScrollToRestore, settingsRestored } from '@/lib/settings-scroll';
-import { colors, DEFAULT_ACCENT, fonts, glassControl, material, radius, setAccent, useAccent } from '@/theme';
+import { colors, DEFAULT_ACCENT, fonts, glassControl, isTelegram, material, radius, setAccent, useAccent } from '@/theme';
 import { t } from '@/lib/i18n';
 import { setSwipeLoop, useSwipeLoop } from '@/lib/chat-prefs';
 
@@ -476,14 +476,29 @@ function SettingsBody() {
         <Icon name="chevron-right" size={18} color={colors.textMuted} />
       </Pressable>
 
-      <SettingsSection icon="layers" title={t('Theme')} subtitle={t('What the whole app is made of: solid surfaces or Liquid Glass.')} section="theme" onY={recordY}>
+      <SettingsSection icon="layers" title={t('Theme')} subtitle={t('The look of the whole app, from its colors to its bubbles.')} section="theme" onY={recordY}>
         <StylePicker />
       </SettingsSection>
 
-      <SettingsSection icon="droplet" title={t('Appearance')} subtitle={t('Light or dark, and the accent color.')} section="appearance" onY={recordY}>
+      <SettingsSection
+        icon="droplet"
+        title={t('Appearance')}
+        subtitle={t(isTelegram() ? 'Light or dark.' : 'Light or dark, and the accent color.')}
+        section="appearance"
+        onY={recordY}>
+        <SubLabel>{t('Mode')}</SubLabel>
         <ThemePicker />
-        <SubLabel>{t('Theme color')}</SubLabel>
-        <AccentPicker />
+        {/* Telegram owns its blue (PR #5): the accent picker gives way to a line that says why. */}
+        {isTelegram() ? (
+          <T variant="bodySm" color={colors.textMuted}>
+            {t('Telegram keeps its own blue.')}
+          </T>
+        ) : (
+          <>
+            <SubLabel>{t('Accent color')}</SubLabel>
+            <AccentPicker />
+          </>
+        )}
       </SettingsSection>
 
       {/* Phones only: the swipe between chat filters (desktop has no swipe). */}

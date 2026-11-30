@@ -15,7 +15,7 @@ import { plainPreview, systemText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { colors, fadeIn, fonts, isGlass, material, radius } from '@/theme';
+import { colors, fadeIn, fonts, getThemeMode, isGlass, isTelegram, material, radius } from '@/theme';
 import { ConversationAvatar, MegaphoneIcon, isSavedConversation } from './avatar';
 import { Button, Chip, CHIP_HEIGHT, Icon, IconButton, PushPin, SearchBar, T, Tooltip, UnreadBadge } from './ui';
 import { VideoThumb } from './video-thumb';
@@ -73,17 +73,17 @@ function useFilteredConversations(query: string, filter: Filter) {
   }, [conversations, query, filter]);
 }
 
-function Preview({ c, meId, typing, draft }: { c: Conversation; meId?: string; typing: boolean; draft?: string }) {
+function Preview({ c, meId, typing, draft, ink }: { c: Conversation; meId?: string; typing: boolean; draft?: string; /** One colour for all of it (a selected Telegram row). */ ink?: string }) {
   if (typing)
     return (
-      <T variant="body" color={colors.amberText} numberOfLines={1} style={{ flex: 1 }}>
+      <T variant="body" color={ink ?? colors.amberText} numberOfLines={1} style={{ flex: 1 }}>
         {t('typing…')}
       </T>
     );
   if (draft)
     return (
-      <T variant="body" color={colors.textMuted} numberOfLines={1} style={{ flex: 1, fontSize: 15 }}>
-        <T variant="body" color={colors.danger} style={{ fontSize: 15 }}>
+      <T variant="body" color={ink ?? colors.textMuted} numberOfLines={1} style={{ flex: 1, fontSize: 15 }}>
+        <T variant="body" color={ink ?? colors.danger} style={{ fontSize: 15 }}>
           {`${t('Draft:')} `}
         </T>
         {draft.replace(/\s+/g, ' ')}
@@ -92,13 +92,13 @@ function Preview({ c, meId, typing, draft }: { c: Conversation; meId?: string; t
   const m = c.lastMessage;
   if (!m)
     return (
-      <T variant="body" color={colors.textDim} numberOfLines={1} style={{ flex: 1 }}>
+      <T variant="body" color={ink ?? colors.textDim} numberOfLines={1} style={{ flex: 1 }}>
         {t('Say hello 👋')}
       </T>
     );
   if (m.kind === 'system')
     return (
-      <T variant="body" color={colors.textMuted} numberOfLines={1} style={{ flex: 1, fontStyle: 'italic' }}>
+      <T variant="body" color={ink ?? colors.textMuted} numberOfLines={1} style={{ flex: 1, fontStyle: 'italic' }}>
         {systemText(m.body)}
       </T>
     );
@@ -108,8 +108,8 @@ function Preview({ c, meId, typing, draft }: { c: Conversation; meId?: string; t
   const sender = c.type === 'group' && !mine ? `${c.members.find((u) => u.id === m.senderId)?.displayName.split(' ')[0]}: ` : '';
   return (
     <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-      {mine && <Icon name={read ? 'check-circle' : 'check'} size={14} color={read ? colors.teal : colors.textMuted} />}
-      <T variant="body" color={c.unreadCount ? colors.text : colors.textMuted} numberOfLines={1} style={{ flex: 1, fontSize: 15 }}>
+      {mine && <Icon name={read ? 'check-circle' : 'check'} size={14} color={ink ?? (read ? colors.teal : colors.textMuted)} />}
+      <T variant="body" color={ink ?? (c.unreadCount ? colors.text : colors.textMuted)} numberOfLines={1} style={{ flex: 1, fontSize: 15 }}>
         {sender}
         {preview}
       </T>
@@ -241,6 +241,22 @@ function ChatPreviewDialog({ c, visible, onClose, onOpen }: { c: Conversation; v
   );
 }
 
+/** Telegram's desktop chat row: full width, square, the open chat filled with its selection blue. */
+function tgStyle(selected: boolean | undefined, pressed: boolean, hovered: boolean): object {
+  const blue = getThemeMode() === 'dark' ? '#2B5278' : '#419FD9';
+  return {
+    paddingStart: 14,
+    paddingEnd: 16,
+    paddingVertical: 9,
+    minHeight: 62,
+    borderRadius: 0,
+    borderWidth: 0,
+    borderStartWidth: 0,
+    marginHorizontal: -16,
+    backgroundColor: selected ? blue : pressed ? colors.surfaceHigh : hovered ? colors.hover : 'transparent',
+  };
+}
+
 export function ChatRow({
   c,
   selected,
@@ -281,6 +297,9 @@ export function ChatRow({
     return () => node.removeEventListener('click', onClick, true);
   }, []);
   const name = isSavedConversation(c) ? t('Saved Messages') : c.name;
+  // Telegram's desktop list: plain rows; the open chat is filled with Telegram's blue, its text white.
+  const tgRow = isTelegram() && !card;
+  const onBlue = tgRow && selected ? '#FFFFFF' : undefined;
 
   // Right-click on desktop (and the actions row in the preview): pin, mute and mark-read.
   const openMenu = (event: any) => {
@@ -326,23 +345,24 @@ export function ChatRow({
           borderStartColor: selected ? colors.amber : card ? colors.border : 'transparent',
           // Desktop rows run the full width of the list, past the header's padding.
           marginHorizontal: card ? 0 : -8,
+          ...(tgRow ? tgStyle(selected, pressed, hovered) : null),
         })}>
         <ConversationAvatar conversation={c} meId={user?.id} size={card ? 52 : 48} ringBg={selected ? colors.surface : colors.canvas} />
         <View style={{ flex: 1, gap: 4 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             {!!c.secret && <Icon name="lock" size={13} color={colors.teal} />}
-            <T variant="labelLg" numberOfLines={1} style={{ flexShrink: 1, fontSize: card ? 17 : 15, fontFamily: unread ? fonts.bold : fonts.medium }}>
+            <T variant="labelLg" color={onBlue} numberOfLines={1} style={{ flexShrink: 1, fontSize: card ? 17 : 15, fontFamily: unread ? fonts.bold : fonts.medium }}>
               {name}
             </T>
-            {c.pinned && <PushPin size={12} color={colors.textMuted} />}
-            {c.muted && <Icon name="bell-off" size={12} color={colors.textMuted} />}
+            {c.pinned && <PushPin size={12} color={onBlue ?? colors.textMuted} />}
+            {c.muted && <Icon name="bell-off" size={12} color={onBlue ?? colors.textMuted} />}
             <View style={{ flex: 1 }} />
-            <T variant="label" color={unread ? colors.amberText : colors.textMuted} style={{ fontVariant: ['tabular-nums'] }}>
+            <T variant="label" color={onBlue ?? (unread ? colors.amberText : colors.textMuted)} style={{ fontVariant: ['tabular-nums'] }}>
               {shortTime(c.updatedAt)}
             </T>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Preview c={c} meId={user?.id} typing={typing} draft={selected ? undefined : draft.trim() || undefined} />
+            <Preview c={c} meId={user?.id} typing={typing} draft={selected ? undefined : draft.trim() || undefined} ink={onBlue && 'rgba(255, 255, 255, 0.85)'} />
             <UnreadBadge count={c.unreadCount} style={c.muted ? { backgroundColor: colors.surfaceHighest } : undefined} />
           </View>
         </View>

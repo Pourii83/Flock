@@ -10,7 +10,45 @@ import { Icon, T, Toggle, type IconName } from './ui';
 const OPTIONS: { value: ThemeStyle; label: string; hint: string; icon: IconName; tag: string }[] = [
   { value: 'classic', label: 'Flock', hint: 'Solid slate surfaces, calm and sharp', icon: 'square', tag: 'Solid' },
   { value: 'glass', label: 'Liquid Glass', hint: 'Frosted glass over a soft wallpaper from your accent', icon: 'layers', tag: 'Glass' },
+  { value: 'telegram', label: 'Telegram', hint: 'Telegram colors, bubble shape and doodled wallpaper.', icon: 'send', tag: 'Flat' },
 ];
+
+// Telegram's preview (Alireza Noorizadeh, PR #5): its chrome, doodled conversation and two bubbles.
+const TELEGRAM_SWATCH = {
+  dark: { bg: '#0E1621', chrome: '#17212B', line: '#101921', card: '#182533', out: '#2B5278', accent: '#5288C1' },
+  light: { bg: '#E6EBEE', chrome: '#FFFFFF', line: '#E4E4E5', card: '#FFFFFF', out: '#EFFDDE', accent: '#3390EC' },
+};
+
+function TelegramMini() {
+  const mode = getThemeMode();
+  const s = TELEGRAM_SWATCH[mode];
+  return (
+    <View style={{ flex: 1, flexDirection: 'row', backgroundColor: s.bg }}>
+      <View style={{ width: '30%', backgroundColor: s.chrome, borderEndWidth: 1, borderEndColor: s.line, padding: 5, gap: 4 }}>
+        <View style={{ height: 6, borderRadius: 3, backgroundColor: s.accent, opacity: 0.9 }} />
+        <View style={{ height: 6, width: '70%', borderRadius: 3, backgroundColor: s.line }} />
+        <View style={{ height: 6, width: '80%', borderRadius: 3, backgroundColor: s.line }} />
+      </View>
+      <View style={{ flex: 1 }}>
+        {[
+          { left: '12%', top: '30%' },
+          { left: '40%', top: '18%' },
+          { left: '70%', top: '36%' },
+          { left: '24%', top: '56%' },
+          { left: '78%', top: '60%' },
+        ].map((at) => (
+          <View key={at.left} style={{ position: 'absolute', left: at.left as `${number}%`, top: at.top as `${number}%`, width: 3, height: 3, borderRadius: 2, borderWidth: 0.6, borderColor: mode === 'dark' ? 'rgba(255,255,255,0.25)' : 'rgba(0,0,0,0.18)' }} />
+        ))}
+        <View style={{ height: 12, backgroundColor: s.chrome, borderBottomWidth: 1, borderBottomColor: s.line }} />
+        <View style={{ flex: 1, justifyContent: 'flex-end', gap: 3, padding: 6 }}>
+          <View style={{ height: 8, width: '55%', borderRadius: 4, borderBottomStartRadius: 0, backgroundColor: s.card }} />
+          <View style={{ height: 8, width: '62%', borderRadius: 4, borderBottomEndRadius: 0, backgroundColor: s.out, alignSelf: 'flex-end' }} />
+          <View style={{ height: 10, borderRadius: 5, backgroundColor: s.chrome, marginTop: 2 }} />
+        </View>
+      </View>
+    </View>
+  );
+}
 
 // Fixed colors: each card previews its own style in the current light/dark mode, whatever style is showing now.
 const CLASSIC = {
@@ -20,6 +58,7 @@ const CLASSIC = {
 
 /** A tiny desktop window (rail, list, thread) drawn in one style. */
 function Mini({ style }: { style: ThemeStyle }) {
+  if (style === 'telegram') return <TelegramMini />;
   const mode = getThemeMode();
   const accent = getAccent();
   const glass = style === 'glass';

@@ -13,6 +13,10 @@ const dark = {
   base: '#0A0D14',
   /** Inset wells inside a card: text fields, pickers, list boxes. */
   well: '#0A0D14',
+  /** The conversation area behind the messages (a theme may paint it its own wallpaper). */
+  chat: '#0A0D14',
+  /** The doodles on the conversation wallpaper; only a theme with a wallpaper draws them. */
+  chatInk: 'transparent',
   rail: '#0E121B', // L1 recessed: rail, sidebars
   surface: '#141A26', // L2 cards, panels, threads
   surfaceHigh: '#1A2232', // hover / inset fields
@@ -81,6 +85,8 @@ const light: Palette = {
   canvas: '#F8FAFC',
   base: '#F8FAFC',
   well: '#F8FAFC',
+  chat: '#F8FAFC',
+  chatInk: 'transparent',
   rail: '#FFFFFF',
   surface: '#FFFFFF',
   surfaceHigh: '#EDF0F5',
@@ -141,7 +147,7 @@ export const colors: Palette = { ...dark };
 // unblurred busy background. "Reduce transparency" (the user's switch, or the system's
 // prefers-reduced-transparency) makes every surface solid again.
 
-export type ThemeStyle = 'classic' | 'glass';
+export type ThemeStyle = 'classic' | 'glass' | 'telegram';
 const STYLE_KEY = 'flock.style';
 const SOLID_KEY = 'flock.glass.solid';
 let look: ThemeStyle = 'classic';
@@ -150,6 +156,7 @@ let systemSolid = false;
 const lookListeners = new Set<() => void>();
 export const getThemeStyle = () => look;
 export const isGlass = () => look === 'glass';
+export const isTelegram = () => look === 'telegram';
 /** Liquid Glass with transparency turned down (by the user or the system). */
 export const glassIsSolid = () => userSolid || systemSolid;
 export const getReduceTransparency = () => userSolid;
@@ -232,6 +239,134 @@ export function clear(color: string): string {
   return m ? `rgba(${m[1]!.trim()}, ${m[2]!.trim()}, ${m[3]!.trim()}, 0)` : 'transparent';
 }
 
+// ---------- Telegram ----------
+// Contributed by Alireza Noorizadeh (PR #5). The palette of Telegram's open-source desktop client
+// (colors.tdesktop-palette and its day counterpart, at their published values): white chrome and
+// green outgoing bubbles by day, #17212B chrome and navy bubbles over the #0E1621 conversation by
+// night. The theme owns the accent: Telegram's blue.
+const TELEGRAM: Record<ThemeMode, Partial<Palette>> = {
+  light: {
+    canvas: '#FFFFFF',
+    base: '#FFFFFF',
+    well: '#F1F2F4',
+    chat: '#E6EBEE',
+    chatInk: 'rgba(0, 0, 0, 0.055)',
+    rail: '#FFFFFF',
+    surface: '#FFFFFF',
+    surfaceHigh: '#F1F2F4',
+    surfaceHighest: '#E3E7EA',
+    border: '#E4E4E5',
+    hairline: 'rgba(0, 0, 0, 0.07)',
+    hover: 'rgba(0, 0, 0, 0.045)',
+    bar: '#FFFFFF',
+    barDeep: '#FFFFFF',
+    glass: 'rgba(255, 255, 255, 0.9)',
+    panel: '#FFFFFF',
+    scrim: 'rgba(0, 0, 0, 0.3)',
+    bubble: '#FFFFFF',
+
+    text: '#000000',
+    textMuted: '#707579',
+    textDim: '#A2ACB4',
+
+    amber: '#3390EC',
+    amberText: '#168ACD',
+    amberGlow: 'rgba(51, 144, 236, 0.22)',
+    amberClear: 'rgba(51, 144, 236, 0)',
+    amberLine: 'rgba(51, 144, 236, 0.45)',
+    amberTint: 'rgba(51, 144, 236, 0.1)',
+    amberSoft: '#EFFDDE',
+    amberSoftText: '#168ACD',
+    onAmber: '#FFFFFF',
+    onAmberMuted: 'rgba(255, 255, 255, 0.85)',
+    onAmberSoft: '#000000',
+    amberSoftInk: '#3E8E41',
+    amberSoftMuted: '#4FAE4E',
+    amberSoftLink: '#3E8E41',
+    amberSoftFill: 'rgba(0, 0, 0, 0.06)',
+    amberSoftFillStrong: 'rgba(0, 0, 0, 0.1)',
+    amberSoftTrack: 'rgba(0, 0, 0, 0.24)',
+  },
+  dark: {
+    canvas: '#17212B',
+    base: '#17212B',
+    well: '#242F3D',
+    chat: '#0E1621',
+    chatInk: 'rgba(255, 255, 255, 0.05)',
+    rail: '#17212B',
+    surface: '#1B2733',
+    surfaceHigh: '#232E3C',
+    surfaceHighest: '#2B3A4A',
+    border: '#101921',
+    hairline: 'rgba(255, 255, 255, 0.06)',
+    hover: 'rgba(35, 46, 60, 0.7)',
+    bar: '#17212B',
+    barDeep: '#17212B',
+    glass: 'rgba(23, 33, 43, 0.85)',
+    panel: '#17212B',
+    scrim: 'rgba(0, 0, 0, 0.6)',
+    bubble: '#182533',
+
+    text: '#F5F5F5',
+    textMuted: '#708499',
+    textDim: '#5C6C7B',
+
+    amber: '#5288C1',
+    amberText: '#6AB3F3',
+    amberGlow: 'rgba(82, 136, 193, 0.25)',
+    amberClear: 'rgba(82, 136, 193, 0)',
+    amberLine: 'rgba(82, 136, 193, 0.45)',
+    amberTint: 'rgba(82, 136, 193, 0.16)',
+    amberSoft: '#2B5278',
+    amberSoftText: '#7FB8E8',
+    onAmber: '#FFFFFF',
+    onAmberMuted: 'rgba(255, 255, 255, 0.8)',
+    onAmberSoft: '#FFFFFF',
+    amberSoftInk: '#A9C9E8',
+    amberSoftMuted: '#7FA8CE',
+    amberSoftLink: '#C7DDF2',
+    amberSoftFill: 'rgba(255, 255, 255, 0.08)',
+    amberSoftFillStrong: 'rgba(255, 255, 255, 0.14)',
+    amberSoftTrack: 'rgba(255, 255, 255, 0.26)',
+  },
+};
+
+/**
+ * What a theme decides about the conversation besides its colors: its bubble shape, whether its
+ * wallpaper is drawn, and whether the chrome is a flat bar (Telegram) or cards (Flock, Liquid
+ * Glass). Components read this at render; the app root remounts on a switch, so it is current.
+ */
+export type ChatSkin = {
+  /** Corner of a message bubble. */
+  bubble: number;
+  /** The speaker-side bottom corner of the last bubble of a run (Telegram's tail sits there). */
+  bubbleCorner: number;
+  /** The corners facing another bubble of the same run. */
+  bubbleGrouped: number;
+  /** The theme's doodle wallpaper (see components/chat-wallpaper.tsx). */
+  wallpaper: 'plain' | 'doodles';
+  /** Flat bars and pills with a round send button, instead of cards and rounded squares. */
+  chrome: 'cards' | 'flat';
+  /** Time, pin and ticks live inside the bubble, at its bottom end, like Telegram's. */
+  metaInBubble: boolean;
+  /** The last bubble of a run has Telegram's curved tail toward its sender. */
+  tail: boolean;
+};
+const SKINS: Record<ThemeStyle, ChatSkin> = {
+  classic: { bubble: 16, bubbleCorner: 4, bubbleGrouped: 4, wallpaper: 'plain', chrome: 'cards', metaInBubble: false, tail: false },
+  glass: { bubble: 16, bubbleCorner: 4, bubbleGrouped: 4, wallpaper: 'plain', chrome: 'cards', metaInBubble: false, tail: false },
+  telegram: { bubble: 12, bubbleCorner: 0, bubbleGrouped: 6, wallpaper: 'doodles', chrome: 'flat', metaInBubble: true, tail: true },
+};
+/** The conversation shape and chrome of the theme in use. */
+export const chatSkin = (): ChatSkin => SKINS[look];
+
+/** What a theme paints for a mode, without switching to it: the Settings previews. */
+export function paletteFor(theme: ThemeStyle, m: ThemeMode = mode): Palette {
+  if (theme === 'telegram') return { ...PALETTES[m], ...TELEGRAM[m] };
+  if (theme === 'glass') return { ...PALETTES[m], ...glassTokens(m), canvas: wallpaper(m).base, chat: wallpaper(m).base };
+  return PALETTES[m];
+}
+
 /** Surface tokens of Liquid Glass, laid over the light or dark palette (accent tokens stay). */
 function glassTokens(m: ThemeMode): Partial<Palette> {
   const isDark = m === 'dark';
@@ -244,6 +379,7 @@ function glassTokens(m: ThemeMode): Partial<Palette> {
   const ink = isDark ? '255, 255, 255' : '15, 23, 42';
   return {
     canvas: 'transparent',
+    chat: 'transparent',
     base: wallpaper(m).base,
     // A recess in the glass: darker smoke in dark, milkier white in light.
     well: isDark ? `rgba(6, 9, 18, ${solid ? 0.9 : 0.34})` : `rgba(255, 255, 255, ${solid ? 0.95 : 0.62})`,
@@ -533,6 +669,7 @@ function applyAccentTokens() {
 
 function paintColors() {
   Object.assign(colors, PALETTES[mode]);
+  if (look === 'telegram') Object.assign(colors, TELEGRAM[mode]);
   if (look === 'glass') {
     Object.assign(colors, glassTokens(mode));
     // Light glass: a pale accent bubble would melt into the pastel wallpaper, so it is a shade deeper.
@@ -692,7 +829,9 @@ export async function loadTheme() {
     accent = savedAccent.trim().startsWith('#') ? savedAccent.trim().toUpperCase() : `#${savedAccent.trim()}`.toUpperCase();
   }
   const savedStyle = await getItem(STYLE_KEY);
-  if (savedStyle === 'classic' || savedStyle === 'glass') look = savedStyle;
+  if (savedStyle === 'classic' || savedStyle === 'glass' || savedStyle === 'telegram') look = savedStyle;
+  // PR #5 stored Flock as 'flock'.
+  else if (savedStyle === 'flock') look = 'classic';
   userSolid = (await getItem(SOLID_KEY)) === '1';
   // The system's own "reduce transparency" (macOS, iOS, Windows' transparency effects off) wins too.
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia) {

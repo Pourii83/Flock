@@ -39,7 +39,8 @@ import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { useCalls } from '@/state/calls';
 import { chatStore, useChat, useConversation, useMessages, usePinned, usePinnedList, useTyping } from '@/state/chat-store';
-import { appear, clear, colors, fonts, isGlass, material, nestedRadius, ownBubbleFill, radius } from '@/theme';
+import { appear, chatSkin, clear, colors, fonts, getThemeMode, isGlass, material, nestedRadius, ownBubbleFill, radius } from '@/theme';
+import { ChatWallpaper } from './chat-wallpaper';
 import { Avatar, ConversationAvatar, MegaphoneIcon } from './avatar';
 import { ContextMenu } from './context-menu';
 import { EmojiPicker } from './emoji-picker';
@@ -51,6 +52,7 @@ import { ForwardDialog } from './message-menu';
 import { Button, contentDirection, Icon, IconButton, PushPin, SearchBar, Tooltip, noOutline, persianFont, T, type IconName } from './ui';
 import { VoiceBar } from './voice-bar';
 import { t, num, isRTL } from '@/lib/i18n';
+import Svg, { Path } from 'react-native-svg';
 
 type Row =
   | { type: 'message'; message: Message; first: boolean; last: boolean }
@@ -376,7 +378,8 @@ export function ChatThread({
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.canvas }} behavior={keyboardBehavior}>
+    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.chat }} behavior={keyboardBehavior}>
+      <ChatWallpaper />
       {selection.length > 0 ? (
         <SelectionBar
           count={selection.length}
@@ -663,6 +666,8 @@ function FormatBar({ desktop, onFormat }: { desktop: boolean; onFormat: (marker:
 
 /** The round "go to newest" button: it fades and slides in and out instead of popping (user request). */
 function JumpToNewest({ visible, onPress }: { visible: boolean; onPress: () => void }) {
+  // Telegram's is a solid accent circle with a white arrow; Flock's is a raised surface button.
+  const flat = chatSkin().chrome === 'flat';
   const [shown] = useState(() => new Animated.Value(0));
   const [mounted, setMounted] = useState(visible);
   if (visible && !mounted) setMounted(true);
@@ -695,11 +700,12 @@ function JumpToNewest({ visible, onPress }: { visible: boolean; onPress: () => v
           borderRadius: 20,
           alignItems: 'center',
           justifyContent: 'center',
-          backgroundColor: pressed ? colors.surfaceHigh : colors.surfaceHighest,
-          borderWidth: 1,
+          backgroundColor: flat ? colors.amber : pressed ? colors.surfaceHigh : colors.surfaceHighest,
+          borderWidth: flat ? 0 : 1,
           borderColor: colors.hairline,
+          ...(flat ? { shadowColor: '#000000', shadowOpacity: 0.22, shadowRadius: 6, shadowOffset: { width: 0, height: 2 } } : null),
         })}>
-        <Icon name="arrow-down" size={18} color={colors.text} />
+        <Icon name="arrow-down" size={18} color={flat ? colors.onAmber : colors.text} />
       </Pressable>
     </Animated.View>
   );
@@ -1143,6 +1149,7 @@ function ThreadHeader({
   const { startCall } = useCalls();
   const insets = useSafeAreaInsets();
   const status = useStatusLine(conversation);
+  const flat = chatSkin().chrome === 'flat';
   const peer = conversation.members.find((m) => m.id !== user?.id);
   const pill = conversation.isSaved ? undefined : conversation.type === 'group' ? t('GROUP') : conversation.type === 'channel' ? t('CHANNEL') : peer?.title?.toUpperCase();
   const title = conversation.isSaved ? t('Saved Messages') : conversation.name;
@@ -1159,7 +1166,7 @@ function ThreadHeader({
         backgroundColor: desktop ? colors.canvas : colors.bar,
         ...material('chrome'),
         borderBottomWidth: 1,
-        borderBottomColor: colors.surfaceHigh,
+        borderBottomColor: flat ? colors.border : colors.surfaceHigh,
       }}>
       {onBack && <IconButton name="arrow-left" label={t('Back')} onPress={onBack} iconSize={24} />}
       <Pressable
@@ -1468,27 +1475,55 @@ function CallNote({
   );
 }
 
-function DayDivider({ label, desktop }: { label: string; desktop: boolean }) {
+/**
+ * Telegram's bubble tail: a curved spur at the bubble's bottom corner on the sender's side, in the
+ * bubble's own color. Drawn pointing right and mirrored for the other side (and for Persian).
+ */
+function BubbleTail({ color, mine }: { color: string; mine: boolean }) {
+  const flip = mine === isRTL();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 18 }}>
-      {desktop && <View style={{ flex: 1, height: 1, backgroundColor: colors.surfaceHigh }} />}
+    <View
+      pointerEvents="none"
+      style={[
+        { position: 'absolute', bottom: 0, width: 9, height: 14 },
+        mine ? { end: -8 } : { start: -8 },
+        flip ? { transform: [{ scaleX: -1 }] } : null,
+      ]}>
+      <Svg width={9} height={14} viewBox="0 0 9 14">
+        <Path d="M0 0 C0 6.5 1.8 11 9 14 L0 14 Z" fill={color} />
+      </Svg>
+    </View>
+  );
+}
+
+function DayDivider({ label, desktop }: { label: string; desktop: boolean }) {
+  // Flock: a card pill with a clock on phones and rules on desktop. A flat-chrome theme uses
+  // Telegram's service pill: translucent over the wallpaper, white text, no clock, no rules.
+  const flat = chatSkin().chrome === 'flat';
+  const service = getThemeMode() === 'dark' ? 'rgba(20, 30, 42, 0.72)' : 'rgba(55, 80, 95, 0.42)';
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: flat ? 12 : 18 }}>
+      {desktop && !flat && <View style={{ flex: 1, height: 1, backgroundColor: colors.surfaceHigh }} />}
       <View
         style={{
           flexDirection: 'row',
           alignItems: 'center',
           gap: 6,
-          backgroundColor: colors.surface,
+          backgroundColor: flat ? service : colors.surface,
           borderRadius: radius.pill,
-          paddingHorizontal: 14,
-          paddingVertical: 5,
-          marginHorizontal: desktop ? 0 : 'auto',
+          paddingHorizontal: flat ? 10 : 14,
+          paddingVertical: flat ? 3 : 5,
+          marginHorizontal: flat || !desktop ? 'auto' : 0,
         }}>
-        {!desktop && <Icon name="clock" size={13} color={colors.textMuted} />}
-        <T variant="label" color={colors.textMuted} style={{ textTransform: desktop ? 'uppercase' : 'none', letterSpacing: desktop ? 1.2 : 0.2 }}>
+        {!desktop && !flat && <Icon name="clock" size={13} color={colors.textMuted} />}
+        <T
+          variant="label"
+          color={flat ? '#FFFFFF' : colors.textMuted}
+          style={{ textTransform: desktop && !flat ? 'uppercase' : 'none', letterSpacing: desktop && !flat ? 1.2 : 0.2 }}>
           {label}
         </T>
       </View>
-      {desktop && <View style={{ flex: 1, height: 1, backgroundColor: colors.surfaceHigh }} />}
+      {desktop && !flat && <View style={{ flex: 1, height: 1, backgroundColor: colors.surfaceHigh }} />}
     </View>
   );
 }
@@ -1577,11 +1612,16 @@ function Bubble({
   const { user } = useAuth();
   const meId = user?.id;
   const sender = conversation.members.find((u) => u.id === m.senderId);
-  const showSender = !mine && first && conversation.type !== 'channel' && (conversation.type === 'group' || desktop);
+  // Telegram names the sender and shows an avatar only in groups; a one-to-one chat shows neither.
+  const tgDirect = chatSkin().chrome === 'flat' && conversation.type !== 'group';
+  const showSender = !mine && first && !tgDirect && conversation.type !== 'channel' && (conversation.type === 'group' || desktop);
   const bubbleBg = mine ? ownBubbleFill() : colors.bubble;
   const fg = mine ? colors.onAmberSoft : colors.text;
-  // Stitch bubbles: 16px corners, the speaker's corner pinched to 4px on the last of a run.
-  const r = 16;
+  // The theme's bubble shape: Flock's 16px cards with the speaker's corner pinched, or Telegram's
+  // 12px bubbles whose last one ends in a tail toward the sender.
+  const skin = chatSkin();
+  const telegram = skin.chrome === 'flat';
+  const r = skin.bubble;
   // The quoted part of the replied-to message, or the whole of it as one readable line.
   const replyLine = m.replyTo ? (m.replyTo.quote ?? replyText(m.replyTo)) : '';
   // A photo or video fills its bubble: only the bubble's thin edge shows around it (no padding).
@@ -1648,6 +1688,25 @@ function Bubble({
   );
   // Long-press on a phone: pick the message for multi-select, or open a failed one's menu.
   const longPress = selectionMode && canAct ? toggleSelection : !web || !desktop ? (m.failed ? openAtTouch : canAct ? toggleSelection : undefined) : undefined;
+  // Time, pin, edited mark and ticks. Flock draws them under the bubble; a theme can put them inside
+  // it, on the bubble's bottom end (Telegram), where its own text and tick colors are readable.
+  const metaColor = skin.metaInBubble ? (mine ? colors.amberSoftMuted : colors.textMuted) : colors.textMuted;
+  const meta = (
+    <>
+      {isPinned && <PushPin size={11} color={metaColor} />}
+      <T variant="bodySm" color={m.failed ? colors.danger : metaColor} style={{ fontVariant: ['tabular-nums'] }}>
+        {m.failed ? t('Not sent · tap to retry') : clock(m.createdAt)}
+      </T>
+      {!!editedAt && !m.failed && (
+        <T variant="bodySm" color={skin.metaInBubble ? metaColor : colors.textDim}>
+          {t('Edited')}
+        </T>
+      )}
+      {mine && !conversation.isSaved && <Receipt message={m} conversation={conversation} />}
+    </>
+  );
+  // Telegram: the last bubble of a run grows a tail at its bottom corner, toward the sender.
+  const tail = skin.tail && last && !framedMedia;
 
   return (
     <Pressable
@@ -1691,7 +1750,7 @@ function Bubble({
           {selected && <Icon name="check" size={15} color={colors.onAmber} />}
         </View>
       )}
-      {!mine && <View style={{ width: 34 }}>{last && <Avatar user={sender} size={34} showPresence={false} />}</View>}
+      {!mine && !tgDirect && <View style={{ width: 34 }}>{last && <Avatar user={sender} size={34} showPresence={false} />}</View>}
       {mine && hoverControls}
       <View style={{ maxWidth: desktop ? '72%' : '78%', alignItems: mine ? 'flex-end' : 'flex-start', gap: 6 }}>
         {showSender && (
@@ -1710,20 +1769,32 @@ function Bubble({
               // Liquid Glass: a bubble is a small pane of glass (rim and sheen, no blur: bubbles are many).
               ...(framedMedia ? {} : material(mine ? 'pearl' : 'card')),
               // The border is always there (transparent when idle) so highlighting it doesn't shift the bubble.
-              paddingHorizontal: framedMedia ? 0 : 16,
-              paddingVertical: framedMedia ? 0 : 11,
+              paddingHorizontal: framedMedia ? 0 : telegram ? 12 : 16,
+              paddingVertical: framedMedia ? 0 : telegram ? 7 : 11,
               overflow: framedMedia ? 'hidden' : undefined,
               borderRadius: r,
-              borderBottomStartRadius: !mine ? 4 : r,
-              borderTopStartRadius: !mine && !first ? 4 : r,
-              borderBottomEndRadius: mine ? 4 : r,
-              borderTopEndRadius: mine && !first ? 4 : r,
+              ...(telegram
+                ? {
+                    borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
+                    borderBottomStartRadius: !mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
+                    borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
+                    borderBottomEndRadius: mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
+                  }
+                : {
+                    borderBottomStartRadius: !mine ? skin.bubbleCorner : r,
+                    borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
+                    borderBottomEndRadius: mine ? skin.bubbleCorner : r,
+                    borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
+                  }),
               opacity: m.pending ? 0.75 : 1,
-              gap: framedMedia ? 0 : 8,
+              gap: framedMedia ? 0 : telegram ? 2 : 8,
               // Their messages are cards with a hairline edge; mine are amber. Highlighting only
-              // recolors the edge, so the bubble never shifts.
-              borderWidth: 1.5,
-              borderColor: highlighted || menuOpen ? colors.amber : mine ? 'transparent' : colors.border,
+              // recolors the edge, so the bubble never shifts. Telegram's bubbles have no edge: a
+              // soft shadow lifts them off the wallpaper instead, as its client draws them.
+              borderWidth: telegram ? 0 : 1.5,
+              borderColor: highlighted || menuOpen ? colors.amber : mine || telegram ? 'transparent' : colors.border,
+              ...(telegram ? { shadowColor: '#000000', shadowOpacity: 0.12, shadowRadius: 1.5, shadowOffset: { width: 0, height: 1 } } : null),
+              ...(telegram && (highlighted || menuOpen) ? { borderWidth: 0 } : null),
             },
             web && (hovered || menuOpen) && ({ filter: 'brightness(1.06)' } as object),
           ]}>
@@ -1782,21 +1853,25 @@ function Bubble({
               {m.body}
             </LinkedText>
           )}
+          {/* Telegram keeps the time and ticks inside the bubble, on its bottom end. */}
+          {skin.metaInBubble && (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                alignSelf: 'flex-end',
+                gap: 4,
+                marginBottom: framedMedia ? 0 : -2,
+                ...(framedMedia ? { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 7 } : null),
+              }}>
+              {meta}
+            </View>
+          )}
+          {tail && <BubbleTail color={bubbleBg} mine={mine} />}
         </Pressable>
         <ReactionChips message={m} mine={mine} meId={meId} />
         {/* Every message shows its own time; pin/edited state lives in the same row. */}
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}>
-          {isPinned && <PushPin size={11} color={colors.textMuted} />}
-          <T variant="bodySm" color={m.failed ? colors.danger : colors.textMuted} style={{ fontVariant: ['tabular-nums'] }}>
-            {m.failed ? t('Not sent · tap to retry') : clock(m.createdAt)}
-          </T>
-          {!!editedAt && !m.failed && (
-            <T variant="bodySm" color={colors.textDim}>
-              {t('Edited')}
-            </T>
-          )}
-          {mine && !conversation.isSaved && <Receipt message={m} conversation={conversation} />}
-        </View>
+        {!skin.metaInBubble && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}>{meta}</View>}
       </View>
       {!mine && hoverControls}
     </Pressable>
@@ -2118,6 +2193,8 @@ function Composer({
   onEditLast?: () => void;
 }) {
   const { user } = useAuth();
+  // A flat-chrome theme (Telegram) draws its composer as a pill with a round send button.
+  const flat = chatSkin().chrome === 'flat';
   const secret = useSecretStatus(conversation, user?.id);
   const blocked = !!conversation.secret && secret?.state !== 'ready';
   // Secret chats send files too: they are encrypted on this device before upload.
@@ -2749,8 +2826,8 @@ function Composer({
             alignItems: 'flex-end',
             backgroundColor: colors.surface,
             ...glassPanel,
-            borderRadius: desktop ? radius.lg : 26,
-            borderWidth: 1.5,
+            borderRadius: flat ? radius.pill : desktop ? radius.lg : 26,
+            borderWidth: flat ? 1 : 1.5,
             borderColor: inputFocused ? colors.amber : colors.border,
             // A recording or a ready clip fills the box edge to edge, with even space on both sides.
             // (the delete button's side gets less, the waveform's end a little more; RTL mirrors it).
@@ -2945,7 +3022,7 @@ function Composer({
             <Tooltip label={voice.recording ? t('Send voice message') : showMic ? t('Record a voice message') : editing ? t('Save changes') : t('Send')} style={{ alignSelf: 'center' }}>
             {/* Recording on desktop too: the same breathing halo as on phones, but the buttons keep the
                 desktop composer's rounded-square shape, like every other button there (user request). */}
-            {voice.recording && <RecordHalo level={voice.level} paused={voice.paused} size={44} reach={0.4} corner={COMPOSER_INNER_RADIUS} />}
+            {voice.recording && <RecordHalo level={voice.level} paused={voice.paused} size={44} reach={0.4} corner={flat ? 22 : COMPOSER_INNER_RADIUS} />}
             <Pressable
               onPress={mainAction}
               disabled={!mainEnabled}
@@ -2953,7 +3030,7 @@ function Composer({
               style={{
                 width: 44,
                 height: 44,
-                borderRadius: COMPOSER_INNER_RADIUS,
+                borderRadius: flat ? radius.pill : COMPOSER_INNER_RADIUS,
                 backgroundColor: mainEnabled ? colors.amber : colors.surfaceHigh,
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -3023,7 +3100,7 @@ function Composer({
               justifyContent: 'center',
               transform: [{ scale: pressed && !voice.recording ? 0.94 : 1 }],
               shadowColor: colors.amber,
-              shadowOpacity: mainEnabled ? 0.4 : 0,
+              shadowOpacity: mainEnabled && !flat ? 0.4 : 0,
               shadowRadius: 12,
               ...(mainEnabled ? material('tint') : {}),
               // No text selection, callout menu or scrolling from a held finger.
