@@ -477,8 +477,18 @@ function ChipRow({
       style={{ position: 'absolute', top: 0, height: cueHeight, width: 4, [edge]: 0, borderRadius: 2 }}
     />
   );
+  // Liquid Glass (the pill filters): one glass capsule holds the row, like the phone tab bar, with no
+  // accent cue lines at its edges (user request).
+  const capsule = isGlass() && activeIndex !== undefined;
   return (
-    <View style={{ flexGrow: desktop ? 1 : 0, flexShrink: 1, minWidth: 0 }}>
+    <View
+      style={[
+        { flexGrow: desktop ? 1 : 0, flexShrink: 1, minWidth: 0 },
+        capsule && [
+          { borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.barDeep, padding: 4, overflow: 'hidden' },
+          material('chrome'),
+        ],
+      ]}>
       <ScrollView
         ref={scrollRef}
         horizontal
@@ -494,7 +504,7 @@ function ChipRow({
           setBox((b) => (b.x === x ? b : { ...b, x }));
         }}
         scrollEventThrottle={16}
-        contentContainerStyle={[{ gap: 8 }, contentStyle]}>
+        contentContainerStyle={[{ gap: capsule ? 2 : 8 }, contentStyle]}>
         {activeIndex === undefined
           ? children
           : Children.map(children, (child, index) => (
@@ -509,8 +519,8 @@ function ChipRow({
               </View>
             ))}
       </ScrollView>
-      {moreAtStart && fade('start')}
-      {moreAtEnd && fade('end')}
+      {moreAtStart && !capsule && fade('start')}
+      {moreAtEnd && !capsule && fade('end')}
     </View>
   );
 }

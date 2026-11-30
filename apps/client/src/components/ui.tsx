@@ -21,7 +21,7 @@ import {
 import Svg, { Path } from 'react-native-svg';
 
 import { isRTL, num, t } from '@/lib/i18n';
-import { colors, fonts, glassControl, material, radius, type, type TypeVariant } from '@/theme';
+import { colors, fonts, glassControl, isGlass, material, radius, type, type TypeVariant } from '@/theme';
 
 // App-styled hover tooltip (web/desktop); platform files: tooltip.web.tsx / tooltip.tsx.
 export { Tooltip } from './tooltip';
@@ -466,6 +466,10 @@ export function Chip({
   count?: number;
   dot?: boolean;
 }) {
+  // Liquid Glass: the chips sit inside one glass capsule (see ChipRow), like the phone tab bar: the chosen
+  // one is a lighter lens with accent text, the others are bare, and nothing casts a shadow.
+  const glass = isGlass();
+  const onFill = active && !glass;
   return (
     <Pressable
       onPress={onPress}
@@ -476,15 +480,25 @@ export function Chip({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
-        backgroundColor: active ? colors.amber : hovered ? colors.surfaceHigh : colors.surface,
-        ...glassControl(active ? colors.amber : colors.surface),
+        backgroundColor: glass
+          ? active
+            ? colors.surfaceHighest
+            : hovered
+              ? colors.surfaceHigh
+              : 'transparent'
+          : active
+            ? colors.amber
+            : hovered
+              ? colors.surfaceHigh
+              : colors.surface,
+        ...(glass && active ? material('inset') : {}),
       })}>
-      <T variant="label" color={active ? colors.onAmber : colors.textMuted}>
+      <T variant="label" color={onFill ? colors.onAmber : active ? colors.amberText : colors.textMuted}>
         {label}
       </T>
       {/* The count is a quieter number beside the label, not in brackets (user request), as on the desktop tabs. */}
       {count !== undefined && (
-        <T variant="labelSm" color={active ? colors.onAmber : colors.textDim} style={{ fontVariant: ['tabular-nums'], opacity: active ? 0.75 : 1 }}>
+        <T variant="labelSm" color={onFill ? colors.onAmber : active ? colors.amberText : colors.textDim} style={{ fontVariant: ['tabular-nums'], opacity: active ? 0.75 : 1 }}>
           {num(count)}
         </T>
       )}

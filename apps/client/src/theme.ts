@@ -276,7 +276,7 @@ function glassTokens(m: ThemeMode): Partial<Palette> {
  * - `tint`: an accent-filled control (send, new chat, the chosen tab): tinted glass with a specular highlight.
  * - `lens`: a neutral control with a fill (icon buttons, chips): a small pane of clear glass.
  */
-export type Material = 'chrome' | 'float' | 'card' | 'tint' | 'lens' | 'gem' | 'pearl';
+export type Material = 'chrome' | 'float' | 'card' | 'tint' | 'lens' | 'gem' | 'pearl' | 'inset';
 export function material(kind: Material): object {
   if (look !== 'glass' || Platform.OS !== 'web') return {};
   const isDark = mode === 'dark';
@@ -330,6 +330,17 @@ export function material(kind: Material): object {
         backgroundImage:
           'radial-gradient(140% 100% at 22% 0%, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0.12) 38%, rgba(255, 255, 255, 0) 62%), linear-gradient(180deg, rgba(255, 255, 255, 0) 60%, rgba(255, 255, 255, 0.14) 100%)',
         boxShadow: `inset 1px 1px 0 rgba(255, 255, 255, 0.85), inset -1px -1px 0 rgba(255, 255, 255, 0.3), inset 0 -4px 12px rgba(0, 0, 0, ${isDark ? 0.08 : 0.04}), 0 6px 20px ${colors.amberGlow}`,
+      };
+    case 'inset':
+      // The chosen item inside a glass capsule (tab bar, filter pills): a lighter lens set into the glass,
+      // with a curved highlight and a bright rim, and no shadow (it is part of the capsule, not above it).
+      return {
+        backgroundImage: isDark
+          ? 'radial-gradient(130% 100% at 30% 0%, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.05) 48%, rgba(255, 255, 255, 0) 70%)'
+          : 'radial-gradient(130% 100% at 30% 0%, rgba(255, 255, 255, 0.95) 0%, rgba(255, 255, 255, 0.45) 48%, rgba(255, 255, 255, 0.15) 75%)',
+        boxShadow: isDark
+          ? 'inset 1px 1px 0 rgba(255, 255, 255, 0.28), inset -1px -1px 0 rgba(255, 255, 255, 0.08), inset 0 -3px 8px rgba(0, 0, 0, 0.12)'
+          : 'inset 1px 1px 0 rgba(255, 255, 255, 1), inset -1px -1px 0 rgba(255, 255, 255, 0.6), inset 0 -3px 8px rgba(30, 40, 80, 0.06)',
       };
     case 'lens':
       // Clear glass for a neutral control (icon buttons, chips): a small frosted lens with a rim.

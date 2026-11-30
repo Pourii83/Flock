@@ -163,6 +163,7 @@ export function BottomTabBar(props: BottomTabBarProps) {
               alignItems: 'center',
               gap: 4,
               ...(glass ? { paddingVertical: 6, borderRadius: radius.pill, backgroundColor: focused ? colors.surfaceHighest : 'transparent' } : {}),
+              ...(glass && focused ? material('inset') : {}),
             }}>
             <View>
               <Icon name={tab.icon} size={24} color={tint} />
