@@ -276,7 +276,7 @@ function glassTokens(m: ThemeMode): Partial<Palette> {
  * - `tint`: an accent-filled control (send, new chat, the chosen tab): tinted glass with a specular highlight.
  * - `lens`: a neutral control with a fill (icon buttons, chips): a small pane of clear glass.
  */
-export type Material = 'chrome' | 'float' | 'card' | 'tint' | 'lens';
+export type Material = 'chrome' | 'float' | 'card' | 'tint' | 'lens' | 'gem';
 export function material(kind: Material): object {
   if (look !== 'glass' || Platform.OS !== 'web') return {};
   const isDark = mode === 'dark';
@@ -316,6 +316,13 @@ export function material(kind: Material): object {
           'radial-gradient(130% 95% at 28% 0%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.14) 42%, rgba(255, 255, 255, 0) 62%), linear-gradient(180deg, rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.12) 100%)',
         boxShadow: `inset 1px 1px 0 rgba(255, 255, 255, 0.7), inset -1px -1px 0 rgba(255, 255, 255, 0.22), inset 0 -3px 8px rgba(0, 0, 0, 0.14), 0 6px 20px ${colors.amberGlow}, 0 1px 2px rgba(0, 0, 0, 0.18)`,
       };
+    case 'gem':
+      // A small coloured bead (a colour swatch): the tint's highlight and rim, without the accent glow.
+      return {
+        backgroundImage:
+          'radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.14) 45%, rgba(255, 255, 255, 0) 65%), linear-gradient(180deg, rgba(255, 255, 255, 0) 55%, rgba(0, 0, 0, 0.14) 100%)',
+        boxShadow: 'inset 1px 1px 0 rgba(255, 255, 255, 0.7), inset -1px -1px 0 rgba(255, 255, 255, 0.2), inset 0 -2px 6px rgba(0, 0, 0, 0.16), 0 3px 10px rgba(0, 0, 0, 0.22)',
+      };
     case 'lens':
       // Clear glass for a neutral control (icon buttons, chips): a small frosted lens with a rim.
       return {
@@ -328,6 +335,15 @@ export function material(kind: Material): object {
           : 'inset 1px 1px 0 rgba(255, 255, 255, 1), inset -1px -1px 0 rgba(255, 255, 255, 0.5), 0 4px 14px rgba(30, 40, 80, 0.1)',
       };
   }
+}
+
+/**
+ * The Liquid Glass finish for a pressable control, chosen by its current fill: the accent is tinted
+ * glass, any other fill a clear lens, no fill nothing. Nothing in the classic theme.
+ */
+export function glassControl(fill: string): object {
+  if (look !== 'glass' || fill === 'transparent') return {};
+  return material(fill === colors.amber ? 'tint' : 'lens');
 }
 
 /** Chromium only: refraction through an SVG filter in backdrop-filter (Safari and Firefox ignore or reject it). */

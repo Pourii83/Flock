@@ -12,7 +12,8 @@ import { LanguagePicker } from '@/components/language-picker';
 import { NoisePicker } from '@/components/noise-picker';
 import { StylePicker, SwitchRow } from '@/components/style-picker';
 import { ThemePicker } from '@/components/theme-picker';
-import { MobileHeader, PaneBrand } from '@/components/shell';
+import { MobileHeader } from '@/components/shell';
+import { SidebarPane } from '@/components/sidebar-pane';
 import { Button, Card, Icon, SectionLabel, T, noOutline, type IconName } from '@/components/ui';
 import { useIsWide } from '@/hooks/use-layout';
 import { ServerField, useServerField } from '@/components/server-field';
@@ -22,7 +23,7 @@ import { notificationsSupported, requestNotificationPermission, setNotifySetting
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
 import { markRemount, rememberSettingsScroll, settingsScrollToRestore, settingsRestored } from '@/lib/settings-scroll';
-import { colors, fonts, material, radius, DEFAULT_ACCENT, setAccent, useAccent } from '@/theme';
+import { colors, DEFAULT_ACCENT, fonts, glassControl, material, radius, setAccent, useAccent } from '@/theme';
 import { t } from '@/lib/i18n';
 import { setSwipeLoop, useSwipeLoop } from '@/lib/chat-prefs';
 
@@ -67,6 +68,7 @@ function ActionRow({
         paddingHorizontal: 4,
         borderRadius: radius.md,
         backgroundColor: hovered ? colors.surfaceHigh : 'transparent',
+        ...glassControl(hovered ? colors.surfaceHigh : 'transparent'),
       })}>
       <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' }}>
         <Icon name={icon} size={17} color={colors.amberText} />
@@ -176,7 +178,7 @@ function AccentPicker() {
                 borderWidth: 2,
                 borderColor: selected ? colors.text : hovered ? colors.surfaceHighest : 'transparent',
               })}>
-              <View style={{ width: 30, height: 30, borderRadius: 15, backgroundColor: preset.hex, alignItems: 'center', justifyContent: 'center' }}>
+              <View style={[{ width: 30, height: 30, borderRadius: 15, backgroundColor: preset.hex, alignItems: 'center', justifyContent: 'center' }, material('gem')]}>
                 {selected && <Icon name="check" size={16} color={contrastOn(preset.hex)} />}
               </View>
             </Pressable>
@@ -223,6 +225,7 @@ function AccentPicker() {
             justifyContent: 'center',
             borderWidth: 2,
             borderColor: pickerOpen ? colors.text : colors.surfaceHigh,
+            ...material('lens'),
           }}>
           <ColorWheel />
         </Pressable>
@@ -273,6 +276,7 @@ function NotificationSettings() {
           borderRadius: 12,
           padding: 3,
           backgroundColor: settings[key] ? colors.amber : colors.surfaceHighest,
+          ...glassControl(settings[key] ? colors.amber : colors.surfaceHighest),
           alignItems: settings[key] ? 'flex-end' : 'flex-start',
         }}>
         <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: settings[key] ? colors.onAmber : colors.textMuted }} />
@@ -444,7 +448,7 @@ function SettingsBody() {
         viewHeight.current = event.nativeEvent.layout.height;
       }}
       style={wide ? { flex: 1 } : undefined}
-      contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 24, maxWidth: 760, width: '100%', alignSelf: wide ? 'flex-start' : 'center' }}>
+      contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 24, maxWidth: 760, width: '100%', alignSelf: 'center' }}>
       <Pressable
         onPress={() => router.navigate('/profile')}
         accessibilityRole="button"
@@ -536,36 +540,40 @@ function SettingsBody() {
 
   if (!wide) return page;
   return (
-    <View style={{ flex: 1, flexDirection: 'row', alignSelf: 'center', width: '100%', maxWidth: 1040 }}>
-      <View style={{ width: 230, paddingStart: 20, paddingTop: 2, gap: 4 }}>
-        <PaneBrand style={{ paddingHorizontal: 14, paddingBottom: 14 }} />
-        {sections
-          .filter((x) => x.show)
-          .map((x) => {
-            const active = x.key === activeSection;
-            return (
-              <Pressable
-                key={x.key}
-                accessibilityRole="button"
-                accessibilityState={{ selected: active }}
-                onPress={() => jump(x.key)}
-                style={({ hovered }: any) => ({
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  gap: 12,
-                  paddingHorizontal: 14,
-                  paddingVertical: 11,
-                  borderRadius: radius.lg,
-                  backgroundColor: active ? colors.amber : hovered ? colors.surfaceHigh : 'transparent',
-                })}>
-                <Icon name={x.icon} size={17} color={active ? colors.onAmber : colors.textMuted} />
-                <T variant="labelLg" color={active ? colors.onAmber : colors.text} numberOfLines={1}>
-                  {x.label}
-                </T>
-              </Pressable>
-            );
-          })}
-      </View>
+    // Desktop: the section menu lives in the same side column as the chat and contact lists, against
+    // the navigation rail, with the page beside it (user request: one layout for every tab).
+    <View style={{ flex: 1, flexDirection: 'row' }}>
+      <SidebarPane>
+        <ScrollView contentContainerStyle={{ padding: 16, gap: 4 }}>
+          {sections
+            .filter((x) => x.show)
+            .map((x) => {
+              const active = x.key === activeSection;
+              return (
+                <Pressable
+                  key={x.key}
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: active }}
+                  onPress={() => jump(x.key)}
+                  style={({ hovered }: any) => ({
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 12,
+                    paddingHorizontal: 14,
+                    paddingVertical: 11,
+                    borderRadius: radius.lg,
+                    backgroundColor: active ? colors.amber : hovered ? colors.surfaceHigh : 'transparent',
+                    ...glassControl(active ? colors.amber : hovered ? colors.surfaceHigh : 'transparent'),
+                  })}>
+                  <Icon name={x.icon} size={17} color={active ? colors.onAmber : colors.textMuted} />
+                  <T variant="labelLg" color={active ? colors.onAmber : colors.text} numberOfLines={1}>
+                    {x.label}
+                  </T>
+                </Pressable>
+              );
+            })}
+        </ScrollView>
+      </SidebarPane>
       {page}
     </View>
   );

@@ -6,7 +6,7 @@ import { Platform, Pressable, View } from "react-native";
 
 import { num, t } from "@/lib/i18n";
 import { saveDevice, savedDevice } from "@/state/calls";
-import { colors, nestedRadius, radius } from "@/theme";
+import { colors, glassControl, nestedRadius, radius } from "@/theme";
 import { Button, Icon, T } from "./ui";
 
 const SEGMENTS = 20;
@@ -216,6 +216,7 @@ export function MicTest() {
             paddingVertical: 10,
             borderRadius: radius.lg,
             backgroundColor: hovered ? colors.surfaceHigh : colors.canvas,
+            ...glassControl(hovered ? colors.surfaceHigh : 'transparent'),
             borderWidth: 1,
             borderColor: colors.surfaceHigh,
           })}

@@ -4,20 +4,7 @@ import { Platform, Pressable, View, useWindowDimensions } from 'react-native';
 
 import { t } from '@/lib/i18n';
 import { markRemount } from '@/lib/settings-scroll';
-import {
-  colors,
-  getAccent,
-  getReduceTransparency,
-  getThemeMode,
-  getThemeStyle,
-  radius,
-  setReduceTransparency,
-  setThemeStyle,
-  systemReducesTransparency,
-  wallpaper,
-  wallpaperImage,
-  type ThemeStyle,
-} from '@/theme';
+import { colors, getAccent, getReduceTransparency, getThemeMode, getThemeStyle, glassControl, radius, setReduceTransparency, setThemeStyle, systemReducesTransparency, type ThemeStyle, wallpaper, wallpaperImage } from '@/theme';
 import { Icon, T, type IconName } from './ui';
 
 const OPTIONS: { value: ThemeStyle; label: string; hint: string; icon: IconName; tag: string }[] = [
@@ -100,6 +87,7 @@ export function SwitchRow({ label, description, value, onChange }: { label: stri
           borderRadius: 12,
           padding: 3,
           backgroundColor: value ? colors.amber : colors.surfaceHighest,
+          ...glassControl(value ? colors.amber : colors.surfaceHighest),
           alignItems: value ? 'flex-end' : 'flex-start',
         }}>
         <View style={{ width: 18, height: 18, borderRadius: 9, backgroundColor: value ? colors.onAmber : colors.textMuted }} />
@@ -148,6 +136,7 @@ export function StylePicker() {
                 borderWidth: 1.5,
                 borderColor: active ? colors.amber : hovered ? colors.surfaceHighest : colors.border,
                 backgroundColor: active ? colors.amberTint : colors.well,
+                ...glassControl(active || hovered ? colors.surface : 'transparent'),
               })}>
               <View style={{ height: compact ? 72 : 96, borderRadius: radius.md, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}>
                 <Mini style={o.value} />

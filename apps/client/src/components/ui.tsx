@@ -19,7 +19,7 @@ import {
 import Svg, { Path } from 'react-native-svg';
 
 import { isRTL, num, t } from '@/lib/i18n';
-import { colors, fonts, material, radius, type, type TypeVariant } from '@/theme';
+import { colors, fonts, glassControl, material, radius, type, type TypeVariant } from '@/theme';
 
 // App-styled hover tooltip (web/desktop); platform files: tooltip.web.tsx / tooltip.tsx.
 export { Tooltip } from './tooltip';
@@ -135,12 +135,6 @@ export function HandIcon({ size = 20, color = colors.text }: { size?: number; co
 }
 
 /** Circular / rounded icon button with press + hover feedback. */
-/** Liquid Glass finish for a control by its fill: tinted glass on the accent, a lens on any other fill. */
-function glassFor(fill: string): object {
-  if (fill === 'transparent') return {};
-  return material(fill === colors.amber ? 'tint' : 'lens');
-}
-
 export function IconButton({
   name,
   onPress,
@@ -183,7 +177,7 @@ export function IconButton({
           backgroundColor: pressed || hovered ? activeBg : bg,
           opacity: disabled ? 0.4 : 1,
           // Liquid Glass: an accent fill is tinted glass, any other fill (or the hover) a clear lens.
-          ...glassFor(pressed || hovered ? activeBg : bg),
+          ...glassControl(pressed || hovered ? activeBg : bg),
         },
         style,
       ]}>
@@ -257,6 +251,7 @@ export function Button({
         // Liquid Glass: the accent button gets a specular top edge; the ghost one is a pane of glass.
         variant === 'primary' && material('tint'),
         variant === 'ghost' && material('card'),
+        variant === 'danger' && material('lens'),
         style,
       ]}>
       {loading ? (
@@ -480,7 +475,7 @@ export function Chip({
         alignItems: 'center',
         gap: 6,
         backgroundColor: active ? colors.amber : hovered ? colors.surfaceHigh : colors.surface,
-        ...glassFor(active ? colors.amber : colors.surface),
+        ...glassControl(active ? colors.amber : colors.surface),
       })}>
       <T variant="label" color={active ? colors.onAmber : colors.textMuted}>
         {label}

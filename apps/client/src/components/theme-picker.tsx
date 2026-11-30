@@ -4,7 +4,7 @@ import { Pressable, View, useWindowDimensions } from 'react-native';
 
 import { t } from '@/lib/i18n';
 import { markRemount } from '@/lib/settings-scroll';
-import { colors, getAccent, getThemePreference, radius, setThemePreference, type ThemePreference } from '@/theme';
+import { colors, getAccent, getThemePreference, glassControl, radius, setThemePreference, type ThemePreference } from '@/theme';
 import { Icon, T, type IconName } from './ui';
 
 const OPTIONS: { value: ThemePreference; label: string; hint: string; icon: IconName }[] = [
@@ -68,6 +68,8 @@ export function ThemePicker() {
               borderWidth: 1.5,
               borderColor: active ? colors.amber : hovered ? colors.surfaceHighest : colors.border,
               backgroundColor: active ? colors.amberTint : colors.canvas,
+              // Liquid Glass: each card is a pane of clear glass; the chosen one keeps its accent ring.
+              ...glassControl(active || hovered ? colors.surface : 'transparent'),
             })}>
             <View style={{ height: 64, borderRadius: radius.md, overflow: 'hidden', flexDirection: 'row', borderWidth: 1, borderColor: colors.border }}>
               {o.value === 'system' ? (

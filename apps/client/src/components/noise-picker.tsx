@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 
 import { t } from '@/lib/i18n';
 import { getNoisePreference, setNoisePreference, strongNoiseSupported, type NoiseMode } from '@/lib/noise';
-import { colors, radius } from '@/theme';
+import { colors, glassControl, radius } from '@/theme';
 import { T } from './ui';
 
 const OPTIONS: { mode: NoiseMode; label: string }[] = [
@@ -43,6 +43,7 @@ export function NoisePicker() {
                 paddingHorizontal: 6,
                 borderRadius: radius.pill,
                 backgroundColor: active ? colors.amber : hovered ? colors.surfaceHigh : 'transparent',
+                ...glassControl(active ? colors.amber : hovered ? colors.surfaceHigh : 'transparent'),
               })}>
               <T variant="labelLg" color={active ? colors.onAmber : colors.text} numberOfLines={2} style={{ textAlign: 'center', fontSize: 14, lineHeight: 19 }}>
                 {t(o.label)}
