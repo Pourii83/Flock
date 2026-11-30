@@ -492,8 +492,9 @@ function ChipRow({
       <ScrollView
         ref={scrollRef}
         horizontal
-        showsHorizontalScrollIndicator={Platform.OS === 'web' && desktop}
-        {...(desktop ? ({ dataSet: { hscroll: 'hover' } } as object) : {})}
+        // The glass capsule shows no scrollbar: a drag (grab) or the wheel moves it (user request).
+        showsHorizontalScrollIndicator={Platform.OS === 'web' && desktop && !capsule}
+        {...(desktop && !capsule ? ({ dataSet: { hscroll: 'hover' } } as object) : {})}
         onLayout={(e) => {
           const view = e.nativeEvent.layout.width;
           setBox((b) => (b.view === view ? b : { ...b, view }));
