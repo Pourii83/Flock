@@ -1,4 +1,4 @@
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Defs, G, Path, Pattern, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { chatSkin, colors, getThemeMode } from '@/theme';
@@ -15,6 +15,8 @@ const TILE = 168;
  */
 export function ChatWallpaper() {
   if (chatSkin().wallpaper !== 'doodles') return null;
+  // The web draws the same wallpaper once behind the whole page (theme.ts, telegramPage).
+  if (Platform.OS === 'web') return null;
   const ink = colors.chatInk;
   // Telegram's default day wallpaper: four soft colour corners under the doodles (its gradient
   // wallpaper's own colours); by night the doodles sit on plain black.

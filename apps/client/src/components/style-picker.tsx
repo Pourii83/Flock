@@ -15,8 +15,8 @@ const OPTIONS: { value: ThemeStyle; label: string; hint: string; icon: IconName;
 
 // Telegram's preview (Alireza Noorizadeh, PR #5): its chrome, doodled conversation and two bubbles.
 const TELEGRAM_SWATCH = {
-  dark: { bg: '#0E1621', chrome: '#17212B', line: '#101921', card: '#182533', out: '#2B5278', accent: '#5288C1' },
-  light: { bg: '#E6EBEE', chrome: '#FFFFFF', line: '#E4E4E5', card: '#FFFFFF', out: '#EFFDDE', accent: '#3390EC' },
+  dark: { bg: '#0F0F0F', chrome: '#212121', line: '#2B2B2B', card: '#212121', out: '#2F6EA5', accent: '#3390EC' },
+  light: { bg: '#B9CDA5', chrome: '#FFFFFF', line: '#DADCE0', card: '#FFFFFF', out: '#EEFFDE', accent: '#3390EC' },
 };
 
 function TelegramMini() {

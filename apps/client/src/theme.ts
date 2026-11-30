@@ -244,7 +244,7 @@ export function clear(color: string): string {
 // ---------- Telegram ----------
 // Contributed by Alireza Noorizadeh (PR #5), retuned to Telegram Web K and the phone apps (user
 // request: the web and mobile look, not the desktop client's): values read from web.telegram.org.
-// The theme owns the accent: blue by day, Telegram's purple by night.
+// The theme owns the accent: Telegram's classic blue, by day and by night.
 const TELEGRAM: Record<ThemeMode, Partial<Palette>> = {
   // Day: Telegram Web's white surfaces over its green pattern wallpaper, blue accent, green bubbles.
   light: {
@@ -292,7 +292,8 @@ const TELEGRAM: Record<ThemeMode, Partial<Palette>> = {
     accept: '#4FAE4E',
     danger: '#DF3F40',
   },
-  // Night: Telegram Web's neutral greys over a black doodled wallpaper, purple accent and bubbles.
+  // Night: Telegram Web's neutral greys over a black doodled wallpaper, in Telegram's classic blue
+  // (user request: blue, not the web client's purple).
   dark: {
     canvas: '#0F0F0F',
     base: '#0F0F0F',
@@ -317,14 +318,14 @@ const TELEGRAM: Record<ThemeMode, Partial<Palette>> = {
     textMuted: '#AAAAAA',
     textDim: '#707579',
 
-    amber: '#8774E1',
-    amberText: '#9F90EC',
-    amberGlow: 'rgba(135, 116, 225, 0.25)',
-    amberClear: 'rgba(135, 116, 225, 0)',
-    amberLine: 'rgba(135, 116, 225, 0.45)',
-    amberTint: 'rgba(135, 116, 225, 0.12)',
-    amberSoft: '#8774E1',
-    amberSoftText: '#B3A7F0',
+    amber: '#3390EC',
+    amberText: '#5CA8F0',
+    amberGlow: 'rgba(51, 144, 236, 0.25)',
+    amberClear: 'rgba(51, 144, 236, 0)',
+    amberLine: 'rgba(51, 144, 236, 0.45)',
+    amberTint: 'rgba(51, 144, 236, 0.12)',
+    amberSoft: '#2F6EA5',
+    amberSoftText: '#8CC2F5',
     onAmber: '#FFFFFF',
     onAmberMuted: 'rgba(255, 255, 255, 0.8)',
     onAmberSoft: '#FFFFFF',
@@ -584,6 +585,37 @@ export function floatingPane(
   };
 }
 
+/** One tile of Telegram's doodle wallpaper as an SVG data URL (the same doodles as chat-wallpaper.tsx). */
+function doodleTile(ink: string): string {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="168" height="168"><g fill="none" stroke="${ink}" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><g transform="translate(22 26) rotate(-10)"><path d="M0 7 L24 0 L17 21 L11 13 Z"/><path d="M24 0 L11 13"/></g><path transform="translate(112 24) rotate(8) scale(0.9)" d="M10 17 C10 17 0 11 0 5 C0 2 2.2 0 4.6 0 C6.6 0 8.4 1.2 10 3.4 C11.6 1.2 13.4 0 15.4 0 C17.8 0 20 2 20 5 C20 11 10 17 10 17 Z"/><path transform="translate(62 76) rotate(-8)" d="M9 0 L11.4 5.6 L17.5 6.2 L12.8 10.3 L14.2 16.2 L9 13.1 L3.8 16.2 L5.2 10.3 L0.5 6.2 L6.6 5.6 Z"/><g transform="translate(30 118)"><circle r="8"/><circle cx="-3" cy="-2" r="0.9" fill="${ink}" stroke="none"/><circle cx="3" cy="-2" r="0.9" fill="${ink}" stroke="none"/><path d="M-4 2 C-2 5 2 5 4 2"/></g><g transform="translate(128 100)"><path d="M6 0 L6 13"/><path d="M6 0 C10 1 12 3 12 7"/><circle cx="3" cy="14" r="3"/></g><g transform="translate(88 144)"><path d="M0 -7 L0 7 M-6 -3.5 L6 3.5 M-6 3.5 L6 -3.5"/></g><circle cx="150" cy="64" r="3"/><circle cx="52" cy="152" r="2"/></g></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+}
+
+/**
+ * Telegram on the web: the wallpaper (doodles, and Telegram's four colour corners by day) is drawn
+ * once behind the whole page and fixed to the window, so the floating columns, the gaps between them
+ * and the conversation all sit on one continuous picture (user report: it read as patches).
+ */
+function telegramPage(): object {
+  const day = mode === 'light';
+  const corners = day
+    ? [
+        ['0% 0%', '219, 221, 187'],
+        ['100% 0%', '107, 165, 135'],
+        ['0% 100%', '213, 216, 141'],
+        ['100% 100%', '136, 184, 132'],
+      ].map(([at, rgb]) => `radial-gradient(circle at ${at}, rgba(${rgb}, 0.95) 0%, rgba(${rgb}, 0) 85%)`)
+    : [];
+  const layers = [doodleTile(TELEGRAM[mode].chatInk ?? 'transparent'), ...corners];
+  return {
+    backgroundColor: colors.base,
+    backgroundImage: layers.join(', '),
+    backgroundSize: ['168px 168px', ...corners.map(() => '100% 100%')].join(', '),
+    backgroundRepeat: ['repeat', ...corners.map(() => 'no-repeat')].join(', '),
+    backgroundAttachment: 'fixed',
+  };
+}
+
 /**
  * The page itself: the base color, plus the wallpaper in Liquid Glass. Used by the app root and by
  * every screen container and full-screen modal, so a screen pushed on top of another one never lets
@@ -591,6 +623,7 @@ export function floatingPane(
  * window, so all of those layers line up into one picture.
  */
 export function pageStyle(): object {
+  if (look === 'telegram' && Platform.OS === 'web') return telegramPage();
   if (look !== 'glass') return { backgroundColor: colors.canvas };
   return {
     backgroundColor: colors.base,
@@ -694,7 +727,15 @@ function applyAccentTokens() {
 
 function paintColors() {
   Object.assign(colors, PALETTES[mode]);
-  if (look === 'telegram') Object.assign(colors, TELEGRAM[mode]);
+  if (look === 'telegram') {
+    Object.assign(colors, TELEGRAM[mode]);
+    // Web: the page itself carries the wallpaper (telegramPage), so screens and the conversation are
+    // see-through over it. Native draws the wallpaper inside the conversation instead.
+    if (Platform.OS === 'web') {
+      colors.canvas = 'transparent';
+      colors.chat = 'transparent';
+    }
+  }
   if (look === 'glass') {
     Object.assign(colors, glassTokens(mode));
     // Light glass: a pale accent bubble would melt into the pastel wallpaper, so it is a shade deeper.
@@ -752,6 +793,7 @@ export function applyTheme(next: ThemeMode) {
     if (glass) installRefraction();
     sheet.textContent = `html, body { background-color: ${colors.base}; }
       ${glass ? `body { background-image: ${wallpaperImage()}; background-attachment: fixed; }` : ''}
+      ${look === 'telegram' ? `body { background-image: ${(telegramPage() as { backgroundImage: string }).backgroundImage}; background-size: ${(telegramPage() as { backgroundSize: string }).backgroundSize}; background-repeat: ${(telegramPage() as { backgroundRepeat: string }).backgroundRepeat}; background-attachment: fixed; }` : ''}
       :root { --flock-hscroll: ${colors.textDim}; --flock-hscroll-hover: ${colors.amber}; }
       ::-webkit-scrollbar-thumb { background: ${colors.surfaceHighest}; border-color: ${colors.base}; }
       ${glass ? '::-webkit-scrollbar-thumb { border-color: transparent; background-clip: padding-box; }' : ''}

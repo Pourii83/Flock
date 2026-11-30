@@ -1155,7 +1155,7 @@ function ThreadHeader({
   const pill = conversation.isSaved ? undefined : conversation.type === 'group' ? t('GROUP') : conversation.type === 'channel' ? t('CHANNEL') : peer?.title?.toUpperCase();
   const title = conversation.isSaved ? t('Saved Messages') : conversation.name;
 
-  return (
+  const bar = (
     <View
       style={{
         flexDirection: 'row',
@@ -1175,9 +1175,6 @@ function ThreadHeader({
               backgroundColor: colors.surface,
               borderBottomWidth: 0,
               borderRadius: radius.xl,
-              marginTop: 10,
-              marginHorizontal: 16,
-              alignSelf: 'center',
               width: '100%',
               maxWidth: TG_COLUMN,
               paddingVertical: 8,
@@ -1248,6 +1245,10 @@ function ThreadHeader({
       )}
     </View>
   );
+  // Telegram Web: on desktop the bar floats inside a padded strip, centred and at most as wide as the
+  // conversation column, so it never reaches the panes beside it.
+  if (flat && desktop) return <View style={{ paddingHorizontal: 16, paddingTop: 10, alignItems: 'center' }}>{bar}</View>;
+  return bar;
 }
 
 /** Secret chats: where this chat stands on this device, and accepting it here. */
