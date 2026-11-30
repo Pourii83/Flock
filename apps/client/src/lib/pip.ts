@@ -86,12 +86,11 @@ function videoFor(stream: MediaStream): PipVideo {
     hidden.muted = true; // the call's audio already plays elsewhere
     hidden.playsInline = true;
     hidden.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;bottom:0;left:0';
-    // The window closed (back to the tab, or its X): stop decoding the stream in the background.
-    hidden.addEventListener('leavepictureinpicture', () => {
-      const v = hidden!;
-      v.pause();
-      v.srcObject = null;
-    });
+    // The window closed (back to the tab, or its X): pause it, but keep the stream attached. Dropping
+    // it (srcObject = null, as before) sent the element back to "no data": the next press then had to
+    // wait for the remote side's next keyframe before it could open the window, and by then the
+    // browser no longer counted the press as a user gesture, so the second open did nothing (MUMF).
+    hidden.addEventListener('leavepictureinpicture', () => hidden!.pause());
     document.body.appendChild(hidden);
   }
   if (hidden.srcObject !== stream) hidden.srcObject = stream;
@@ -110,14 +109,23 @@ export async function enterPip(stream: MediaStream | null, { auto = false }: { a
   try {
     const video = videoFor(stream);
     if (document.pictureInPictureElement === video) return true;
-    if (video.readyState < 1) await new Promise((r) => video.addEventListener('loadedmetadata', r, { once: true }));
+    // Ready already (the usual case now, the stream stays attached): ask at once, still inside the
+    // press. Otherwise wait for the first frame's size, but not forever (a paused remote camera).
+    if (video.readyState < 1) {
+      const loaded = await Promise.race([
+        new Promise<boolean>((r) => video.addEventListener('loadedmetadata', () => r(true), { once: true })),
+        new Promise<boolean>((r) => setTimeout(() => r(false), 4000)),
+      ]);
+      if (!loaded) return false;
+    }
     await video.requestPictureInPicture?.();
     if (auto && document.visibilityState === 'visible') {
       exitPip();
       return false;
     }
     return true;
-  } catch {
+  } catch (error) {
+    console.warn('Picture-in-picture refused:', error);
     return false;
   }
 }
@@ -164,8 +172,14 @@ export function useAutoPip(stream: MediaStream | null, active: boolean) {
     };
   }, [stream, active]);
 
-  // The call ended: close the window.
+  // The call ended: close the window and let go of the stream the hidden video still holds.
   useEffect(() => {
-    if (!active) exitPip();
+    if (active) return;
+    exitPip();
+    const hidden = typeof document !== 'undefined' ? (document.getElementById('flock-pip-video') as HTMLVideoElement | null) : null;
+    if (hidden) {
+      hidden.pause();
+      hidden.srcObject = null;
+    }
   }, [active]);
 }
