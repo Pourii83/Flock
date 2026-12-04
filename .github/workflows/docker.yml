@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to publish (e.g. v1.12.1)'
+        description: 'Version to publish the releases branch as (e.g. v1.12.1); run it on releases'
         required: true
       platforms:
         description: 'Target platforms'
@@ -29,6 +29,8 @@ concurrency:
 
 jobs:
   image:
+    # A manual run publishes what the releases branch holds (the released code), under the tag given.
+    if: github.event_name == 'push' || github.ref == 'refs/heads/releases'
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -45,8 +47,6 @@ jobs:
             description: Flock chat and calls — the web app (nginx)
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.inputs.tag || github.ref_name }}
 
       - name: Work out the tags
         id: tags
