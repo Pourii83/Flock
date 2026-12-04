@@ -6,7 +6,8 @@ import { Platform, Pressable, View } from "react-native";
 
 import { num, t } from "@/lib/i18n";
 import { saveDevice, savedDevice } from "@/state/calls";
-import { colors, glassControl, nestedRadius, radius } from "@/theme";
+import { colors, glassControl, radius } from "@/theme";
+import { OptionList } from "./controls";
 import { Button, Icon, T } from "./ui";
 
 const SEGMENTS = 20;
@@ -234,55 +235,13 @@ export function MicTest() {
       }
       {/* Opens right under the box, in the page (not a floating menu). */}
       {listOpen && mics.length > 0 && (
-        <View
-          accessibilityRole="radiogroup"
-          style={{
-            marginTop: -4,
-            padding: 4,
-            borderRadius: radius.lg,
-            backgroundColor: colors.well,
-            borderWidth: 1,
-            borderColor: colors.surfaceHigh,
-          }}
-        >
-          {mics.map((m) => {
-            const on = m.id === current?.id;
-            return (
-              <Pressable
-                key={m.id}
-                onPress={() => pick(m.id)}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: on }}
-                style={({ hovered }: any) => ({
-                  flexDirection: "row",
-                  alignItems: "center",
-                  gap: 10,
-                  paddingHorizontal: 10,
-                  paddingVertical: 9,
-                  borderRadius: nestedRadius(radius.lg, 5),
-                  backgroundColor: on
-                    ? colors.amberTint
-                    : hovered
-                      ? colors.surfaceHigh
-                      : "transparent",
-                })}
-              >
-                <Icon
-                  name={on ? "check" : "mic"}
-                  size={16}
-                  color={on ? colors.amberText : colors.textMuted}
-                />
-                <T
-                  variant="body"
-                  numberOfLines={1}
-                  color={on ? colors.amberText : colors.text}
-                  style={{ flex: 1, minWidth: 0 }}
-                >
-                  {m.label}
-                </T>
-              </Pressable>
-            );
-          })}
+        <View style={{ marginTop: -4 }}>
+          <OptionList
+            label={t("Microphone")}
+            options={mics.map((m) => ({ value: m.id, label: m.label, icon: "mic" as const }))}
+            value={current?.id}
+            onChange={pick}
+          />
         </View>
       )}
       {running && (

@@ -15,6 +15,7 @@ import { num, t } from '@/lib/i18n';
 import type { Conversation, Message } from '@/lib/types';
 import { colors, material, nestedRadius, radius } from '@/theme';
 import { isPreviewableText, MediaViewer, type ViewerMedia } from './media-viewer';
+import { TabItem } from './controls';
 import { Icon, IconButton, T, Tooltip, type IconName } from './ui';
 import { VideoThumb } from './video-thumb';
 
@@ -105,37 +106,19 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
 
   return (
     <View style={{ gap: 14 }}>
-      <View accessibilityRole="tablist" style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 16, borderBottomWidth: 1, borderBottomColor: colors.border }}>
-        {TABS.map((x) => {
-          const active = x.kind === tab;
-          return (
-            <Pressable
-              key={x.kind}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: active }}
-              onPress={() => {
-                setTab(x.kind);
-                setExpanded(false);
-              }}
-              style={({ hovered }: any) => ({
-                paddingBottom: 8,
-                marginBottom: -1,
-                borderBottomWidth: 2,
-                borderBottomColor: active ? colors.amber : 'transparent',
-                opacity: hovered && !active ? 0.8 : 1,
-              })}>
-              {/* The count beside the label, quieter and without brackets (user request), like the chat tabs. */}
-              <View style={{ flexDirection: 'row', alignItems: 'baseline', gap: 5 }}>
-                <T variant="labelLg" color={active ? colors.amberText : colors.textMuted}>
-                  {t(x.label)}
-                </T>
-                <T variant="labelSm" color={active ? colors.amberText : colors.textDim} style={{ fontVariant: ['tabular-nums'] }}>
-                  {num(counts[x.kind])}
-                </T>
-              </View>
-            </Pressable>
-          );
-        })}
+      <View accessibilityRole="tablist" style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 4, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+        {TABS.map((x) => (
+          <TabItem
+            key={x.kind}
+            label={t(x.label)}
+            count={counts[x.kind]}
+            selected={x.kind === tab}
+            onPress={() => {
+              setTab(x.kind);
+              setExpanded(false);
+            }}
+          />
+        ))}
       </View>
 
       {loading && !list.length ? (

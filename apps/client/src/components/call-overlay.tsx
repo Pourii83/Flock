@@ -24,7 +24,7 @@ import { CallChatPanel } from './call-chat';
 import { EmojiPicker } from './emoji-picker';
 import { TypingDots } from './typing-dots';
 import { RemoteAudio } from './remote-audio';
-import { Slider } from './slider';
+import { Slider, SwitchRow } from './controls';
 import { VideoView } from './video-view';
 import { isRTL, num, t } from '@/lib/i18n';
 import { playTestTone } from '@/lib/test-tone';
@@ -1708,49 +1708,6 @@ function useInputDeviceMeters(devices: { id: string }[]) {
   return meters;
 }
 
-/** Checkbox-style setting row, like the noise-cancellation switch. */
-function ToggleRow({ label, description, value, onChange }: { label: string; description?: string; value: boolean; onChange: (value: boolean) => void }) {
-  return (
-    <Pressable
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: value }}
-      accessibilityLabel={label}
-      onPress={() => onChange(!value)}
-      style={({ pressed, hovered }: any) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        padding: 12,
-        borderRadius: radius.lg,
-        borderWidth: 1,
-        borderColor: value ? colors.amberTint : 'transparent',
-        backgroundColor: pressed || hovered ? colors.surfaceHighest : colors.surfaceHigh,
-      })}>
-      <View
-        style={{
-          width: 22,
-          height: 22,
-          borderRadius: 6,
-          borderWidth: 2,
-          borderColor: value ? colors.amber : colors.textMuted,
-          backgroundColor: value ? colors.amber : 'transparent',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}>
-        {value && <Icon name="check" size={14} color={colors.onAmber} />}
-      </View>
-      <View style={{ flex: 1 }}>
-        <T variant="labelLg">{label}</T>
-        {!!description && (
-          <T variant="bodySm" color={colors.textMuted}>
-            {description}
-          </T>
-        )}
-      </View>
-    </Pressable>
-  );
-}
-
 /** What to do when the microphone or camera don't work (the failure guidance, in the panels). */
 function MediaHelpNote() {
   return (
@@ -1793,7 +1750,7 @@ function MicPanel({ onClose, bottom, anchorX, stageWidth }: { onClose: () => voi
   return (
     <Popover title={t('Microphone')} onClose={onClose} bottom={bottom} anchorX={anchorX} stageWidth={stageWidth}>
       <Tooltip label={t('Noise cancellation')} style={{ alignSelf: 'stretch' }}>
-        <ToggleRow label={t('Noise cancellation')} description={t('Filters out keyboard, fan and background noise.')} value={on} onChange={(next) => void toggleNoise(next)} />
+        <SwitchRow framed label={t('Noise cancellation')} description={t('Filters out keyboard, fan and background noise.')} value={on} onChange={(next) => void toggleNoise(next)} />
       </Tooltip>
       {on && strong && (
         <ChoiceRow
@@ -2455,7 +2412,8 @@ function CallQualityPanel({ onClose, bottom, anchorX, stageWidth }: { onClose: (
       <View style={{ gap: 8 }}>
         <T variant="labelLg">{t('Call sounds')}</T>
         <Tooltip label={t('Reaction sounds')} style={{ alignSelf: 'stretch' }}>
-          <ToggleRow
+          <SwitchRow
+            framed
             label={t('Reaction sounds')}
             description={t('A short tone when you send or receive a reaction.')}
             value={sound.reactionSounds}
@@ -2463,7 +2421,8 @@ function CallQualityPanel({ onClose, bottom, anchorX, stageWidth }: { onClose: (
           />
         </Tooltip>
         <Tooltip label={t('Call chat sounds')} style={{ alignSelf: 'stretch' }}>
-          <ToggleRow
+          <SwitchRow
+            framed
             label={t('Call chat sounds')}
             description={t('A notification when a message arrives in the call chat.')}
             value={sound.chatSounds}
@@ -2550,7 +2509,8 @@ function AudioDevicePanel({ onClose, bottom, anchorX, stageWidth }: { onClose: (
   return (
     <Popover title={t('Sound output')} onClose={onClose} bottom={bottom} anchorX={anchorX} stageWidth={stageWidth}>
       <Tooltip label={call.speakerMuted ? t('Unmute call audio') : t('Mute call audio')} style={{ alignSelf: 'stretch' }}>
-        <ToggleRow
+        <SwitchRow
+            framed
           label={t('Mute all call audio')}
           description={t("Mutes everyone's voice and call sounds on your device. Each person's volume below still applies when you unmute.")}
           value={call.speakerMuted}

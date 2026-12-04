@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
 
 import { t } from '@/lib/i18n';
 import { getNoisePreference, setNoisePreference, strongNoiseSupported, type NoiseMode } from '@/lib/noise';
-import { colors, glassControl, radius } from '@/theme';
+import { colors } from '@/theme';
+import { Segmented } from './controls';
 import { T } from './ui';
 
 const OPTIONS: { mode: NoiseMode; label: string }[] = [
@@ -18,40 +19,15 @@ export function NoisePicker() {
   const options = OPTIONS.filter((o) => o.mode !== 'strong' || strongNoiseSupported());
   return (
     <View style={{ gap: 8 }}>
-      <View
-        accessibilityRole="radiogroup"
-        style={{ flexDirection: 'row', gap: 4, padding: 4, borderRadius: radius.pill, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.surfaceHigh }}>
-        {options.map((o) => {
-          const active = o.mode === mode;
-          return (
-            <Pressable
-              key={o.mode}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: active }}
-              onPress={() => {
-                setMode(o.mode);
-                setNoisePreference(o.mode);
-              }}
-              style={({ hovered }: any) => ({
-                // Equal thirds whatever the label length: the active one must not grow.
-                flex: 1,
-                flexBasis: 0,
-                minWidth: 0,
-                alignItems: 'center',
-                justifyContent: 'center',
-                paddingVertical: 10,
-                paddingHorizontal: 6,
-                borderRadius: radius.pill,
-                backgroundColor: active ? colors.amber : hovered ? colors.surfaceHigh : 'transparent',
-                ...glassControl(active ? colors.amber : hovered ? colors.surfaceHigh : 'transparent'),
-              })}>
-              <T variant="labelLg" color={active ? colors.onAmber : colors.text} numberOfLines={2} style={{ textAlign: 'center', fontSize: 14, lineHeight: 19 }}>
-                {t(o.label)}
-              </T>
-            </Pressable>
-          );
-        })}
-      </View>
+      <Segmented
+        label={t('Noise cancellation')}
+        options={options.map((o) => ({ value: o.mode, label: t(o.label) }))}
+        value={mode}
+        onChange={(next) => {
+          setMode(next);
+          setNoisePreference(next);
+        }}
+      />
       <T variant="bodySm" color={colors.textDim}>
         {t(
           mode === 'strong'

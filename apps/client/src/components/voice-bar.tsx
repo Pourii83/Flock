@@ -24,7 +24,7 @@ import {
   useVoice,
 } from '@/state/voice';
 import { colors, material, radius } from '@/theme';
-import { Slider } from './slider';
+import { Slider } from './controls';
 import { IconButton, T } from './ui';
 
 /** One tap steps through these, like Telegram (back to 1× after the last). */

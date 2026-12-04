@@ -2,6 +2,7 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 
+import { ChoiceCard } from '@/components/controls';
 import { ModalFrame } from '@/components/modal-frame';
 import { MIN_SEARCH, PersonRow, usePeople } from '@/components/member-picker';
 import { Icon, SearchBar, T, type IconName } from '@/components/ui';
@@ -165,18 +166,7 @@ function ModeOption({
   cons: string[];
 }) {
   return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="radio"
-      accessibilityState={{ selected: active }}
-      style={({ hovered }: any) => ({
-        gap: 8,
-        padding: 12,
-        borderRadius: radius.lg,
-        borderWidth: 1.5,
-        borderColor: active ? colors.amber : colors.surfaceHigh,
-        backgroundColor: active ? colors.amberTint : hovered ? colors.surfaceHigh : colors.surface,
-      })}>
+    <ChoiceCard selected={active} onPress={onPress} label={title} style={{ padding: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Icon name={icon} size={16} color={active ? colors.amberText : colors.textMuted} />
         <T variant="labelLg" color={active ? colors.amberText : colors.text}>
@@ -199,6 +189,6 @@ function ModeOption({
           </T>
         </View>
       ))}
-    </Pressable>
+    </ChoiceCard>
   );
 }

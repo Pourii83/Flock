@@ -1,10 +1,11 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, View, useWindowDimensions } from 'react-native';
+import { View, useWindowDimensions } from 'react-native';
 
 import { t } from '@/lib/i18n';
 import { markRemount } from '@/lib/settings-scroll';
-import { colors, getAccent, getThemePreference, getThemeStyle, glassControl, isGlass, isTelegram, paletteFor, radius, setThemePreference, type ThemePreference } from '@/theme';
+import { colors, getAccent, getThemePreference, getThemeStyle, isGlass, isTelegram, paletteFor, radius, setThemePreference, type ThemePreference } from '@/theme';
+import { ChoiceCard } from './controls';
 import { Icon, T, type IconName } from './ui';
 
 const OPTIONS: { value: ThemePreference; label: string; hint: string; icon: IconName }[] = [
@@ -48,11 +49,10 @@ export function ThemePicker() {
       {OPTIONS.map((o) => {
         const active = o.value === value;
         return (
-          <Pressable
+          <ChoiceCard
             key={o.value}
-            accessibilityRole="radio"
-            accessibilityLabel={t(o.label)}
-            accessibilityState={{ selected: active }}
+            label={t(o.label)}
+            selected={active}
             onPress={() => {
               setValue(o.value);
               markRemount();
@@ -60,19 +60,7 @@ export function ThemePicker() {
               // The app root remounts to repaint; come back to Settings afterwards.
               setTimeout(() => router.navigate('/settings'), 0);
             }}
-            style={({ hovered }: any) => ({
-              flex: 1,
-              flexBasis: 0,
-              minWidth: 0,
-              padding: 8,
-              gap: 8,
-              borderRadius: radius.lg,
-              borderWidth: 1.5,
-              borderColor: active ? colors.amber : hovered ? colors.surfaceHighest : colors.border,
-              backgroundColor: active ? colors.amberTint : colors.canvas,
-              // Liquid Glass: each card is a pane of clear glass; the chosen one keeps its accent ring.
-              ...glassControl(active || hovered ? colors.surface : 'transparent'),
-            })}>
+            style={{ flex: 1, flexBasis: 0, minWidth: 0 }}>
             <View style={{ height: 64, borderRadius: radius.md, overflow: 'hidden', flexDirection: 'row', borderWidth: 1, borderColor: colors.border }}>
               {o.value === 'system' ? (
                 <>
@@ -95,7 +83,7 @@ export function ThemePicker() {
                 {t(o.hint)}
               </T>
             )}
-          </Pressable>
+          </ChoiceCard>
         );
       })}
     </View>

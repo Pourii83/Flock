@@ -2,8 +2,9 @@ import * as Clipboard from 'expo-clipboard';
 import * as ExpoCrypto from 'expo-crypto';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, Switch, View, useWindowDimensions } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 
+import { Segmented, SwitchRow } from '@/components/controls';
 import { ModalFrame } from '@/components/modal-frame';
 import { Button, Field, Icon, T, type IconName } from '@/components/ui';
 import { api, type AppSettings, type ServerUsage } from '@/lib/api';
@@ -420,31 +421,12 @@ function SettingsForm() {
             {Number.isInteger(uploadMb) && uploadMb > 0 ? (uploadMb >= 1024 && uploadMb % 1024 === 0 ? `${num(uploadMb / 1024)} GB` : `${num(uploadMb)} MB`) : '—'}
           </T>
         </View>
-        <View style={{ flexDirection: 'row', gap: 6 }}>
-          {UPLOAD_PRESETS.map((mb) => {
-            const active = uploadMb === mb;
-            return (
-              <Pressable
-                key={mb}
-                accessibilityRole="radio"
-                accessibilityState={{ selected: active }}
-                onPress={() => setUpload(String(mb))}
-                style={({ hovered }: any) => ({
-                  flex: 1,
-                  alignItems: 'center',
-                  paddingVertical: 8,
-                  borderRadius: radius.md,
-                  borderWidth: 1,
-                  borderColor: active ? colors.amber : colors.border,
-                  backgroundColor: active ? colors.amber : hovered ? colors.surfaceHigh : colors.canvas,
-                })}>
-                <T variant="label" color={active ? colors.onAmber : colors.text}>
-                  {mb >= 1024 ? `${num(mb / 1024)} GB` : `${num(mb)} MB`}
-                </T>
-              </Pressable>
-            );
-          })}
-        </View>
+        <Segmented
+          label={t('Largest file people can send')}
+          options={UPLOAD_PRESETS.map((mb) => ({ value: String(mb), label: mb >= 1024 ? `${num(mb / 1024)} GB` : `${num(mb)} MB` }))}
+          value={String(uploadMb)}
+          onChange={setUpload}
+        />
         <Field
           label={t('Or another size (MB)')}
           icon="upload"
@@ -489,15 +471,17 @@ function SettingsForm() {
         </T>
       </View>
 
-      <Toggle
+      <SwitchRow
+        framed
         label={t('Open sign-up')}
-        hint={t('Anyone who can reach this server can create an account. Turn off to keep the server to existing accounts.')}
+        description={t('Anyone who can reach this server can create an account. Turn off to keep the server to existing accounts.')}
         value={draft.allowRegistration}
         onChange={(v) => setDraft({ ...draft, allowRegistration: v })}
       />
-      <Toggle
+      <SwitchRow
+        framed
         label={t('Guests in meetings')}
-        hint={t('People without an account can join meeting links.')}
+        description={t('People without an account can join meeting links.')}
         value={draft.allowGuestMeetings}
         onChange={(v) => setDraft({ ...draft, allowGuestMeetings: v })}
       />
@@ -619,9 +603,10 @@ ${t('Password')}: ${created.password}`).catch(() => {});
           </Pressable>
         }
       />
-      <Toggle
+      <SwitchRow
+        framed
         label={t('Change password after first sign-in')}
-        hint={t('The person has to pick their own password before they can use the app.')}
+        description={t('The person has to pick their own password before they can use the app.')}
         value={mustChange}
         onChange={setMustChange}
       />
@@ -649,23 +634,3 @@ ${t('Password')}: ${created.password}`).catch(() => {});
   );
 }
 
-function Toggle({ label, hint, value, onChange }: { label: string; hint: string; value: boolean; onChange: (v: boolean) => void }) {
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, borderRadius: radius.lg, backgroundColor: colors.well, borderWidth: 1, borderColor: colors.border }}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <T variant="labelLg">{label}</T>
-        <T variant="bodySm" color={colors.textMuted}>
-          {hint}
-        </T>
-      </View>
-      <Switch
-        value={value}
-        onValueChange={onChange}
-        accessibilityLabel={label}
-        trackColor={{ false: colors.surfaceHighest, true: colors.amber }}
-        thumbColor={colors.text}
-        {...({ activeThumbColor: colors.onAmber } as object)}
-      />
-    </View>
-  );
-}

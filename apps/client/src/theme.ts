@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { Appearance, Dimensions, Platform } from 'react-native';
 
+import { startLiquid, stopLiquid } from './lib/liquid-glass';
 import { getItem, setItem } from './lib/storage';
 
 // Design tokens from the Stitch "Synchronous Flight" design system: the original dark palette and
@@ -151,11 +152,19 @@ export type ThemeStyle = 'classic' | 'glass' | 'telegram';
 const STYLE_KEY = 'flock.style';
 const SOLID_KEY = 'flock.glass.solid';
 const GLASS_OPACITY_KEY = 'flock.glass.opacity';
+const GLASS_QUALITY_KEY = 'flock.glass.quality';
 export const DEFAULT_GLASS_OPACITY = 0.62;
+/**
+ * How much Liquid Glass does (web only). `lite`: frost, rim and highlights in plain CSS and a short
+ * press — no extra GPU work and smooth on phones. `full`: the rims bend what is behind them, light
+ * follows the mouse, and controls squish and stretch on springs (src/lib/liquid-glass.ts).
+ */
+export type GlassQuality = 'lite' | 'full';
 let look: ThemeStyle = 'classic';
 let userSolid = false;
 let systemSolid = false;
 let glassOpacity = DEFAULT_GLASS_OPACITY;
+let glassQuality: GlassQuality = 'lite';
 const lookListeners = new Set<() => void>();
 export const getThemeStyle = () => look;
 export const isGlass = () => look === 'glass';
@@ -167,7 +176,24 @@ export const glassIsSolid = () => userSolid || systemSolid;
 export const getReduceTransparency = () => userSolid;
 export const systemReducesTransparency = () => systemSolid;
 export const getGlassOpacity = () => glassOpacity;
-const lookKey = () => `${look}${look === 'glass' ? (glassIsSolid() ? '-solid' : `-${Math.round(glassOpacity * 100)}`) : ''}`;
+export const getGlassQuality = () => glassQuality;
+/** Full glass only on the web, and not when it is solid anyway. */
+export const liquidFull = () => look === 'glass' && Platform.OS === 'web' && !glassIsSolid() && glassQuality === 'full';
+/**
+ * The quality a device gets until the user picks one: Full on a computer with a mouse and a few cores,
+ * Lite on phones, tablets, small machines and when the system asks for less motion.
+ */
+function defaultGlassQuality(): GlassQuality {
+  if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.matchMedia) return 'lite';
+  const fine = window.matchMedia('(pointer: fine)').matches;
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const nav = typeof navigator === 'undefined' ? null : (navigator as Navigator & { deviceMemory?: number });
+  const cores = nav?.hardwareConcurrency ?? 4;
+  const memory = nav?.deviceMemory ?? 8;
+  return fine && !calm && cores >= 4 && memory >= 4 ? 'full' : 'lite';
+}
+const lookKey = () =>
+  `${look}${look === 'glass' ? (glassIsSolid() ? '-solid' : `-${Math.round(glassOpacity * 100)}-${glassQuality}`) : ''}`;
 const onLookChange = (fn: () => void) => {
   lookListeners.add(fn);
   return () => void lookListeners.delete(fn);
@@ -431,29 +457,84 @@ function glassTokens(m: ThemeMode): Partial<Palette> {
  * - `card`: content cards on the wallpaper: no blur (nothing busy is behind them), just the rim.
  * - `tint`: an accent-filled control (send, new chat, the chosen tab): tinted glass with a specular highlight.
  * - `lens`: a neutral control with a fill (icon buttons, chips): a small pane of clear glass.
+ * - `drop`: a clear drop of glass over other controls (a slider thumb or switch knob while it moves,
+ *   the lens that travels between tabs): almost no frost, so what is under it stays sharp and, in
+ *   Full, bends at its rim.
  */
-export type Material = 'chrome' | 'float' | 'card' | 'tint' | 'lens' | 'gem' | 'pearl' | 'inset';
+export type Material = 'chrome' | 'float' | 'card' | 'tint' | 'lens' | 'gem' | 'pearl' | 'inset' | 'drop';
 export function material(kind: Material): object {
   if (look !== 'glass' || Platform.OS !== 'web') return {};
+  return { ...surface(kind), '--lq': kind };
+}
+
+function surface(kind: Material): { backgroundImage?: string; [key: string]: unknown } {
   const isDark = mode === 'dark';
   const solid = glassIsSolid();
+  const full = liquidFull();
+  // Lite frosts a little less: a smaller blur is cheaper, and on a phone it reads just as well.
+  const lite = !full;
   // Light falls from the top left: the near edges catch it (a bright 1px line), the far edges
   // only glint, and a faint inner glow gives the glass its thickness.
+  // A soft bevel inside that line (upper left lit, lower right echoing it) gives the edge its rounded,
+  // liquid thickness instead of a flat pane.
   const rim = isDark
-    ? 'inset 1px 1px 0 rgba(255, 255, 255, 0.2), inset -1px -1px 0 rgba(255, 255, 255, 0.06), inset 0 0 22px rgba(255, 255, 255, 0.04)'
-    : 'inset 1px 1px 0 rgba(255, 255, 255, 0.95), inset -1px -1px 0 rgba(255, 255, 255, 0.45), inset 0 0 22px rgba(255, 255, 255, 0.35)';
+    ? 'inset 1px 1px 0 rgba(255, 255, 255, 0.22), inset -1px -1px 0 rgba(255, 255, 255, 0.07), inset 4px 5px 9px -7px rgba(255, 255, 255, 0.32), inset -4px -5px 10px -7px rgba(255, 255, 255, 0.12), inset 0 0 22px rgba(255, 255, 255, 0.04)'
+    : 'inset 1px 1px 0 rgba(255, 255, 255, 0.95), inset -1px -1px 0 rgba(255, 255, 255, 0.5), inset 4px 5px 9px -7px rgba(255, 255, 255, 0.9), inset -4px -5px 10px -7px rgba(255, 255, 255, 0.55), inset 0 0 22px rgba(255, 255, 255, 0.35)';
   // The sheen: a specular wash across the top of the glass that fades out before the middle.
   const sheen = isDark
     ? 'linear-gradient(165deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.03) 32%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.035) 100%)'
     : 'linear-gradient(165deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.18) 34%, rgba(255, 255, 255, 0.04) 60%, rgba(255, 255, 255, 0.22) 100%)';
   const frost = (amount: number, sat: number) => {
     if (solid) return {};
-    // Chromium (Chrome, Edge, Electron) can bend what is behind the glass through an SVG
-    // displacement filter (installed by applyTheme); elsewhere the glass is frosted only.
-    const value = `${refracts ? 'url(#flock-refract) ' : ''}blur(${amount}px) saturate(${sat}%) brightness(${isDark ? 1 : 1.04})`;
-    return { backdropFilter: value, WebkitBackdropFilter: `blur(${amount}px) saturate(${sat}%)` };
+    // Full glass on Chromium also bends what is behind the rim: src/lib/liquid-glass.ts puts an SVG
+    // filter drawn for each element's size in front of this blur.
+    const px = Math.round(lite ? amount * 0.75 : amount);
+    const value = `blur(${px}px) saturate(${sat}%) brightness(${isDark ? 1 : 1.04})`;
+    return { backdropFilter: value, WebkitBackdropFilter: `blur(${px}px) saturate(${sat}%)` };
   };
+  const style = base(kind, isDark, rim, sheen, frost);
+  if (!full || solid) return style;
+  // Full: two more light layers on top, both driven by custom properties the engine sets — a glow
+  // that follows the mouse across the glass, and a light that rises where a control is pressed.
+  const layers: string[] = [];
+  if (kind === 'lens' || kind === 'tint' || kind === 'gem' || kind === 'inset')
+    layers.push(
+      `radial-gradient(circle at var(--lq-x, 50%) var(--lq-y, 50%), rgba(255, 255, 255, calc(var(--lq-p, 0) * ${isDark ? 0.22 : 0.4})) 0%, rgba(255, 255, 255, 0) 65%)`,
+    );
+  if (kind === 'chrome' || kind === 'float' || kind === 'card' || kind === 'lens')
+    layers.push(
+      `radial-gradient(${kind === 'lens' ? 90 : 260}px circle at var(--lq-cx, -999px) var(--lq-cy, -999px), rgba(255, 255, 255, calc(var(--lq-c, 0) * ${isDark ? 0.09 : 0.32})) 0%, rgba(255, 255, 255, 0) 100%)`,
+    );
+  if (!layers.length) return style;
+  return { ...style, backgroundImage: [...layers, style.backgroundImage].filter(Boolean).join(', ') };
+}
+
+function base(
+  kind: Material,
+  isDark: boolean,
+  rim: string,
+  sheen: string,
+  frost: (amount: number, sat: number) => object,
+): { backgroundImage?: string; [key: string]: unknown } {
   switch (kind) {
+    case 'drop': {
+      // Lite has no refraction, so its drop is lightly frosted instead of clear.
+      const blur = liquidFull() ? 0.4 : 3;
+      return {
+        ...(glassIsSolid()
+          ? {}
+          : {
+              backdropFilter: `blur(${blur}px) saturate(165%) brightness(${isDark ? 1.1 : 1.05})`,
+              WebkitBackdropFilter: `blur(${Math.max(1, blur)}px) saturate(165%)`,
+            }),
+        backgroundImage: isDark
+          ? 'radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.04) 50%, rgba(255, 255, 255, 0) 72%)'
+          : 'radial-gradient(120% 90% at 30% 0%, rgba(255, 255, 255, 0.55) 0%, rgba(255, 255, 255, 0.1) 50%, rgba(255, 255, 255, 0.03) 75%)',
+        boxShadow: isDark
+          ? 'inset 1px 1px 0 rgba(255, 255, 255, 0.4), inset -1px -1px 0 rgba(255, 255, 255, 0.14), inset 3px 4px 7px -5px rgba(255, 255, 255, 0.45), 0 6px 18px rgba(0, 0, 0, 0.3)'
+          : 'inset 1px 1px 0 rgba(255, 255, 255, 1), inset -1px -1px 0 rgba(255, 255, 255, 0.6), inset 3px 4px 7px -5px rgba(255, 255, 255, 0.9), 0 6px 18px rgba(30, 40, 80, 0.16)',
+      };
+    }
     case 'chrome':
       return { ...frost(22, 180), backgroundImage: sheen, boxShadow: rim };
     case 'float':
@@ -531,31 +612,12 @@ export function ownBubbleFill(): string {
   return alpha(colors.amberSoft, a);
 }
 
-/** Chromium only: refraction through an SVG filter in backdrop-filter (Safari and Firefox ignore or reject it). */
+/** Chromium only (Chrome, Edge, Electron): an SVG filter inside backdrop-filter; Safari and Firefox ignore or reject it. */
 const refracts =
   Platform.OS === 'web' &&
   typeof navigator !== 'undefined' &&
   /Chrome\//.test(navigator.userAgent) &&
-  !/Firefox|FxiOS|CriOS/.test(navigator.userAgent) &&
-  !(typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
-
-/**
- * The lens: low-frequency noise, softened, displaces the backdrop by a few pixels, so text and
- * shapes behind the glass bend gently like they do through real glass instead of only blurring.
- */
-function installRefraction() {
-  if (!refracts || typeof document === 'undefined' || document.getElementById('flock-refract-svg')) return;
-  const holder = document.createElement('div');
-  holder.id = 'flock-refract-svg';
-  holder.setAttribute('aria-hidden', 'true');
-  holder.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none';
-  holder.innerHTML = `<svg width="0" height="0"><filter id="flock-refract" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">
-    <feTurbulence type="fractalNoise" baseFrequency="0.006 0.009" numOctaves="2" seed="7" result="noise"/>
-    <feGaussianBlur in="noise" stdDeviation="3" result="soft"/>
-    <feDisplacementMap in="SourceGraphic" in2="soft" scale="28" xChannelSelector="R" yChannelSelector="G"/>
-  </filter></svg>`;
-  document.body.appendChild(holder);
-}
+  !/Firefox|FxiOS|CriOS/.test(navigator.userAgent);
 
 /** Liquid Glass on desktop: the gap around the panes, which float over the wallpaper as islands. */
 export const GLASS_GAP = 10;
@@ -659,6 +721,14 @@ export async function setReduceTransparency(next: boolean) {
   applyTheme(mode);
   lookListeners.forEach((fn) => fn());
   await setItem(SOLID_KEY, next ? '1' : '0');
+}
+
+/** Liquid Glass: Lite (plain CSS, light on the GPU) or Full (refraction, moving light, springs). */
+export async function setGlassQuality(next: GlassQuality) {
+  glassQuality = next;
+  applyTheme(mode);
+  lookListeners.forEach((fn) => fn());
+  await setItem(GLASS_QUALITY_KEY, next);
 }
 
 /** Liquid Glass: adjust frost opacity (0.25..0.90). */
@@ -842,6 +912,44 @@ export const onThemeChange = (fn: () => void) => {
 };
 
 /** Swaps every color token; the app root is keyed by the mode so everything re-renders. */
+/**
+ * Liquid Glass in CSS. The engine's light layers read registered, non-inherited properties, so a
+ * change on one element never restyles its children, and the lights fade in and out by transition.
+ * Lite presses with a short transform only (compositor work, nothing to paint); Full leaves the
+ * transform to the engine's springs.
+ */
+const PRESSABLE = ['lens', 'tint', 'gem', 'inset'].map((k) => `[style*="--lq: ${k}"]`);
+/** The springy curve the CSS-only motion uses: a quick rise and a small overshoot. */
+export const LIQUID_EASE = 'cubic-bezier(0.34, 1.56, 0.64, 1)';
+const LIQUID_CSS = `
+  /* A menu pours out of the point it was opened from: a drop that grows and overshoots a little;
+     its rows fade up one after another. Lite only fades and grows a touch. */
+  [data-lq-pour='full'] { animation: flock-lq-pour 520ms cubic-bezier(0.22, 1.25, 0.36, 1) both; }
+  [data-lq-pour='lite'] { animation: flock-lq-pour-lite 160ms ease-out both; }
+  [data-lq-row] { animation: flock-lq-row 300ms cubic-bezier(0.2, 0.7, 0.3, 1) both; }
+  @keyframes flock-lq-pour { 0% { opacity: 0; scale: 0.18 0.1; border-radius: 40px; } 30% { opacity: 1; } 100% { opacity: 1; scale: 1; } }
+  @keyframes flock-lq-pour-lite { from { opacity: 0; scale: 0.96; } to { opacity: 1; scale: 1; } }
+  @keyframes flock-lq-row { from { opacity: 0; translate: 0 6px; } to { opacity: 1; translate: 0 0; } }
+  /* A sliding highlight that has turned to clear glass while it travels (useSlidingHighlight): the
+     chosen item's label and icon read in their resting colour under it, and snap no colour while it moves. */
+  [data-lq-travel] [data-lq-chosen], [data-lq-travel] [data-lq-chosen] * { color: var(--lq-rest) !important; transition: none !important; }
+  @media (prefers-reduced-motion: reduce) {
+    [data-lq-pour], [data-lq-row] { animation: none; }
+    [data-lq-motion] { animation: none !important; transition: none !important; }
+  }
+  @property --lq-p { syntax: '<number>'; inherits: false; initial-value: 0; }
+  @property --lq-c { syntax: '<number>'; inherits: false; initial-value: 0; }
+  @property --lq-x { syntax: '<length-percentage>'; inherits: false; initial-value: 50%; }
+  @property --lq-y { syntax: '<length-percentage>'; inherits: false; initial-value: 50%; }
+  @property --lq-cx { syntax: '<length-percentage>'; inherits: false; initial-value: -999px; }
+  @property --lq-cy { syntax: '<length-percentage>'; inherits: false; initial-value: -999px; }
+  html[data-lq='full'] [style*="--lq:"] { transition: --lq-p 420ms ease-out, --lq-c 320ms ease-out; }
+  html[data-lq='full'] [style*="--lq-p: 1"] { transition: --lq-p 240ms ease-out, --lq-c 320ms ease-out; }
+  @media (prefers-reduced-motion: no-preference) {
+    html[data-lq='lite'] :is(${PRESSABLE.join(', ')}) { transition: scale 360ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+    html[data-lq='lite'] :is(${PRESSABLE.join(', ')}):active { scale: 0.96; transition-duration: 110ms; transition-timing-function: ease-out; }
+  }`;
+
 export function applyTheme(next: ThemeMode) {
   mode = next;
   applyAccentTokens();
@@ -859,13 +967,18 @@ export function applyTheme(next: ThemeMode) {
     }
     // The sideways filter row's bar (public/index.html) reads its colors from these variables.
     const glass = look === 'glass';
-    if (glass) installRefraction();
+    const full = liquidFull();
+    if (glass) document.documentElement.dataset.lq = full ? 'full' : 'lite';
+    else delete document.documentElement.dataset.lq;
+    if (full) startLiquid({ refract: refracts });
+    else stopLiquid();
     sheet.textContent = `html, body { background-color: ${colors.base}; }
       ${glass ? `body { background-image: ${wallpaperImage()}; background-attachment: fixed; }` : ''}
       ${look === 'telegram' ? `body { background-image: ${(telegramPage() as { backgroundImage: string }).backgroundImage}; background-size: ${(telegramPage() as { backgroundSize: string }).backgroundSize}; background-repeat: ${(telegramPage() as { backgroundRepeat: string }).backgroundRepeat}; background-attachment: fixed; }` : ''}
       :root { --flock-hscroll: ${colors.textDim}; --flock-hscroll-hover: ${colors.amber}; }
       ::-webkit-scrollbar-thumb { background: ${colors.surfaceHighest}; border-color: ${colors.base}; }
       ${glass ? '::-webkit-scrollbar-thumb { border-color: transparent; background-clip: padding-box; }' : ''}
+      ${glass ? LIQUID_CSS : ''}
       /* Mobile scrolling lists: ultra-thin overlay scrollbar that disappears when idle and reserves no width. */
       [data-mobile-scroll] { scrollbar-width: none; }
       [data-mobile-scroll]::-webkit-scrollbar { width: 3px; height: 3px; }
@@ -980,6 +1093,8 @@ export async function loadTheme() {
   // PR #5 stored Flock as 'flock'.
   else if (savedStyle === 'flock') look = 'classic';
   userSolid = (await getItem(SOLID_KEY)) === '1';
+  const savedQuality = await getItem(GLASS_QUALITY_KEY);
+  glassQuality = savedQuality === 'lite' || savedQuality === 'full' ? savedQuality : defaultGlassQuality();
   const savedOpacity = Number(await getItem(GLASS_OPACITY_KEY));
   if (Number.isFinite(savedOpacity) && savedOpacity >= 0.25 && savedOpacity <= 0.9) glassOpacity = savedOpacity;
   // The system's own "reduce transparency" (macOS, iOS, Windows' transparency effects off) wins too.

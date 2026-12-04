@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/avatar';
 import { EmptyStage } from '@/components/empty-state';
 import { MobileHeader } from '@/components/shell';
+import { ChoiceChip } from '@/components/controls';
 import { Button, Field, Icon, IconButton, SectionLabel, T, Tooltip } from '@/components/ui';
 import { useIsWide } from '@/hooks/use-layout';
 import { api } from '@/lib/api';
@@ -229,31 +230,15 @@ function MeetingsCard() {
           <T variant="label">{t('Link stays valid for')}</T>
           {/* Four in one row when they fit, otherwise a 2×2 grid (never a lone chip on its own line). */}
           <View onLayout={(e) => setChoicesWidth(e.nativeEvent.layout.width)} style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            {DURATIONS.map((d) => {
-              const active = d.minutes === minutes;
-              return (
-                <Pressable
-                  key={d.label}
-                  onPress={() => setMinutes(d.minutes)}
-                  accessibilityRole="radio"
-                  accessibilityState={{ selected: active }}
-                  style={{
-                    flexGrow: 1,
-                    flexBasis: choicesWidth >= 470 ? 0 : '40%',
-                    alignItems: 'center',
-                    paddingHorizontal: 10,
-                    paddingVertical: 8,
-                    borderRadius: radius.pill,
-                    borderWidth: 1,
-                    borderColor: active ? colors.amber : colors.surfaceHighest,
-                    backgroundColor: active ? colors.amberTint : colors.surface,
-                  }}>
-                  <T variant="label" color={active ? colors.amberText : colors.text} style={{ textAlign: 'center' }}>
-                    {t(d.label)}
-                  </T>
-                </Pressable>
-              );
-            })}
+            {DURATIONS.map((d) => (
+              <ChoiceChip
+                key={d.label}
+                label={t(d.label)}
+                selected={d.minutes === minutes}
+                onPress={() => setMinutes(d.minutes)}
+                style={{ flexGrow: 1, flexBasis: choicesWidth >= 470 ? 0 : '40%', paddingHorizontal: 10, paddingVertical: 8 }}
+              />
+            ))}
           </View>
           {/* A hairline marks where the choices end and the actions begin: without it the buttons
               read as two more options of "stays valid for" (user request). */}

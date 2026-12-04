@@ -1,9 +1,9 @@
 // App-styled context menu used for message long-press/right-click and sidebar chat menus.
 // Positions itself at the press point, clamped to the window, and closes on a scrim press.
-import type { ReactNode } from 'react';
-import { Modal, Pressable, View, useWindowDimensions } from 'react-native';
+import { useRef, useState, type ReactNode } from 'react';
+import { Modal, Platform, Pressable, View, useWindowDimensions } from 'react-native';
 
-import { colors, material, nestedRadius, radius } from '@/theme';
+import { colors, isGlass, LIQUID_EASE, liquidFull, material, nestedRadius, radius } from '@/theme';
 import { Icon, PushPin, T, type IconName } from './ui';
 import { t } from '@/lib/i18n';
 
@@ -46,6 +46,14 @@ export function ContextMenu({
   title?: string;
 }) {
   const { width, height } = useWindowDimensions();
+  // Liquid Glass on the web: the menu pours out of the point it was opened from (Full) or fades in
+  // growing a touch (Lite); in Full one lens of glass slides between the rows under the mouse.
+  const liquid = isGlass() && Platform.OS === 'web';
+  const full = liquid && liquidFull();
+  const rowY = useRef<number[]>([]);
+  const [hover, setHover] = useState(false);
+  const [lensY, setLensY] = useState(0);
+  const leave = useRef<ReturnType<typeof setTimeout> | null>(null);
   if (!point) return null;
 
   const menuH = 10 + (title ? 28 : 0) + items.length * ROW_H + (emoji?.length ? 50 : 0);
@@ -53,7 +61,7 @@ export function ContextMenu({
   const y = point.y + menuH + 8 > height ? Math.max(8, height - menuH - 8) : Math.max(8, point.y);
 
   return (
-    <Modal transparent animationType="fade" visible onRequestClose={onClose}>
+    <Modal transparent animationType={liquid ? 'none' : 'fade'} visible onRequestClose={onClose}>
       <View style={{ flex: 1 }}>
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel={t('Close')} />
         <View
@@ -64,12 +72,38 @@ export function ContextMenu({
             minWidth: 190,
             backgroundColor: colors.panel,
             ...material('float'),
-            borderRadius: radius.lg,
+            borderRadius: liquid ? 22 : radius.lg,
             borderWidth: 1,
             borderColor: colors.surfaceHigh,
             paddingVertical: 4,
             ...(shadow as object),
-          }}>
+            ...(liquid
+              ? ({
+                  transformOrigin:
+                    point.bottom != null ? `${Math.round(point.x - x)}px 100%` : `${Math.round(point.x - x)}px ${Math.round(point.y - y)}px`,
+                } as object)
+              : {}),
+          }}
+          {...(liquid ? ({ dataSet: { lqPour: full ? 'full' : 'lite' } } as object) : {})}>
+          {full && (
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: 0,
+                start: 4,
+                end: 4,
+                height: ROW_H - 4,
+                borderRadius: nestedRadius(22, 5),
+                backgroundColor: colors.surfaceHigh,
+                ...material('inset'),
+                opacity: hover ? 1 : 0,
+                transform: [{ translateY: lensY }],
+                ...({ transition: `transform 280ms ${LIQUID_EASE}, opacity 160ms ease` } as object),
+              }}
+              {...({ dataSet: { lqMotion: '1' } } as object)}
+            />
+          )}
           {!!title && (
             <T variant="labelSm" color={colors.textMuted} style={{ paddingHorizontal: 16, paddingVertical: 6 }} numberOfLines={1}>
               {title}
@@ -85,6 +119,27 @@ export function ContextMenu({
                 onClose();
                 item.onPress();
               }}
+              onLayout={(e) => {
+                rowY.current[index] = e.nativeEvent.layout.y;
+              }}
+              onHoverIn={
+                full
+                  ? () => {
+                      if (leave.current) clearTimeout(leave.current);
+                      setLensY(rowY.current[index] ?? 0);
+                      setHover(true);
+                    }
+                  : undefined
+              }
+              onHoverOut={
+                full
+                  ? () => {
+                      // Moving to the next row hovers it at once; only leaving the menu hides the lens.
+                      leave.current = setTimeout(() => setHover(false), 60);
+                    }
+                  : undefined
+              }
+              {...(full ? ({ dataSet: { lqRow: '1' } } as object) : {})}
               style={({ hovered, pressed }: any) => ({
                 flexDirection: 'row',
                 alignItems: 'center',
@@ -93,8 +148,9 @@ export function ContextMenu({
                 marginHorizontal: 4,
                 height: ROW_H - 4,
                 borderRadius: nestedRadius(radius.lg, 5),
-                backgroundColor: pressed ? colors.surfaceHighest : hovered ? colors.surfaceHigh : 'transparent',
+                backgroundColor: pressed ? colors.surfaceHighest : hovered && !full ? colors.surfaceHigh : 'transparent',
                 opacity: item.disabled ? 0.4 : 1,
+                ...(full ? ({ animationDelay: `${60 + index * 28}ms` } as object) : {}),
               })}>
               {item.glyph ? (
                 item.glyph(item.danger ? colors.danger : colors.textMuted)

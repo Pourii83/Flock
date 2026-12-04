@@ -1104,6 +1104,13 @@ const fa: Record<string, string> = {
   'Cannot change transparency here because your system has transparency effects disabled (Windows Transparency effects / Reduce transparency). Turn transparency on in your OS settings to toggle this.': 'تغییر شفافیت اینجا ممکن نیست چون سیستم‌عامل جلوه‌های شفافیت را غیرفعال کرده است (Transparency effects ویندوز / Reduce transparency). برای تغییر، شفافیت را در تنظیمات سیستم روشن کنید.',
   'Glass opacity': 'کدری شیشه',
   'Adjust how frosted or see-through glass surfaces appear.': 'میزان ماتی یا شفافیت سطوح شیشه‌ای را تنظیم کنید.',
+  'Liquid effect': 'جلوه‌ی مایع',
+  Lite: 'سبک',
+  Full: 'کامل',
+  'Frosted glass with a shiny rim, without heavy effects or animations. Smooth on phones and older computers.':
+    'شیشه‌ی مات با لبه‌ی براق، بدون جلوه و انیمیشن سنگین. روی گوشی و کامپیوترهای قدیمی‌تر هم روان است.',
+  'The edges of the glass bend what is behind them like real glass, a light follows your mouse, and buttons squish and bounce when pressed. Needs a stronger graphics card; the bending shows in Chrome, Edge and the desktop app.':
+    'لبه‌های شیشه مثل شیشه‌ی واقعی پشت‌شان را خم می‌کنند، نور دنبال ماوس می‌آید و دکمه‌ها با فشار دادن جمع می‌شوند و برمی‌گردند. کارت گرافیک قوی‌تری می‌خواهد؛ خم شدن لبه‌ها در Chrome، Edge و برنامه‌ی دسکتاپ دیده می‌شود.',
   'Telegram Blue': 'آبی تلگرام',
   Default: 'پیش‌فرض',
   'Clear media cache': 'پاک کردن کش رسانه',

@@ -1,0 +1,153 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Platform, type LayoutChangeEvent, type ViewInstance } from 'react-native';
+
+import { clamp, prefersReducedMotion, Spring, SPRINGS, useFrameJob } from '@/lib/spring';
+
+type Rect = { x: number; y: number; w: number; h: number };
+
+/** While it travels the highlight swells (the Liquid Glass kit's GlassLens): width +12 %, height +35 %. */
+const TRAVEL_W = 0.12;
+const TRAVEL_H = 0.35;
+/** It counts as travelling until it is within 6 % of the item's width from it. */
+const ARRIVED = 0.06;
+
+const node = (ref: { current: ViewInstance | null }) => ref.current as unknown as HTMLElement | null;
+
+/**
+ * One highlight that slides between the items of a row (a segmented control, the phone tab bar)
+ * instead of each item painting its own, moving the way the Liquid Glass kit's lens does.
+ *
+ * Its place and width are springs (the kit's `slide`); while it travels, or while an item is held,
+ * a third spring opens it: it swells, and with `lens` it turns from the coloured pill into clear
+ * glass laid over the items (a second node) that bends what it passes, then goes back to colour as
+ * it lands, with a small give. The springs write straight onto the nodes every frame on the web, as
+ * transforms only: the nodes keep the size of the item they head for, so the glass's refraction
+ * map is built once per move, not every frame. On Android the highlight simply sits under the
+ * chosen item.
+ *
+ * While it is open, the row carries `data-lq-travel`, and the chosen item's colours (marked
+ * `data-lq-chosen`) fall back to `--lq-rest`, so its label reads under the clear glass.
+ */
+export function useSlidingHighlight(index: number, { lens }: { lens: boolean }) {
+  const web = Platform.OS === 'web';
+  const rects = useRef<Rect[]>([]);
+  const pill = useRef<ViewInstance>(null);
+  const drop = useRef<ViewInstance>(null);
+  const [held, setHeld] = useState<number | null>(null);
+  const letGo = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const springs = useRef<{ x: Spring; w: Spring; open: Spring } | null>(null);
+  // Android: no frame loop, just the chosen item's box, kept in state.
+  const [still, setStill] = useState<Rect | null>(null);
+
+  const target = () => rects.current[held ?? index];
+  const paint = () => {
+    const s = springs.current;
+    const r = target();
+    const p = node(pill);
+    if (!s || !p || !r) return;
+    const open = s.open.value;
+    const clear = lens ? clamp(open) : 0;
+    // Lite keeps the coloured pill and swells it less.
+    const bulge = clamp(open, -0.12, 1.15) * (lens ? 1 : 0.4);
+    const w = Math.max(1, s.w.value);
+    const sx = (w / r.w) * (1 + TRAVEL_W * bulge);
+    const sy = 1 + TRAVEL_H * bulge;
+    const left = s.x.value + w / 2 - r.w / 2;
+    const transform = `translate3d(${left.toFixed(2)}px, ${r.y.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
+    const l = node(drop);
+    for (const el of l ? [p, l] : [p]) {
+      const width = `${r.w}px`;
+      if (el.style.width !== width) el.style.width = width;
+      el.style.height = `${r.h}px`;
+      el.style.transform = transform;
+    }
+    p.style.opacity = (1 - clear).toFixed(3);
+    if (l) l.style.opacity = clear.toFixed(3);
+    const row = p.parentElement;
+    if (row) {
+      if (lens && clear > 0.3 && held === null) row.dataset.lqTravel = '';
+      else delete row.dataset.lqTravel;
+    }
+  };
+  const kick = useFrameJob((dt) => {
+    const s = springs.current;
+    const r = target();
+    if (!s || !r || !node(pill)?.isConnected) return false;
+    s.x.step(dt);
+    s.w.step(dt);
+    const travelling = held === null && Math.abs(s.x.value - r.x) > r.w * ARRIVED;
+    s.open.target = held !== null || travelling ? 1 : 0;
+    s.open.step(dt);
+    const done = s.x.settled(100) && s.w.settled(100) && s.open.settled();
+    if (done) {
+      s.x.finish();
+      s.w.finish();
+      s.open.finish();
+    }
+    paint();
+    return !done;
+  });
+  const go = (jump: boolean) => {
+    const r = target();
+    if (!r) return;
+    if (!web) {
+      setStill(r);
+      return;
+    }
+    if (!springs.current) springs.current = { x: new Spring(r.x, SPRINGS.slide), w: new Spring(r.w, SPRINGS.slide), open: new Spring(0, SPRINGS.press) };
+    const s = springs.current;
+    s.x.target = r.x;
+    s.w.target = r.w;
+    if (jump || prefersReducedMotion()) {
+      s.x.finish();
+      s.w.finish();
+      s.open.set(0);
+      paint();
+      return;
+    }
+    kick();
+  };
+
+  // The first layout places it without motion; later changes of choice or hold glide.
+  const placed = useRef(false);
+  useLayoutEffect(() => {
+    if (placed.current) go(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [index, held]);
+  useEffect(
+    () => () => {
+      if (letGo.current) clearTimeout(letGo.current);
+    },
+    [],
+  );
+  useEffect(() => {
+    if (held === null) return;
+    // A press that turned into a scroll or left the row never gets its release.
+    const timer = setTimeout(() => setHeld(null), 1500);
+    return () => clearTimeout(timer);
+  }, [held]);
+
+  return {
+    pill,
+    drop,
+    /** Android: where the highlight sits (the web places it itself). */
+    still,
+    itemLayout: (i: number) => (e: LayoutChangeEvent) => {
+      const { x, y, width, height } = e.nativeEvent.layout;
+      rects.current[i] = { x, y, w: width, h: height };
+      if (i !== (held ?? index)) return;
+      go(!placed.current);
+      placed.current = true;
+    },
+    /** Hold an item: the highlight moves under it and opens over it. */
+    pressIn: (i: number) => {
+      if (letGo.current) clearTimeout(letGo.current);
+      setHeld(i);
+    },
+    // Let go a moment later, so the item the press chose has become the chosen one by then and the
+    // highlight doesn't start back toward the old one first.
+    pressOut: () => {
+      letGo.current = setTimeout(() => setHeld(null), 120);
+    },
+  };
+}

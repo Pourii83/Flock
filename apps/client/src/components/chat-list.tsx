@@ -17,6 +17,7 @@ import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
 import { clear, colors, fonts, isGlass, isTelegram, material, radius, tabBarRoom } from '@/theme';
 import { ConversationAvatar, MegaphoneIcon, isSavedConversation } from './avatar';
+import { TabItem } from './controls';
 import { Button, Chip, CHIP_HEIGHT, Icon, IconButton, PushPin, SearchBar, T, Tooltip, UnreadBadge } from './ui';
 import { VideoThumb } from './video-thumb';
 import { VoiceBar } from './voice-bar';
@@ -709,40 +710,9 @@ function FilterTabs({ tabs, active, onPick }: { tabs: { id: Filter; label: strin
   return (
     <View style={{ borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }}>
       <ChipRow desktop={false} cueHeight={TAB_HEIGHT} contentStyle={{ gap: 0, flexGrow: 1 }}>
-        {tabs.map((tab) => {
-          const on = tab.id === active;
-          return (
-            <Pressable
-              key={tab.id}
-              onPress={() => onPick(tab.id)}
-              accessibilityRole="tab"
-              accessibilityState={{ selected: on }}
-              style={({ hovered }: any) => ({
-                flexGrow: 1,
-                height: TAB_HEIGHT,
-                paddingHorizontal: 10,
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 6,
-                borderTopLeftRadius: radius.md,
-                borderTopRightRadius: radius.md,
-                backgroundColor: hovered && !on ? colors.surface : 'transparent',
-              })}>
-              <T variant="label" color={on ? colors.amberText : colors.textMuted} numberOfLines={1}>
-                {tab.label}
-              </T>
-              {!!tab.badge && <UnreadBadge count={tab.badge} style={{ minWidth: 18, height: 18, paddingHorizontal: 5 }} />}
-              {!tab.badge && !!tab.count && (
-                <T variant="labelSm" color={on ? colors.amberText : colors.textDim} style={{ fontVariant: ['tabular-nums'] }}>
-                  {num(tab.count)}
-                </T>
-              )}
-              {/* The underline sits on the row's hairline, so the active tab reads as part of it. */}
-              {on && <View style={{ position: 'absolute', start: 8, end: 8, bottom: 0, height: 2, borderRadius: 1, backgroundColor: colors.amber }} />}
-            </Pressable>
-          );
-        })}
+        {tabs.map((tab) => (
+          <TabItem key={tab.id} grow label={tab.label} count={tab.count} badge={tab.badge} selected={tab.id === active} onPress={() => onPick(tab.id)} />
+        ))}
       </ChipRow>
     </View>
   );
@@ -833,24 +803,18 @@ export function ChatList({
         />
       </Tooltip>
       <Tooltip label={t('New chat')} side="bottom" style={{ alignSelf: 'center' }}>
-        <Pressable
+        <IconButton
           ref={plusRef}
-          accessibilityRole="button"
-          accessibilityLabel={t('New chat')}
+          name="plus"
+          label={t('New chat')}
           onPress={openNewMenu}
-          style={({ pressed }: any) => ({
-            width: 38,
-            height: 38,
-            borderRadius: isTelegram() ? radius.pill : radius.lg,
-            alignItems: 'center',
-            justifyContent: 'center',
-            backgroundColor: colors.amber,
-            // Liquid Glass: tinted glass like the desktop "+" (user report: this one stayed flat).
-            ...material('tint'),
-            transform: [{ scale: pressed ? 0.94 : 1 }],
-          })}>
-          <Icon name="plus" size={19} color={colors.onAmber} />
-        </Pressable>
+          size={38}
+          iconSize={19}
+          color={colors.onAmber}
+          bg={colors.amber}
+          activeBg={colors.amber}
+          rounded={isTelegram() ? 'pill' : 'lg'}
+        />
       </Tooltip>
     </>
   );
@@ -912,24 +876,18 @@ export function ChatList({
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <SearchBar value={query} onChangeText={setQuery} onEscape={() => setQuery('')} placeholder={t('Search chats…')} style={{ flex: 1, height: 40 }} />
         <Tooltip label={t('New chat')} side="bottom" style={{ alignSelf: 'center' }}>
-          <Pressable
+          <IconButton
             ref={plusRef}
-            accessibilityRole="button"
-            accessibilityLabel={t('New chat')}
+            name="plus"
+            label={t('New chat')}
             onPress={openNewMenu}
-            style={({ pressed, hovered }: any) => ({
-              width: 40,
-              height: 40,
-              borderRadius: isTelegram() ? radius.pill : radius.lg,
-              alignItems: 'center',
-              justifyContent: 'center',
-              backgroundColor: colors.amber,
-              ...material('tint'),
-              opacity: hovered ? 0.9 : 1,
-              transform: [{ scale: pressed ? 0.94 : 1 }],
-            })}>
-            <Icon name="plus" size={19} color={colors.onAmber} />
-          </Pressable>
+            size={40}
+            iconSize={19}
+            color={colors.onAmber}
+            bg={colors.amber}
+            activeBg={colors.amber}
+            rounded={isTelegram() ? 'pill' : 'lg'}
+          />
         </Tooltip>
       </View>
       {/* Liquid Glass & Telegram use pill filters; Classic keeps underlined text tabs. */}

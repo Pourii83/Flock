@@ -1,0 +1,114 @@
+import type { ReactNode } from 'react';
+import { Platform, Pressable, View, type TextStyle } from 'react-native';
+
+import { colors, isGlass, liquidFull, material, radius } from '@/theme';
+import { Icon, T, type IconName } from '../ui';
+import { useSlidingHighlight } from './sliding';
+
+export type SegmentOption<V extends string> = { value: V; label: string; icon?: IconName; labelStyle?: TextStyle };
+
+/**
+ * A row of mutually exclusive choices in one capsule (language, noise cancellation, upload size):
+ * one accent pill slides to the chosen segment. In Liquid Glass Full a clear lens rides with it and
+ * opens over a held segment. `fit` sizes the capsule to its content instead of filling the row.
+ */
+export function Segmented<V extends string>({
+  options,
+  value,
+  onChange,
+  leading,
+  fit,
+  size = 'md',
+  label,
+}: {
+  options: SegmentOption<V>[];
+  value: V;
+  onChange: (value: V) => void;
+  /** Something before the first segment, e.g. an icon. */
+  leading?: ReactNode;
+  fit?: boolean;
+  size?: 'sm' | 'md';
+  label?: string;
+}) {
+  const glass = isGlass();
+  const lens = glass && Platform.OS === 'web' && liquidFull();
+  // A value none of the segments stands for (a custom size typed elsewhere) lights none of them.
+  const chosen = options.findIndex((o) => o.value === value);
+  const { pill, drop, still, itemLayout, pressIn, pressOut } = useSlidingHighlight(Math.max(0, chosen), { lens });
+  const web = Platform.OS === 'web';
+  const highlight = {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    borderRadius: radius.pill,
+    ...(web ? { willChange: 'transform, width' } : still ? { left: still.x, top: still.y, width: still.w, height: still.h } : { opacity: 0 }),
+  } as const;
+  return (
+    <View
+      accessibilityRole="radiogroup"
+      accessibilityLabel={label}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 4,
+        padding: 4,
+        borderRadius: radius.pill,
+        backgroundColor: colors.surface,
+        borderWidth: 1,
+        borderColor: colors.surfaceHigh,
+        alignSelf: fit ? 'center' : 'stretch',
+      }}>
+      <View
+        ref={pill}
+        pointerEvents="none"
+        style={[highlight as object, { backgroundColor: colors.amber, ...material('tint') }, chosen < 0 ? { display: 'none' } : null]}
+      />
+      {leading}
+      {options.map((o, i) => {
+        const active = i === chosen;
+        return (
+          <Pressable
+            key={o.value}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: active }}
+            accessibilityLabel={o.label}
+            onLayout={itemLayout(i)}
+            onPress={() => {
+              if (!active) onChange(o.value);
+            }}
+            onPressIn={lens ? () => pressIn(i) : undefined}
+            onPressOut={lens ? pressOut : undefined}
+            {...({ dataSet: active ? { lqChosen: 'true' } : {} } as object)}
+            style={({ hovered }: any) => ({
+              // What the chosen label turns to while clear glass travels over it.
+              ...({ '--lq-rest': colors.text } as object),
+              // Equal parts whatever the label length: the chosen one must not grow.
+              ...(fit ? {} : { flex: 1, flexBasis: 0, minWidth: 0 }),
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 6,
+              paddingHorizontal: fit ? 16 : 8,
+              paddingVertical: size === 'sm' ? 6 : 10,
+              borderRadius: radius.pill,
+              backgroundColor: hovered && !active ? colors.surfaceHigh : 'transparent',
+              ...(web ? ({ transition: 'background-color 160ms ease' } as object) : {}),
+            })}>
+            {o.icon && <Icon name={o.icon} size={15} color={active ? colors.onAmber : colors.textMuted} />}
+            <T
+              variant="labelLg"
+              color={active ? colors.onAmber : colors.text}
+              numberOfLines={2}
+              style={[{ textAlign: 'center', fontSize: 14, lineHeight: 19 }, web ? ({ transition: 'color 200ms ease' } as object) : null, o.labelStyle]}>
+              {o.label}
+            </T>
+          </Pressable>
+        );
+      })}
+      {lens && (
+        // Above the segments, so its rim bends their labels.
+        <View ref={drop} pointerEvents="none" style={[highlight as object, { opacity: 0, backgroundColor: 'rgba(255, 255, 255, 0.04)', ...material('drop') }]} />
+      )}
+    </View>
+  );
+}

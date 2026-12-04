@@ -1,12 +1,12 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { Platform, Pressable, View, useWindowDimensions } from 'react-native';
+import { Platform, View, useWindowDimensions } from 'react-native';
 
 import { num, t } from '@/lib/i18n';
 import { markRemount } from '@/lib/settings-scroll';
-import { colors, getAccent, getGlassOpacity, getReduceTransparency, getThemeMode, getThemeStyle, glassControl, radius, setGlassOpacity, setReduceTransparency, setThemeStyle, systemReducesTransparency, type ThemeStyle, wallpaper, wallpaperImage } from '@/theme';
-import { Slider } from './slider';
-import { Icon, T, Toggle, type IconName } from './ui';
+import { colors, getAccent, getGlassOpacity, getGlassQuality, getReduceTransparency, setGlassQuality, type GlassQuality, getThemeMode, getThemeStyle, radius, setGlassOpacity, setReduceTransparency, setThemeStyle, systemReducesTransparency, type ThemeStyle, wallpaper, wallpaperImage } from '@/theme';
+import { ChoiceCard, RadioList, Slider, SwitchRow } from './controls';
+import { Icon, T, type IconName } from './ui';
 
 const OPTIONS: { value: ThemeStyle; label: string; hint: string; icon: IconName; tag: string }[] = [
   { value: 'classic', label: 'Flock', hint: 'Solid slate surfaces, calm and sharp', icon: 'square', tag: 'Solid' },
@@ -97,31 +97,39 @@ function Mini({ style }: { style: ThemeStyle }) {
 }
 
 /** A switch row like the notification settings. */
-export function SwitchRow({ label, description, value, onChange }: { label: string; description: string; value: boolean; onChange: (next: boolean) => void }) {
+const QUALITIES: { value: GlassQuality; label: string; description: string }[] = [
+  {
+    value: 'lite',
+    label: 'Lite',
+    description: 'Frosted glass with a shiny rim, without heavy effects or animations. Smooth on phones and older computers.',
+  },
+  {
+    value: 'full',
+    label: 'Full',
+    description:
+      'The edges of the glass bend what is behind them like real glass, a light follows your mouse, and buttons squish and bounce when pressed. Needs a stronger graphics card; the bending shows in Chrome, Edge and the desktop app.',
+  },
+];
+
+/** Liquid Glass's two qualities as radio rows (web only: the Android app has neither). */
+function QualityPicker() {
+  const [value, setValue] = useState(getGlassQuality());
   return (
-    <Pressable
-      accessibilityRole="switch"
-      accessibilityLabel={label}
-      accessibilityState={{ checked: value }}
-      onPress={() => onChange(!value)}
-      style={({ hovered }: any) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 14,
-        padding: 12,
-        borderRadius: radius.lg,
-        borderWidth: 1,
-        borderColor: colors.border,
-        backgroundColor: hovered ? colors.surfaceHigh : colors.well,
-      })}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <T variant="labelLg">{label}</T>
-        <T variant="bodySm" color={colors.textMuted}>
-          {description}
-        </T>
+    <View style={{ gap: 2, padding: 12, paddingBottom: 6, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.well }}>
+      <T variant="labelLg">{t('Liquid effect')}</T>
+      <View style={{ marginTop: 4 }}>
+        <RadioList
+          label={t('Liquid effect')}
+          options={QUALITIES.map((o) => ({ value: o.value, label: t(o.label), description: t(o.description) }))}
+          value={value}
+          onChange={(next) => {
+            setValue(next);
+            // The mark springs in first; then the app repaints with the new glass.
+            setTimeout(() => repaint(() => setGlassQuality(next)), 200);
+          }}
+        />
       </View>
-      <Toggle value={value} />
-    </Pressable>
+    </View>
   );
 }
 
@@ -171,26 +179,17 @@ export function StylePicker() {
             </T>
           );
           return (
-            <Pressable
+            <ChoiceCard
               key={o.value}
-              accessibilityRole="radio"
-              accessibilityLabel={t(o.label)}
-              accessibilityHint={t(o.hint)}
-              accessibilityState={{ selected: active }}
+              label={t(o.label)}
+              hint={t(o.hint)}
+              selected={active}
               onPress={() => {
                 if (active) return;
                 setValue(o.value);
                 repaint(() => setThemeStyle(o.value));
               }}
-              style={({ hovered }: any) => ({
-                ...(compact ? { flexDirection: 'row', alignItems: 'center', gap: 12 } : { flex: 1, flexBasis: 0, minWidth: 0, gap: 8 }),
-                padding: 8,
-                borderRadius: radius.lg,
-                borderWidth: 1.5,
-                borderColor: active ? colors.amber : hovered ? colors.surfaceHighest : colors.border,
-                backgroundColor: active ? colors.amberTint : colors.well,
-                ...glassControl(active || hovered ? colors.surface : 'transparent'),
-              })}>
+              style={compact ? { flexDirection: 'row', alignItems: 'center', gap: 12 } : { flex: 1, flexBasis: 0, minWidth: 0 }}>
               <View
                 style={{
                   ...(compact ? { width: 96, height: 72 } : { height: 96 }),
@@ -212,13 +211,14 @@ export function StylePicker() {
                   <View style={{ marginTop: -4 }}>{hint}</View>
                 </>
               )}
-            </Pressable>
+            </ChoiceCard>
           );
         })}
       </View>
       {value === 'glass' && (
         <>
           <SwitchRow
+            framed
             label={t('Reduce transparency')}
             description={
               forced
@@ -261,7 +261,8 @@ export function StylePicker() {
                 onCommit={(f) => {
                   const next = Math.round((MIN_OPACITY + f * (MAX_OPACITY - MIN_OPACITY)) * 100) / 100;
                   setOpacity(next);
-                  repaint(() => setGlassOpacity(next));
+                  // The app repaints once the thumb has sprung back into its pill, not under it.
+                  setTimeout(() => repaint(() => setGlassOpacity(next)), 450);
                 }}
               />
               <T variant="bodySm" color={colors.textMuted}>
@@ -269,6 +270,7 @@ export function StylePicker() {
               </T>
             </View>
           )}
+          {!solid && !forced && Platform.OS === 'web' && <QualityPicker />}
         </>
       )}
     </View>

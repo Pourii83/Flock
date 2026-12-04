@@ -10,12 +10,13 @@ import { Avatar } from '@/components/avatar';
 import { ColorPicker, ColorWheel } from '@/components/color-picker';
 import { LanguagePicker } from '@/components/language-picker';
 import { NoisePicker } from '@/components/noise-picker';
-import { StylePicker, SwitchRow } from '@/components/style-picker';
+import { StylePicker } from '@/components/style-picker';
+import { ChoiceChip, RadioList, SwitchRow } from '@/components/controls';
 import { ThemePicker } from '@/components/theme-picker';
 import { MobileHeader } from '@/components/shell';
 import { SidebarPane } from '@/components/sidebar-pane';
 import { clearVideoThumbCache } from '@/components/video-thumb';
-import { Button, Card, Icon, SectionLabel, T, Toggle, noOutline, type IconName } from '@/components/ui';
+import { Button, Icon, T, noOutline, type IconName } from '@/components/ui';
 import { useIsWide } from '@/hooks/use-layout';
 import { ServerField, useServerField } from '@/components/server-field';
 import { useBranding } from '@/lib/brand';
@@ -341,52 +342,8 @@ function AndroidDelivery() {
       <T variant="bodySm" color={colors.textMuted}>
         {t('When Flock is closed, notifications reach this phone in the way you choose here.')}
       </T>
-      <View accessibilityRole="radiogroup" style={{ gap: 2, marginTop: 4 }}>
-        {options.map((o) => {
-          const active = o.value === mode;
-          return (
-            <Pressable
-              key={o.value}
-              accessibilityRole="radio"
-              accessibilityState={{ selected: active }}
-              accessibilityLabel={o.label}
-              onPress={() => setNotifySetting('delivery', o.value)}
-              style={({ hovered }: any) => ({
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-                paddingHorizontal: 10,
-                marginHorizontal: -10,
-                paddingVertical: 12,
-                borderRadius: radius.md,
-                backgroundColor: hovered ? colors.surfaceHigh : 'transparent',
-              })}>
-              <View style={{ flex: 1, gap: 2 }}>
-                <T variant="labelLg">{o.label}</T>
-                <T variant="bodySm" color={colors.textMuted}>
-                  {o.description}
-                </T>
-                {o.note && (
-                  <T variant="bodySm" color={colors.amberText}>
-                    {o.note}
-                  </T>
-                )}
-              </View>
-              <View
-                style={{
-                  width: 22,
-                  height: 22,
-                  borderRadius: 11,
-                  borderWidth: 2,
-                  borderColor: active ? colors.amber : colors.textDim,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}>
-                {active && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.amber }} />}
-              </View>
-            </Pressable>
-          );
-        })}
+      <View style={{ marginTop: 4 }}>
+        <RadioList label={t('How notifications arrive')} options={options} value={mode} onChange={(next) => setNotifySetting('delivery', next)} />
       </View>
       {settings.messages && mode !== 'off' && live ? (
         <T variant="bodySm" color={liveColor}>
@@ -417,32 +374,7 @@ function NotificationSettings() {
     return () => sub.remove();
   }, []);
   const row = (key: 'messages' | 'preview' | 'meetings', label: string, description: string, disabled = false) => (
-    <Pressable
-      key={key}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: settings[key], disabled }}
-      accessibilityLabel={label}
-      disabled={disabled}
-      onPress={() => setNotifySetting(key, !settings[key])}
-      style={({ hovered }: any) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 12,
-        paddingHorizontal: 10,
-        marginHorizontal: -10,
-        paddingVertical: 12,
-        borderRadius: radius.md,
-        opacity: disabled ? 0.5 : 1,
-        backgroundColor: hovered ? colors.surfaceHigh : 'transparent',
-      })}>
-      <View style={{ flex: 1, gap: 2 }}>
-        <T variant="labelLg">{label}</T>
-        <T variant="bodySm" color={colors.textMuted}>
-          {description}
-        </T>
-      </View>
-      <Toggle value={settings[key]} />
-    </Pressable>
+    <SwitchRow key={key} label={label} description={description} value={settings[key]} disabled={disabled} onChange={(next) => setNotifySetting(key, next)} />
   );
   return (
     <View>
@@ -521,6 +453,7 @@ function SwipeLoopSetting() {
   const loop = useSwipeLoop();
   return (
     <SwitchRow
+      framed
       label={t('Swipe between tabs in a loop')}
       description={t('Swipe left or right over the chat list to change tabs; with this on, the last tab leads back to the first.')}
       value={loop}
@@ -535,12 +468,14 @@ function AutoDownloadSettings() {
   return (
     <View style={{ gap: 10 }}>
       <SwitchRow
+        framed
         label={t('Auto-download photos')}
         description={t('Load photos in chats automatically. Turn off to tap before downloading.')}
         value={photos}
         onChange={(next) => void setAutoDownloadPhotos(next)}
       />
       <SwitchRow
+        framed
         label={t('Auto-download videos')}
         description={t('Load video previews in chats automatically. Turn off to tap before downloading.')}
         value={videos}
@@ -589,33 +524,9 @@ function CacheSettings() {
         </T>
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {CACHE_CATEGORIES.map((cat) => {
-          const on = selected[cat.key];
-          return (
-            <Pressable
-              key={cat.key}
-              onPress={() => toggle(cat.key)}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: on }}
-              accessibilityLabel={t(cat.label)}
-              style={({ hovered }: any) => ({
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 6,
-                paddingHorizontal: 12,
-                paddingVertical: 7,
-                borderRadius: radius.pill,
-                borderWidth: 1,
-                borderColor: on ? colors.amber : colors.border,
-                backgroundColor: on ? colors.amberTint : hovered ? colors.surfaceHigh : colors.surface,
-              })}>
-              <Icon name={on ? 'check-square' : cat.icon} size={15} color={on ? colors.amberText : colors.textMuted} />
-              <T variant="label" color={on ? colors.amberText : colors.text}>
-                {t(cat.label)}
-              </T>
-            </Pressable>
-          );
-        })}
+        {CACHE_CATEGORIES.map((cat) => (
+          <ChoiceChip key={cat.key} kind="checkbox" icon={cat.icon} label={t(cat.label)} selected={selected[cat.key]} onPress={() => toggle(cat.key)} />
+        ))}
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
         <Button title={t('Clear selected cache')} icon="trash-2" variant="danger" size="sm" loading={clearing} disabled={!anySelected} onPress={() => void clear()} />

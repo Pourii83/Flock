@@ -18,8 +18,9 @@ import {
   saveStartMuted,
   saveStartSpeakerMuted,
 } from '@/state/calls';
-import { colors, nestedRadius, radius } from '@/theme';
+import { colors, radius } from '@/theme';
 import { LevelMeter } from './call/level-meter';
+import { OptionList } from './controls';
 import { Button, Icon, T } from './ui';
 
 type Kind = 'input' | 'output';
@@ -320,50 +321,18 @@ export function JoinAudio({ joining }: { joining: boolean }) {
         )}
         {isOpen && (
           <>
-            <View
-              accessibilityRole="radiogroup"
-              accessibilityLabel={kind === 'input' ? t('Microphone') : t('Speaker')}
-              style={{
-                padding: 4,
-                borderRadius: radius.lg,
-                backgroundColor: colors.well,
-                borderWidth: 1,
-                borderColor: colors.surfaceHigh,
-              }}>
-              {(list.length ? list : [{ id: 'default', label: t('System default'), kind }]).map((device) => {
-                const on = device.id === chosen(kind);
-                return (
-                  <Pressable
-                    key={device.id}
-                    onPress={() => pick(kind, device.id)}
-                    accessibilityRole="radio"
-                    accessibilityLabel={device.label}
-                    aria-checked={on}
-                    style={({ hovered }: any) => ({
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      gap: 10,
-                      paddingHorizontal: 10,
-                      paddingVertical: 9,
-                      borderRadius: nestedRadius(radius.lg, 5),
-                      backgroundColor: on ? colors.amberTint : hovered ? colors.surfaceHigh : 'transparent',
-                    })}>
-                    <Icon name={on ? 'check' : glyph} size={16} color={on ? colors.amberText : colors.textMuted} />
-                    <T
-                      variant="body"
-                      numberOfLines={1}
-                      color={on ? colors.amberText : colors.text}
-                      style={{ flex: 1, minWidth: 0 }}>
-                      {device.label}
-                    </T>
-                    {kind === 'input' && (
-                      // Every microphone in the open list is live, so they can be compared by eye.
-                      <LevelMeter stream={streams[device.id] ?? null} height={24} width={4} />
-                    )}
-                  </Pressable>
-                );
-              })}
-            </View>
+            <OptionList
+              label={kind === 'input' ? t('Microphone') : t('Speaker')}
+              options={(list.length ? list : [{ id: 'default', label: t('System default'), kind }]).map((device) => ({
+                value: device.id,
+                label: device.label,
+                icon: glyph,
+                // Every microphone in the open list is live, so they can be compared by eye.
+                trailing: kind === 'input' ? <LevelMeter stream={streams[device.id] ?? null} height={24} width={4} /> : undefined,
+              }))}
+              value={chosen(kind)}
+              onChange={(id) => pick(kind, id)}
+            />
             {kind === 'input' && (
               <T variant="bodySm" color={colors.textMuted}>
                 {t('Speak and watch the bars to compare microphones.')}
