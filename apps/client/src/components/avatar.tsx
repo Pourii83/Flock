@@ -51,22 +51,22 @@ export function Avatar({
     </View>
   );
   return (
-    <View style={[{ width: ring ? size + 8 : size, height: ring ? size + 8 : size }, style]}>
-      {ring ? (
+    <View style={[{ width: ring ? size + 8 : size, height: ring ? size + 8 : size, alignItems: 'center', justifyContent: 'center' }, style]}>
+      {inner}
+      {ring && (
         <View
+          pointerEvents="none"
           style={{
+            position: 'absolute',
+            top: 0,
+            left: 0,
             width: size + 8,
             height: size + 8,
             borderRadius: (size + 8) / 2,
             borderWidth: 2,
             borderColor: ring,
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}>
-          {inner}
-        </View>
-      ) : (
-        inner
+          }}
+        />
       )}
       {showPresence && user?.online && (
         <View

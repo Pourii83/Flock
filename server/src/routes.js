@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { allow, icePerIdentity, loginFailsPerIp, loginFailsPerUser, messagesPerUser, registerPerIp, rejectIfBlocked, roomsPerUser, throttle, uploadsPerUser, writesPerUser } from './ratelimit.js';
+import { allow, icePerIdentity, loginFailsPerIp, loginFailsPerUser, messagesPerUser, registerPerIp, rejectIfBlocked, roomsPerUser, SLOW_DOWN, throttle, uploadsPerUser, writesPerUser } from './ratelimit.js';
 import { checkPassword, hashPassword, requireAuth, revokeSessions, signFileLink, signGuestToken, signToken, verifyFileLink, verifyGuestToken, verifySession } from './auth.js';
 import { deleteAvatar, saveAvatar } from './avatars.js';
-import { copyStoredFile, deleteStoredFile, receiveFile, safeMimeType, storedFilePath } from './files.js';
+import { copyStoredFile, decodeFilename, deleteStoredFile, receiveFile, safeMimeType, storedFilePath } from './files.js';
 import { getSettings, MAIN_REPO_URL, updateSettings } from './settings.js';
 import { serverUsage } from './usage.js';
 import { installedVersion, releaseNotes, releaseNotesFa } from './version.js';
@@ -29,7 +29,7 @@ export function createRouter(realtime) {
   // Also tells the apps the server's limits.
   r.get('/health', (_req, res) => {
     const s = getSettings();
-    res.json({ ok: true, maxUploadMb: s.maxUploadMb, allowRegistration: s.allowRegistration });
+    res.json({ ok: true, maxUploadMb: s.maxUploadMb, maxUploadFiles: s.maxUploadFiles, allowRegistration: s.allowRegistration });
   });
 
   // Public branding: the admin's app name, project link and the installed version.
@@ -148,7 +148,8 @@ export function createRouter(realtime) {
   // Signed link (see POST /files/:messageId/link): lets a <video> stream with Range requests.
   r.get('/f/:messageId', async (req, res) => {
     if (!verifyFileLink(req.params.messageId, req.query.e, req.query.s)) return res.status(403).json({ error: 'This link has expired' });
-    await sendAttachment(res, await repo.getAttachmentById(req.params.messageId));
+    const idx = Math.max(0, Math.trunc(Number(req.query.i) || 0));
+    await sendAttachment(res, await repo.getAttachmentById(req.params.messageId, idx));
   });
 
   r.use(requireAuth);
@@ -389,6 +390,49 @@ export function createRouter(realtime) {
     res.json({ messageId: message.id, reactions });
   });
 
+  /** Copies every attachment (single or multi-item) for forwarding/saving; cleans up on partial failure. */
+  async function copyMessageAttachments(src) {
+    const items = Array.isArray(src.attachment_items) && src.attachment_items.length > 0 ? src.attachment_items : null;
+    if (items) {
+      const copied = [];
+      for (const item of items) {
+        const live = repo.fileLive({ attachment_path: item.path, attachment_expires_at: item.expiresAt ?? src.attachment_expires_at });
+        const pathCopy = live ? await copyStoredFile(item.path) : null;
+        if (!pathCopy) {
+          for (const c of copied) await deleteStoredFile(c.path);
+          return null;
+        }
+        copied.push({ ...item, path: pathCopy });
+      }
+      return { attachment: { ...copied[0], waveform: src.attachment_waveform, durationMs: src.attachment_duration_ms }, attachments: copied };
+    }
+    if (!src.attachment_name) return { attachment: null, attachments: null };
+    const live = repo.fileLive(src);
+    const copy = live ? await copyStoredFile(src.attachment_path) : null;
+    if (!copy) return null;
+    return {
+      attachment: {
+        name: src.attachment_name,
+        mimeType: src.attachment_mime,
+        size: src.attachment_size,
+        path: copy,
+        expiresAt: src.attachment_expires_at,
+        waveform: src.attachment_waveform,
+        durationMs: src.attachment_duration_ms,
+      },
+      attachments: null,
+    };
+  }
+
+  async function removeStoredAttachments(row) {
+    const paths = new Set();
+    if (row?.attachment_path) paths.add(row.attachment_path);
+    if (Array.isArray(row?.attachment_items)) {
+      for (const item of row.attachment_items) if (item?.path) paths.add(item.path);
+    }
+    for (const p of paths) await deleteStoredFile(p);
+  }
+
   // Copies a message into my Saved Messages, noting who it came from.
   r.post('/messages/:messageId/save', async (req, res) => {
     const src = await visibleMessage(req, res);
@@ -400,24 +444,20 @@ export function createRouter(realtime) {
     const { id, created } = await repo.getOrCreateSaved(req.userId);
     if (created) await realtime.notifyConversation(id);
     const sender = await repo.getUserRow(src.sender_id);
-    let attachment = null;
-    if (src.attachment_name) {
-      const live = repo.fileLive(src);
-      const copy = live ? await copyStoredFile(src.attachment_path) : null;
-      if (!copy) return res.status(410).json({ error: 'File expired' });
-      attachment = { name: src.attachment_name, mimeType: src.attachment_mime, size: src.attachment_size, path: copy, expiresAt: src.attachment_expires_at, waveform: src.attachment_waveform, durationMs: src.attachment_duration_ms };
-    }
+    const copied = await copyMessageAttachments(src);
+    if (!copied) return res.status(410).json({ error: 'File expired' });
     try {
       const message = await repo.addMessage(id, req.userId, {
         kind: src.kind,
         body: src.body,
-        attachment,
+        attachment: copied.attachment,
+        attachments: copied.attachments,
         forwardedFrom: src.forwarded_from ?? sender?.display_name ?? '',
       });
       await realtime.notifyMessage(message);
       res.status(201).json(message);
     } catch (error) {
-      if (attachment) await deleteStoredFile(attachment.path);
+      await removeStoredAttachments({ attachment_path: copied.attachment?.path, attachment_items: copied.attachments });
       throw error;
     }
   });
@@ -464,7 +504,7 @@ export function createRouter(realtime) {
     }
     const deleted = await repo.deleteMessage(message.id);
     if (!deleted) return res.status(404).json({ error: 'Message not found' });
-    if (deleted.attachment_path) await deleteStoredFile(deleted.attachment_path);
+    await removeStoredAttachments(deleted);
     await realtime.notifyMessageDeleted(message.conversation_id, message.id);
     res.json({ ok: true, messageId: message.id });
   });
@@ -481,25 +521,21 @@ export function createRouter(realtime) {
     if (await postingBlocked(targetId, req.userId)) return res.status(403).json({ error: CHANNEL_READ_ONLY });
     if (await repo.directBlocked(targetId, req.userId)) return res.status(403).json({ error: await blockedError(targetId, req.userId) });
     if (srcConv?.secret || targetConv.secret) return res.status(400).json({ error: 'Forwarding is not available in secret chats' });
-    let attachment = null;
-    if (src.attachment_name) {
-      const live = repo.fileLive(src);
-      const copy = live ? await copyStoredFile(src.attachment_path) : null;
-      if (!copy) return res.status(410).json({ error: 'File expired' });
-      attachment = { name: src.attachment_name, mimeType: src.attachment_mime, size: src.attachment_size, path: copy, expiresAt: src.attachment_expires_at, waveform: src.attachment_waveform, durationMs: src.attachment_duration_ms };
-    }
+    const copied = await copyMessageAttachments(src);
+    if (!copied) return res.status(410).json({ error: 'File expired' });
     const sender = await repo.getUserRow(src.sender_id);
     try {
       const message = await repo.addMessage(targetId, req.userId, {
         kind: src.kind,
         body: src.body,
-        attachment,
+        attachment: copied.attachment,
+        attachments: copied.attachments,
         forwardedFrom: src.forwarded_from ?? sender?.display_name ?? '',
       });
       await realtime.notifyMessage(message);
       res.status(201).json(message);
     } catch (error) {
-      if (attachment) await deleteStoredFile(attachment.path);
+      await removeStoredAttachments({ attachment_path: copied.attachment?.path, attachment_items: copied.attachments });
       throw error;
     }
   });
@@ -660,70 +696,106 @@ export function createRouter(realtime) {
   });
 
   r.post('/conversations/:id/files', member, throttle(messagesPerUser), throttle(uploadsPerUser), receiveFile, async (req, res) => {
+    const uploaded = req.filesList?.length ? req.filesList : req.file ? [req.file] : [];
+    const cleanupUploaded = async () => {
+      for (const f of uploaded) await deleteStoredFile(f.filename);
+    };
     if (await postingBlocked(req.params.id, req.userId)) {
-      if (req.file) await deleteStoredFile(req.file.filename);
+      await cleanupUploaded();
       return res.status(403).json({ error: CHANNEL_READ_ONLY });
     }
     if (await repo.directBlocked(req.params.id, req.userId)) {
-      if (req.file) await deleteStoredFile(req.file.filename);
+      await cleanupUploaded();
       return res.status(403).json({ error: await blockedError(req.params.id, req.userId) });
     }
-    if (!req.file) return res.status(400).json({ error: 'Choose a file to upload' });
+    if (!uploaded.length) return res.status(400).json({ error: 'Choose a file to upload' });
+    // The throttle above counted this request once; every further file in an album counts too, so an
+    // album can't carry more uploads than sending the files one by one would.
+    for (let i = 1; i < uploaded.length; i++) {
+      if (uploadsPerUser.blockedFor(req.userId)) {
+        await cleanupUploaded();
+        return rejectIfBlocked(res, uploadsPerUser.blockedFor(req.userId), SLOW_DOWN);
+      }
+      uploadsPerUser.hit(req.userId);
+    }
     // Secret chats: the file arrives already encrypted on the sender's device. Its name, type, size
     // and caption travel inside `sealed` (encrypted like a text message); the server stores bytes
     // it can't read and never learns what they are.
     let sealed = null;
     if ((await repo.getSecretState(req.params.id))?.secret) {
-      if (req.file.size > SECRET_FILE_MAX_MB * 1024 * 1024) {
-        await deleteStoredFile(req.file.filename);
+      // Each secret file carries its own sealed key and caption, so it travels as its own message.
+      if (uploaded.length > 1) {
+        await cleanupUploaded();
+        return res.status(400).json({ error: 'Secret chats send one file per message' });
+      }
+      if (uploaded[0].size > SECRET_FILE_MAX_MB * 1024 * 1024) {
+        await cleanupUploaded();
         return res.status(413).json({ error: 'Files in secret chats can be up to 50 MB' });
       }
       const checked = await messageText(req.params.id, req.body?.sealed);
       if (checked.error) {
-        await deleteStoredFile(req.file.filename);
+        await cleanupUploaded();
         return res.status(checked.error.status).json({ error: checked.error.message });
       }
       sealed = checked.body;
     }
+    let clientNames = [];
+    if (typeof req.body?.fileNames === 'string') {
+      try {
+        const parsed = JSON.parse(req.body.fileNames);
+        if (Array.isArray(parsed)) clientNames = parsed.map((x) => (typeof x === 'string' ? x.trim() : ''));
+      } catch {}
+    } else if (typeof req.body?.fileName === 'string' && req.body.fileName.trim()) {
+      clientNames = [req.body.fileName.trim()];
+    }
     const retention = getSettings().fileRetentionDays;
-    const name = sealed ? 'sealed.bin' : req.file.originalname.slice(0, 255) || 'File';
+    const expiresAt = retention > 0 ? Date.now() + retention * 24 * 60 * 60 * 1000 : null;
+    const items = (sealed ? [uploaded[0]] : uploaded).map((f, idx) => {
+      const rawName = sealed ? 'sealed.bin' : clientNames[idx] || decodeFilename(f.originalname);
+      return {
+        name: rawName.slice(0, 255) || 'File',
+        mimeType: sealed ? 'application/octet-stream' : safeMimeType(f.mimetype),
+        size: f.size,
+        path: f.filename,
+        expiresAt,
+      };
+    });
+    const first = items[0];
     // An optional caption becomes the message text; without one the file name is shown.
     const caption = String(req.body?.caption ?? '').trim().slice(0, 4000);
     try {
       const message = await repo.addMessage(req.params.id, req.userId, {
         kind: 'file',
-        body: sealed ?? (caption || name),
+        body: sealed ?? (caption || first.name),
         replyToId: req.body?.replyToId,
         attachment: {
-          name,
-          mimeType: sealed ? 'application/octet-stream' : safeMimeType(req.file.mimetype),
+          ...first,
           // Voice messages: the bars the sender's device measured (secret chats keep them sealed).
           waveform: !sealed && /^[0-9a-v]{8,128}$/.test(String(req.body?.waveform ?? '')) ? req.body.waveform : null,
           durationMs: !sealed && Number.isInteger(Number(req.body?.durationMs)) && Number(req.body.durationMs) > 0 && Number(req.body.durationMs) <= 6 * 3600_000 ? Number(req.body.durationMs) : null,
-          size: req.file.size,
-          path: req.file.filename,
-          // 0 days: no expiry, the hourly cleanup never removes it.
-          expiresAt: retention > 0 ? Date.now() + retention * 24 * 60 * 60 * 1000 : null,
         },
+        attachments: items.length > 1 ? items : null,
       });
       await realtime.notifyMessage(message);
       res.status(201).json(message);
     } catch (error) {
-      await deleteStoredFile(req.file.filename);
+      await cleanupUploaded();
       throw error;
     }
   });
 
   r.get('/files/:messageId', async (req, res) => {
-    await sendAttachment(res, await repo.getAttachment(req.params.messageId, req.userId));
+    const idx = Math.max(0, Math.trunc(Number(req.query.i) || 0));
+    await sendAttachment(res, await repo.getAttachment(req.params.messageId, req.userId, idx));
   });
 
   // A short-lived signed link to a file I can see, for streaming it in a <video>.
   r.post('/files/:messageId/link', async (req, res) => {
-    const attachment = await repo.getAttachment(req.params.messageId, req.userId);
+    const idx = Math.max(0, Math.trunc(Number(req.query.i) || 0));
+    const attachment = await repo.getAttachment(req.params.messageId, req.userId, idx);
     if (!attachment) return res.status(404).json({ error: 'File not found' });
     const { exp, sig } = signFileLink(req.params.messageId);
-    res.json({ url: `/api/f/${req.params.messageId}?e=${exp}&s=${sig}` });
+    res.json({ url: `/api/f/${req.params.messageId}?e=${exp}&s=${sig}${idx > 0 ? `&i=${idx}` : ''}` });
   });
 
   // ---------- Web Push (notifications while Flock is closed) ----------
@@ -858,7 +930,7 @@ export function createRouter(realtime) {
     const { name, description } = req.body || {};
     const nextName = typeof name === 'string' ? name.trim().slice(0, 80) : undefined;
     if (nextName === '') return res.status(400).json({ error: 'Group name cannot be empty' });
-    const nextDesc = typeof description === 'string' ? description.trim().slice(0, 500) : undefined;
+    const nextDesc = typeof description === 'string' ? description.trim().slice(0, 256) : undefined;
     await repo.updateGroupInfo(req.group.id, { name: nextName, description: nextDesc });
     if (nextName && nextName !== req.group.name) await systemMessage(req.group.id, req.userId, { e: 'renamed', name: nextName });
     if (nextDesc !== undefined && nextDesc !== req.group.description) await systemMessage(req.group.id, req.userId, { e: 'description' });

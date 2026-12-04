@@ -1,7 +1,7 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { SidebarPane } from '@/components/sidebar-pane';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ChatList } from '@/components/chat-list';
@@ -9,6 +9,7 @@ import { ChatThread } from '@/components/chat-thread';
 import { ContactPanel } from '@/components/contact-panel';
 import { EmptyStage } from '@/components/empty-state';
 import { useIsWide, useShowDetailsPanel } from '@/hooks/use-layout';
+import { requestScrollToBottom } from '@/lib/jump';
 import { useChat } from '@/state/chat-store';
 import { colors, floatingPane } from '@/theme';
 import { t } from '@/lib/i18n';
@@ -35,6 +36,18 @@ export default function ChatsScreen() {
     if (wide && loaded && selectedId && !conversations.some((c) => c.id === selectedId)) router.setParams({ c: undefined });
   }, [wide, loaded, selectedId, conversations]);
 
+  // Desktop/web: Escape closes the currently open chat (unless a modal, menu, search, or selection handled it first).
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !wide || !selectedId || typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented) return;
+      if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return;
+      router.setParams({ c: undefined });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [wide, selectedId]);
+
   const newChat = () => router.push('/new-chat');
 
   if (!wide) {
@@ -51,7 +64,15 @@ export default function ChatsScreen() {
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <View style={{ flex: 1, flexDirection: 'row' }}>
         <SidebarPane>
-          <ChatList variant="desktop" selectedId={selected} onOpen={(c) => router.setParams({ c: c.id })} onNewChat={newChat} />
+          <ChatList
+            variant="desktop"
+            selectedId={selected}
+            onOpen={(c) => {
+              if (c.id === selected) requestScrollToBottom(c.id);
+              else router.setParams({ c: c.id });
+            }}
+            onNewChat={newChat}
+          />
         </SidebarPane>
         {selected ? (
           <>

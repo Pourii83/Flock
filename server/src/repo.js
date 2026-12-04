@@ -128,7 +128,7 @@ export async function createConversation(meId, userIds, name, description = '', 
   await tx(async (client) => {
     await client.query(
       'INSERT INTO conversations (id, type, name, description, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
-      [id, type, type !== 'direct' ? name || null : null, type !== 'direct' ? description.slice(0, 500) : '', meId, t],
+      [id, type, type !== 'direct' ? name || null : null, type !== 'direct' ? description.slice(0, 256) : '', meId, t],
     );
     for (const uid of [meId, ...others]) {
       await client.query(
@@ -150,8 +150,14 @@ const MESSAGE_SELECT = `
   LEFT JOIN users ru ON ru.id = r.sender_id
   LEFT JOIN users su ON su.id = m.sender_id`;
 
+function itemLive(item, row) {
+  const exp = item?.expiresAt ?? row?.attachment_expires_at;
+  return !!item?.path && (exp == null || Number(exp) > now());
+}
+
 function serializeMessage(row) {
   if (!row) return null;
+  const items = Array.isArray(row.attachment_items) && row.attachment_items.length > 0 ? row.attachment_items : null;
   return {
     id: row.id,
     conversationId: row.conversation_id,
@@ -171,6 +177,21 @@ function serializeMessage(row) {
           ...(row.attachment_duration_ms ? { duration: row.attachment_duration_ms / 1000 } : {}),
         }
       : null,
+    ...(items
+      ? {
+          attachments: items.map((item, idx) => {
+            const live = itemLive(item, row);
+            return {
+              name: item.name,
+              mimeType: item.mimeType || 'application/octet-stream',
+              size: Number(item.size || 0),
+              expiresAt: item.expiresAt ?? row.attachment_expires_at,
+              expired: !live,
+              url: live ? (idx === 0 ? `/api/files/${row.id}` : `/api/files/${row.id}?i=${idx}`) : null,
+            };
+          }),
+        }
+      : null),
     replyTo: row.reply_to_id
       ? {
           id: row.reply_to_id,
@@ -627,19 +648,21 @@ export async function getOrCreateSaved(meId) {
   }
 }
 
-export async function addMessage(conversationId, senderId, { body, replyToId, replyQuote = null, kind = 'text', attachment = null, forwardedFrom = null }) {
+export async function addMessage(conversationId, senderId, { body, replyToId, replyQuote = null, kind = 'text', attachment = null, attachments = null, forwardedFrom = null }) {
   const id = newId();
   const t = now();
   const replied = isUuid(replyToId) ? await one('SELECT id, kind, body FROM messages WHERE id = $1 AND conversation_id = $2', [replyToId, conversationId]) : null;
   const reply = replied?.id;
   // A quote must be a piece of the replied-to text, so a reply can't put words in someone's mouth.
   const quote = reply && replyQuote && replied.kind === 'text' && replied.body.includes(replyQuote) ? replyQuote : null;
+  const primary = attachment ?? attachments?.[0] ?? null;
+  const itemsJson = Array.isArray(attachments) && attachments.length > 1 ? JSON.stringify(attachments) : null;
   await query(
     `INSERT INTO messages
        (id, conversation_id, sender_id, kind, body, reply_to_id, created_at,
-        attachment_name, attachment_mime, attachment_size, attachment_path, attachment_expires_at, forwarded_from, attachment_waveform, attachment_duration_ms,
+        attachment_name, attachment_mime, attachment_size, attachment_path, attachment_expires_at, attachment_items, forwarded_from, attachment_waveform, attachment_duration_ms,
         reply_quote)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::jsonb, $14, $15, $16, $17)`,
     [
       id,
       conversationId,
@@ -648,14 +671,15 @@ export async function addMessage(conversationId, senderId, { body, replyToId, re
       body,
       reply || null,
       t,
-      attachment?.name ?? null,
-      attachment?.mimeType ?? null,
-      attachment?.size ?? null,
-      attachment?.path ?? null,
-      attachment?.expiresAt ?? null,
+      primary?.name ?? null,
+      primary?.mimeType ?? null,
+      primary?.size ?? null,
+      primary?.path ?? null,
+      primary?.expiresAt ?? null,
+      itemsJson,
       forwardedFrom,
-      attachment?.waveform ?? null,
-      attachment?.durationMs ?? null,
+      primary?.waveform ?? null,
+      primary?.durationMs ?? null,
       quote,
     ],
   );
@@ -663,43 +687,74 @@ export async function addMessage(conversationId, senderId, { body, replyToId, re
   return serializeMessage(await one(`${MESSAGE_SELECT} WHERE m.id = $1`, [id]));
 }
 
+function pickAttachmentRow(row, index = 0) {
+  if (!row) return null;
+  if (index > 0 && Array.isArray(row.attachment_items)) {
+    const item = row.attachment_items[index];
+    if (!item) return null;
+    return {
+      attachment_name: item.name,
+      attachment_mime: item.mimeType || 'application/octet-stream',
+      attachment_size: item.size,
+      attachment_path: item.path,
+      attachment_expires_at: item.expiresAt ?? row.attachment_expires_at,
+    };
+  }
+  return row.attachment_name ? row : null;
+}
+
 /** Returns an attachment only when the requesting user can read its conversation. */
-export const getAttachment = (messageId, userId) =>
-  isUuid(messageId)
-    ? one(
-        `SELECT m.attachment_name, m.attachment_mime, m.attachment_size, m.attachment_path, m.attachment_expires_at
-         FROM messages m
-         JOIN members x ON x.conversation_id = m.conversation_id AND x.user_id = $2
-         WHERE m.id = $1 AND m.attachment_name IS NOT NULL`,
-        [messageId, userId],
-      )
-    : null;
+export async function getAttachment(messageId, userId, index = 0) {
+  if (!isUuid(messageId)) return null;
+  const row = await one(
+    `SELECT m.attachment_name, m.attachment_mime, m.attachment_size, m.attachment_path, m.attachment_expires_at, m.attachment_items
+     FROM messages m
+     JOIN members x ON x.conversation_id = m.conversation_id AND x.user_id = $2
+     WHERE m.id = $1 AND m.attachment_name IS NOT NULL`,
+    [messageId, userId],
+  );
+  return pickAttachmentRow(row, index);
+}
 
 /** Same as getAttachment but without a user check; only for links that were signed after one. */
-export const getAttachmentById = (messageId) =>
-  isUuid(messageId)
-    ? one(
-        'SELECT attachment_name, attachment_mime, attachment_size, attachment_path, attachment_expires_at FROM messages WHERE id = $1 AND attachment_name IS NOT NULL',
-        [messageId],
-      )
-    : null;
+export async function getAttachmentById(messageId, index = 0) {
+  if (!isUuid(messageId)) return null;
+  const row = await one(
+    'SELECT attachment_name, attachment_mime, attachment_size, attachment_path, attachment_expires_at, attachment_items FROM messages WHERE id = $1 AND attachment_name IS NOT NULL',
+    [messageId],
+  );
+  return pickAttachmentRow(row, index);
+}
 
 /** Detaches expired files atomically; the caller removes the returned paths from disk. */
 export async function detachExpiredFiles(at = now()) {
   const rows = await query(
     `WITH expired AS (
-       SELECT id, attachment_path
+       SELECT id, attachment_path, attachment_items
        FROM messages
        WHERE attachment_path IS NOT NULL AND attachment_expires_at <= $1
        FOR UPDATE
      )
-     UPDATE messages m SET attachment_path = NULL
+     UPDATE messages m SET attachment_path = NULL,
+       attachment_items = CASE
+         WHEN m.attachment_items IS NULL THEN NULL
+         ELSE (SELECT jsonb_agg(elem - 'path') FROM jsonb_array_elements(m.attachment_items) AS elem)
+       END
      FROM expired e
      WHERE m.id = e.id
-     RETURNING e.attachment_path`,
+     RETURNING e.attachment_path, e.attachment_items`,
     [at],
   );
-  return rows.map((row) => row.attachment_path);
+  const paths = [];
+  for (const row of rows) {
+    if (row.attachment_path) paths.push(row.attachment_path);
+    if (Array.isArray(row.attachment_items)) {
+      for (const item of row.attachment_items) {
+        if (item?.path && item.path !== row.attachment_path) paths.push(item.path);
+      }
+    }
+  }
+  return paths;
 }
 
 // ---------- calls ----------

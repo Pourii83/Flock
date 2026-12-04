@@ -21,7 +21,7 @@ import {
 import Svg, { Path } from 'react-native-svg';
 
 import { isRTL, num, t } from '@/lib/i18n';
-import { colors, fonts, glassControl, isGlass, material, radius, type, type TypeVariant } from '@/theme';
+import { colors, fonts, glassControl, isGlass, isTelegram, material, radius, type, type TypeVariant } from '@/theme';
 
 // App-styled hover tooltip (web/desktop); platform files: tooltip.web.tsx / tooltip.tsx.
 export { Tooltip } from './tooltip';
@@ -149,9 +149,10 @@ export function IconButton({
   style,
   disabled,
   rounded = 'pill',
+  hitSlop,
 }: {
   name: IconName;
-  onPress?: () => void;
+  onPress?: (event?: any) => void;
   size?: number;
   iconSize?: number;
   color?: string;
@@ -162,6 +163,7 @@ export function IconButton({
   disabled?: boolean;
   /** 'pill', 'lg' (16), or an exact radius, e.g. nestedRadius() inside a rounded box. */
   rounded?: 'pill' | 'lg' | number;
+  hitSlop?: number;
 }) {
   return (
     <Pressable
@@ -169,6 +171,7 @@ export function IconButton({
       accessibilityLabel={label}
       onPress={onPress}
       disabled={disabled}
+      hitSlop={hitSlop}
       style={({ pressed, hovered }: any) => [
         {
           width: size,
@@ -286,7 +289,7 @@ export const Field = forwardRef<
     error?: string | null;
     right?: ReactNode;
   }
->(function Field({ label, icon, error, right, style, onFocus, onBlur, ...rest }, ref) {
+>(function Field({ label, icon, error, right, style, onFocus, onBlur, multiline, ...rest }, ref) {
   const [focused, setFocused] = useState(false);
   return (
     <View style={{ gap: 8 }}>
@@ -298,18 +301,21 @@ export const Field = forwardRef<
       <View
         style={{
           flexDirection: 'row',
-          alignItems: 'center',
+          alignItems: multiline ? 'flex-start' : 'center',
           backgroundColor: colors.well,
           borderRadius: radius.lg,
           borderWidth: 1.5,
           borderColor: error ? colors.danger : focused ? colors.amber : 'transparent',
           paddingHorizontal: 16,
-          height: 56,
+          ...(multiline ? { minHeight: 88, paddingVertical: 12 } : { height: 56 }),
           gap: 12,
         }}>
-        {typeof icon === 'function' ? icon(focused ? colors.amberText : colors.textMuted) : icon && <Icon name={icon} size={18} color={focused ? colors.amberText : colors.textMuted} />}
+        <View style={multiline ? { paddingTop: 2 } : undefined}>
+          {typeof icon === 'function' ? icon(focused ? colors.amberText : colors.textMuted) : icon && <Icon name={icon} size={18} color={focused ? colors.amberText : colors.textMuted} />}
+        </View>
         <TextInput
           ref={ref}
+          multiline={multiline}
           placeholderTextColor={colors.textDim}
           onFocus={(e) => {
             setFocused(true);
@@ -320,7 +326,14 @@ export const Field = forwardRef<
             onBlur?.(e);
           }}
           style={[
-            { flex: 1, minWidth: 0, color: colors.text, fontFamily: fonts.medium, fontSize: 16, height: '100%' },
+            {
+              flex: 1,
+              minWidth: 0,
+              color: colors.text,
+              fontFamily: fonts.medium,
+              fontSize: 16,
+              ...(multiline ? { minHeight: 64, maxHeight: 160, textAlignVertical: 'top', lineHeight: 22 } : { height: '100%' }),
+            },
             noOutline,
             style,
             persianFont(rest.value || rest.defaultValue || rest.placeholder, [{ fontFamily: fonts.medium }, style]),
@@ -469,10 +482,10 @@ export function Chip({
   count?: number;
   dot?: boolean;
 }) {
-  // Liquid Glass: the chips sit inside one glass capsule (see ChipRow), like the phone tab bar: the chosen
-  // one is a lighter lens with accent text, the others are bare, and nothing casts a shadow.
   const glass = isGlass();
-  const onFill = active && !glass;
+  const telegram = isTelegram();
+  const capsule = glass || telegram;
+  const onFill = active && !capsule;
   return (
     <Pressable
       onPress={onPress}
@@ -483,9 +496,11 @@ export function Chip({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 6,
-        backgroundColor: glass
+        backgroundColor: capsule
           ? active
-            ? colors.surfaceHighest
+            ? glass
+              ? colors.surfaceHighest
+              : colors.amberTint
             : hovered
               ? colors.surfaceHigh
               : 'transparent'
@@ -521,6 +536,7 @@ export function Card({ children, style }: { children: ReactNode; style?: StylePr
           borderColor: colors.surfaceHigh,
           padding: 16,
         },
+        material('card'),
         style,
       ]}>
       {children}

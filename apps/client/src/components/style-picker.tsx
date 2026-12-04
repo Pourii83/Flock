@@ -2,9 +2,10 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Platform, Pressable, View, useWindowDimensions } from 'react-native';
 
-import { t } from '@/lib/i18n';
+import { num, t } from '@/lib/i18n';
 import { markRemount } from '@/lib/settings-scroll';
-import { colors, getAccent, getReduceTransparency, getThemeMode, getThemeStyle, glassControl, radius, setReduceTransparency, setThemeStyle, systemReducesTransparency, type ThemeStyle, wallpaper, wallpaperImage } from '@/theme';
+import { colors, getAccent, getGlassOpacity, getReduceTransparency, getThemeMode, getThemeStyle, glassControl, radius, setGlassOpacity, setReduceTransparency, setThemeStyle, systemReducesTransparency, type ThemeStyle, wallpaper, wallpaperImage } from '@/theme';
+import { Slider } from './slider';
 import { Icon, T, Toggle, type IconName } from './ui';
 
 const OPTIONS: { value: ThemeStyle; label: string; hint: string; icon: IconName; tag: string }[] = [
@@ -135,8 +136,13 @@ function repaint(change: () => Promise<void>) {
 export function StylePicker() {
   const [value, setValue] = useState(getThemeStyle());
   const [solid, setSolid] = useState(getReduceTransparency());
+  const [opacity, setOpacity] = useState(getGlassOpacity());
+  const [systemError, setSystemError] = useState(false);
   const compact = useWindowDimensions().width < 520;
   const forced = systemReducesTransparency();
+  const MIN_OPACITY = 0.25;
+  const MAX_OPACITY = 0.9;
+  const sliderVal = Math.max(0, Math.min(1, (opacity - MIN_OPACITY) / (MAX_OPACITY - MIN_OPACITY)));
   return (
     <View style={{ gap: 12 }}>
       {/* Phones: the cards stack, each a full-width row with its preview beside the name and the
@@ -211,21 +217,59 @@ export function StylePicker() {
         })}
       </View>
       {value === 'glass' && (
-        <SwitchRow
-          label={t('Reduce transparency')}
-          description={
-            forced
-              ? t('Your device asks for less transparency, so glass is solid.')
-              : t('Solid glass instead of see-through, for easier reading.')
-          }
-          value={solid || forced}
-          onChange={(next) => {
-            if (forced) return;
-            // The knob slides first; then the app repaints and cross-fades into the new glass.
-            setSolid(next);
-            setTimeout(() => repaint(() => setReduceTransparency(next)), 230);
-          }}
-        />
+        <>
+          <SwitchRow
+            label={t('Reduce transparency')}
+            description={
+              forced
+                ? t('Your device asks for less transparency, so glass is solid.')
+                : t('Solid glass instead of see-through, for easier reading.')
+            }
+            value={solid || forced}
+            onChange={(next) => {
+              if (forced) {
+                setSystemError(true);
+                return;
+              }
+              setSystemError(false);
+              // The knob slides first; then the app repaints and cross-fades into the new glass.
+              setSolid(next);
+              setTimeout(() => repaint(() => setReduceTransparency(next)), 230);
+            }}
+          />
+          {forced && systemError && (
+            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: radius.lg, backgroundColor: colors.dangerTint, borderWidth: 1, borderColor: colors.danger }}>
+              <Icon name="alert-circle" size={16} color={colors.danger} />
+              <T variant="bodySm" color={colors.danger} style={{ flex: 1 }}>
+                {t('Cannot change transparency here because your system has transparency effects disabled (Windows Transparency effects / Reduce transparency). Turn transparency on in your OS settings to toggle this.')}
+              </T>
+            </View>
+          )}
+          {!solid && !forced && (
+            <View style={{ gap: 6, padding: 12, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.well }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                <T variant="labelLg">{t('Glass opacity')}</T>
+                <T variant="label" color={colors.amberText} style={{ fontVariant: ['tabular-nums'] }}>
+                  {num(Math.round(opacity * 100))}%
+                </T>
+              </View>
+              <Slider
+                label={t('Glass opacity')}
+                value={sliderVal}
+                step={0.01}
+                onChange={(f) => setOpacity(Math.round((MIN_OPACITY + f * (MAX_OPACITY - MIN_OPACITY)) * 100) / 100)}
+                onCommit={(f) => {
+                  const next = Math.round((MIN_OPACITY + f * (MAX_OPACITY - MIN_OPACITY)) * 100) / 100;
+                  setOpacity(next);
+                  repaint(() => setGlassOpacity(next));
+                }}
+              />
+              <T variant="bodySm" color={colors.textMuted}>
+                {t('Adjust how frosted or see-through glass surfaces appear.')}
+              </T>
+            </View>
+          )}
+        </>
       )}
     </View>
   );

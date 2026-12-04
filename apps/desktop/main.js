@@ -1,6 +1,6 @@
 // Flock desktop: an Electron shell that serves the React Native Web build from an
 // `app://flock` origin and grants it camera/mic/screen access for calls.
-const { app, BrowserWindow, desktopCapturer, net, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, desktopCapturer, ipcMain, net, protocol, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -107,6 +107,15 @@ if (!app.requestSingleInstanceLock()) {
     }
     registerAppProtocol();
     configurePermissions();
+    ipcMain.handle('set-content-protection', (event, enabled) => {
+      if (!event.senderFrame?.url?.startsWith(ORIGIN)) return false;
+      const win = BrowserWindow.fromWebContents(event.sender);
+      if (win && !win.isDestroyed()) {
+        win.setContentProtection(!!enabled);
+        return true;
+      }
+      return false;
+    });
     createWindow();
     app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow());
   });

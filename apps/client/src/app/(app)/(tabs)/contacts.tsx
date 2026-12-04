@@ -30,7 +30,7 @@ import { lastSeenLabel } from "@/lib/format";
 import type { User } from "@/lib/types";
 import { useCalls } from "@/state/calls";
 import { chatStore, useChat } from "@/state/chat-store";
-import { colors, radius, tabBarRoom } from "@/theme";
+import { colors, glassControl, material, radius, tabBarRoom } from "@/theme";
 import { t, num } from "@/lib/i18n";
 
 /** Opens (or creates) the DM with a user and returns the conversation. */
@@ -283,8 +283,14 @@ function RowAction({
         paddingHorizontal: 10,
         minWidth: 0,
         borderRadius: radius.md + 2,
+        borderWidth: 1,
+        borderColor: colors.border,
         backgroundColor:
           pressed || hovered ? colors.surfaceHighest : colors.surfaceHigh,
+        ...material("lens"),
+        ...glassControl(
+          pressed || hovered ? colors.surfaceHighest : colors.surfaceHigh,
+        ),
       })}
     >
       <Icon name={icon} size={16} color={color} />

@@ -1,6 +1,6 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
+import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
 
 import { ModalFrame } from '@/components/modal-frame';
 import { MIN_SEARCH, PersonRow, usePeople } from '@/components/member-picker';
@@ -45,108 +45,105 @@ export default function NewChatScreen() {
 
   return (
     <ModalFrame title={t('New chat')} onClose={close}>
-      <View style={{ flexDirection: 'row', gap: 10 }}>
-        <ModeOption
-          active={mode === 'normal'}
-          onPress={() => setMode('normal')}
-          icon="message-square"
-          title={t('Normal chat')}
-          pros={[t('Works on all your devices'), t('History, search and files')]}
-          cons={[t('Stored readable on the Flock server')]}
-        />
-        <ModeOption
-          active={mode === 'secret'}
-          onPress={() => setMode('secret')}
-          icon="lock"
-          title={t('Secret chat')}
-          pros={[t('End-to-end encrypted: the server only sees scrambled text'), t('Safety code to verify')]}
-          cons={[
-            t('Only on this device and one of theirs'),
-            t('Lost if you clear this browser or reinstall'),
-            t('Files up to 50 MB, no forwarding or saving'),
-            t('Videos play only after the whole file has downloaded'),
-            t('Captions can’t be edited after sending'),
-          ]}
-        />
-      </View>
-      <SearchBar value={query} onChangeText={setQuery} placeholder={t('Search by name or @username')} autoFocus />
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ gap: 16, paddingBottom: 16 }} keyboardShouldPersistTaps="handled">
+        <View style={{ gap: 10 }}>
+          <ModeOption
+            active={mode === 'normal'}
+            onPress={() => setMode('normal')}
+            icon="message-square"
+            title={t('Normal chat')}
+            pros={[t('Works on all your devices'), t('History, search and files')]}
+            cons={[t('Stored readable on the Flock server')]}
+          />
+          <ModeOption
+            active={mode === 'secret'}
+            onPress={() => setMode('secret')}
+            icon="lock"
+            title={t('Secret chat')}
+            pros={[t('End-to-end encrypted: the server only sees scrambled text'), t('Safety code to verify')]}
+            cons={[
+              t('Only on this device and one of theirs'),
+              t('Lost if you clear this browser or reinstall'),
+              t('Files up to 50 MB, no forwarding or saving'),
+              t('Videos play only after the whole file has downloaded'),
+              t('Captions can’t be edited after sending'),
+            ]}
+          />
+        </View>
+        <SearchBar value={query} onChangeText={setQuery} placeholder={t('Search by name or @username')} autoFocus />
 
-      {mode === 'normal' && (
-        <Pressable
-          onPress={() => router.replace('/new-group')}
-          accessibilityRole="button"
-          style={({ hovered, pressed }: any) => ({
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 14,
-            padding: 12,
-            borderRadius: radius.lg,
-            backgroundColor: pressed || hovered ? colors.surfaceHigh : colors.surface,
-            borderWidth: 1,
-            borderColor: colors.surfaceHigh,
-          })}>
-          <View
-            style={{
-              width: 46,
-              height: 46,
-              borderRadius: 23,
-              backgroundColor: colors.amber,
-              ...material('tint'),
+        {mode === 'normal' && (
+          <Pressable
+            onPress={() => router.replace('/new-group')}
+            accessibilityRole="button"
+            style={({ hovered, pressed }: any) => ({
+              flexDirection: 'row',
               alignItems: 'center',
-              justifyContent: 'center',
-            }}>
-            <Icon name="users" size={20} color={colors.onAmber} />
-          </View>
-          <View style={{ flex: 1 }}>
-            <T variant="labelLg" style={{ fontSize: 16 }}>
-              {t('New group')}
-            </T>
-            <T variant="body" color={colors.textMuted}>
-              {t('Chat and call with several people')}
-            </T>
-          </View>
-          <Icon name="chevron-right" size={20} color={colors.textMuted} />
-        </Pressable>
-      )}
+              gap: 14,
+              padding: 12,
+              borderRadius: radius.lg,
+              backgroundColor: pressed || hovered ? colors.surfaceHigh : colors.surface,
+              borderWidth: 1,
+              borderColor: colors.surfaceHigh,
+            })}>
+            <View
+              style={{
+                width: 46,
+                height: 46,
+                borderRadius: 23,
+                backgroundColor: colors.amber,
+                ...material('tint'),
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}>
+              <Icon name="users" size={20} color={colors.onAmber} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <T variant="labelLg" style={{ fontSize: 16 }}>
+                {t('New group')}
+              </T>
+              <T variant="body" color={colors.textMuted}>
+                {t('Chat and call with several people')}
+              </T>
+            </View>
+            <Icon name="chevron-right" size={20} color={colors.textMuted} />
+          </Pressable>
+        )}
 
-      {!!error && (
-        <T variant="body" color={colors.danger}>
-          {error}
-        </T>
-      )}
+        {!!error && (
+          <T variant="body" color={colors.danger}>
+            {error}
+          </T>
+        )}
 
-      <FlatList
-        data={people ?? []}
-        keyExtractor={(u) => u.id}
-        contentContainerStyle={{ gap: 4, paddingBottom: 24 }}
-        ListHeaderComponent={
-          ready && !!people?.length ? (
+        <View style={{ gap: 4 }}>
+          {ready && !!people?.length && (
             <T variant="overline" color={colors.textMuted} style={{ paddingHorizontal: 4, paddingBottom: 4 }}>
               {t('PEOPLE')}
             </T>
-          ) : undefined
-        }
-        ListEmptyComponent={
-          !ready ? (
-            <T variant="body" color={colors.textMuted} style={{ textAlign: 'center', marginTop: 24 }}>
+          )}
+          {!ready ? (
+            <T variant="body" color={colors.textMuted} style={{ textAlign: 'center', marginTop: 12 }}>
               {t('Type at least {n} characters of a username to find someone.', { n: MIN_SEARCH })}
             </T>
           ) : people === null ? (
-            <ActivityIndicator color={colors.amberText} style={{ marginTop: 24 }} />
-          ) : (
-            <T variant="body" color={colors.textMuted} style={{ textAlign: 'center', marginTop: 24 }}>
+            <ActivityIndicator color={colors.amberText} style={{ marginTop: 16 }} />
+          ) : people.length === 0 ? (
+            <T variant="body" color={colors.textMuted} style={{ textAlign: 'center', marginTop: 12 }}>
               {t('Nobody found with that name.')}
             </T>
-          )
-        }
-        renderItem={({ item }) => (
-          <PersonRow
-            user={item}
-            onPress={() => open(item)}
-            trailing={busy === item.id ? <ActivityIndicator color={colors.amberText} /> : <Icon name="message-square" size={18} color={colors.textMuted} />}
-          />
-        )}
-      />
+          ) : (
+            people.map((item) => (
+              <PersonRow
+                key={item.id}
+                user={item}
+                onPress={() => open(item)}
+                trailing={busy === item.id ? <ActivityIndicator color={colors.amberText} /> : <Icon name="message-square" size={18} color={colors.textMuted} />}
+              />
+            ))
+          )}
+        </View>
+      </ScrollView>
     </ModalFrame>
   );
 }
@@ -173,7 +170,6 @@ function ModeOption({
       accessibilityRole="radio"
       accessibilityState={{ selected: active }}
       style={({ hovered }: any) => ({
-        flex: 1,
         gap: 8,
         padding: 12,
         borderRadius: radius.lg,

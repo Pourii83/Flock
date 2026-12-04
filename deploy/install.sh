@@ -696,6 +696,7 @@ CORS_ORIGIN=*
 # First defaults; the admin changes these later in the app (Settings → App settings).
 FILE_RETENTION_DAYS=$RETENTION
 MAX_UPLOAD_MB=$UPLOAD_MB
+MAX_UPLOAD_FILES=10
 ALLOW_REGISTRATION=$OPEN_SIGNUP
 CONF
   chown root:flock "$ENV_FILE"

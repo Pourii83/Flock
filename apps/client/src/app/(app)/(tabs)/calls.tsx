@@ -280,9 +280,32 @@ function MeetingsCard() {
         return (
         // Name and expiry on the left, actions beside them; a stronger border so each link stands out.
         <View key={room.id} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.surfaceHighest, backgroundColor: colors.well }}>
-          <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: people > 0 ? colors.tealTint : colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' }}>
-            <Icon name="video" size={16} color={people > 0 ? colors.teal : colors.textMuted} />
-          </View>
+          <Tooltip label={people > 0 ? t('{n} in the room', { n: num(people) }) : ''} style={{ alignSelf: 'center' }}>
+            <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: people > 0 ? colors.tealTint : colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="video" size={16} color={people > 0 ? colors.teal : colors.textMuted} />
+              {people > 0 && (
+                <View
+                  style={{
+                    position: 'absolute',
+                    bottom: -2,
+                    end: -2,
+                    minWidth: 18,
+                    height: 18,
+                    paddingHorizontal: 4,
+                    borderRadius: 9,
+                    backgroundColor: colors.teal,
+                    borderWidth: 2,
+                    borderColor: colors.well,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}>
+                  <T variant="labelSm" color="#051B14" style={{ fontSize: 10, lineHeight: 12, fontVariant: ['tabular-nums'] }}>
+                    {num(people)}
+                  </T>
+                </View>
+              )}
+            </View>
+          </Tooltip>
           <View style={{ gap: 2, flex: 1, minWidth: 0 }}>
             <T variant="labelLg" numberOfLines={1}>
               {room.title || t('Meeting')}
@@ -294,11 +317,6 @@ function MeetingsCard() {
                   {expiry}
                 </T>
               </Tooltip>
-              {people > 0 && (
-                <T variant="labelSm" color={colors.teal} numberOfLines={1}>
-                  {t('{n} in the room', { n: num(people) })}
-                </T>
-              )}
             </View>
           </View>
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexShrink: 0 }}>
@@ -599,7 +617,7 @@ function CallsList() {
           {/* The two views belong to the history under this heading, not to the page above it. */}
           <Segmented value={filter} onChange={setFilter} total={unseenAll} missed={unseenMissed} />
           {selecting && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, padding: 8, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.surfaceHigh }}>
+            <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 8, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.surfaceHigh }}>
               <Pressable
                 onPress={() => setSelected(allSelected ? [] : data.map((c) => c.id))}
                 accessibilityRole="button"
@@ -607,25 +625,30 @@ function CallsList() {
                 style={({ hovered }: any) => ({
                   flexDirection: 'row',
                   alignItems: 'center',
-                  gap: 8,
+                  gap: 6,
+                  flexShrink: 1,
+                  minWidth: 0,
                   paddingHorizontal: 6,
                   paddingVertical: 4,
                   borderRadius: radius.md,
                   backgroundColor: hovered ? colors.surfaceHigh : 'transparent',
                 })}>
                 <Icon name={allSelected ? 'check-circle' : 'circle'} size={17} color={allSelected ? colors.amberText : colors.textMuted} />
-                <T variant="labelLg">{t('Select all')}</T>
+                <T variant="labelLg" numberOfLines={1} style={{ flexShrink: 1 }}>{t('Select all')}</T>
               </Pressable>
-              <View style={{ flex: 1 }} />
-              <Button
-                title={selected.length ? t('Delete ({n})', { n: num(selected.length) }) : t('Delete')}
-                variant="danger"
-                size="sm"
-                disabled={!selected.length || deleting}
-                loading={deleting}
-                onPress={() => void deleteSelected()}
-              />
-              <Button title={t('Cancel')} variant="ghost" size="sm" onPress={cancelSelect} />
+              <View style={{ flex: 1, minWidth: 8 }} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                <Button
+                  title={selected.length ? t('Delete ({n})', { n: num(selected.length) }) : t('Delete')}
+                  variant="danger"
+                  size="sm"
+                  style={{ paddingHorizontal: 12 }}
+                  disabled={!selected.length || deleting}
+                  loading={deleting}
+                  onPress={() => void deleteSelected()}
+                />
+                <Button title={t('Cancel')} variant="ghost" size="sm" style={{ paddingHorizontal: 12 }} onPress={cancelSelect} />
+              </View>
             </View>
           )}
         </View>

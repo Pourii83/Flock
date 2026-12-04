@@ -13,8 +13,8 @@ import { requestJump } from '@/lib/jump';
 import { shortTime } from '@/lib/format';
 import { num, t } from '@/lib/i18n';
 import type { Conversation, Message } from '@/lib/types';
-import { colors, nestedRadius, radius } from '@/theme';
-import { MediaViewer, type ViewerMedia } from './media-viewer';
+import { colors, material, nestedRadius, radius } from '@/theme';
+import { isPreviewableText, MediaViewer, type ViewerMedia } from './media-viewer';
 import { Icon, IconButton, T, Tooltip, type IconName } from './ui';
 import { VideoThumb } from './video-thumb';
 
@@ -196,7 +196,7 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
                     found in the chat again. */}
                 {!more && (
                   <View style={{ position: 'absolute', top: 4, start: 4 }}>
-                  <Tooltip label={t('Show in chat')}>
+                  <Tooltip label={t('Show in chat')} side="bottom">
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel={t('Show in chat')}
@@ -259,17 +259,22 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
             const voice = a.mimeType.startsWith('audio/') && !!a.waveform;
             return (
               <View key={m.id} style={rowStyle()}>
-                <View style={iconTile()}>
-                  <Icon name={voice ? 'mic' : fileIcon(a.mimeType)} size={18} color={colors.amberText} />
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <T variant="labelLg" numberOfLines={1}>
-                    {voice ? t('Voice message') : a.name}
-                  </T>
-                  <T variant="bodySm" color={colors.textMuted} numberOfLines={1}>
-                    {a.expired ? t('File expired') : `${bytes(a.size)} · ${shortTime(m.createdAt)}`}
-                  </T>
-                </View>
+                <Pressable
+                  disabled={a.expired || !a.url || !isPreviewableText(a)}
+                  onPress={() => a.url && setViewing({ media: { url: a.url, name: a.name, mimeType: a.mimeType }, messageId: m.id })}
+                  style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  <View style={iconTile()}>
+                    <Icon name={voice ? 'mic' : fileIcon(a.mimeType)} size={18} color={colors.amberText} />
+                  </View>
+                  <View style={{ flex: 1, minWidth: 0 }}>
+                    <T variant="labelLg" numberOfLines={1}>
+                      {voice ? t('Voice message') : a.name}
+                    </T>
+                    <T variant="bodySm" color={colors.textMuted} numberOfLines={1}>
+                      {a.expired ? t('File expired') : `${bytes(a.size)} · ${shortTime(m.createdAt)}`}
+                    </T>
+                  </View>
+                </Pressable>
                 <ShowInChat onPress={() => showInChat(m.id)} />
                 {!a.expired && !!a.url && (
                   <IconButton
@@ -315,6 +320,7 @@ const rowStyle = () => ({
   backgroundColor: colors.surface,
   borderWidth: 1,
   borderColor: colors.border,
+  ...material('card'),
 });
 const iconTile = () => ({
   width: 40,

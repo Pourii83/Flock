@@ -694,6 +694,28 @@ class ChatStore {
     return saved;
   }
 
+  /** Sends multiple images into one message (secret chats encrypt and send each separately). */
+  async sendFiles(
+    conversationId: string,
+    assets: DocumentPickerAsset[],
+    replyTo?: Message | null,
+    caption?: string,
+    onProgress?: (fraction: number) => void,
+  ) {
+    if (assets.length <= 1 && assets[0]) return this.sendFile(conversationId, assets[0], replyTo, caption, onProgress);
+    const conversation = this.state.conversations.find((c) => c.id === conversationId);
+    if (conversation?.secret) {
+      let last: Message | undefined;
+      for (let i = 0; i < assets.length; i++) {
+        last = await this.sendFile(conversationId, assets[i]!, i === 0 ? replyTo : null, i === 0 ? caption : undefined, (f) => onProgress?.((i + f) / assets.length));
+      }
+      return last;
+    }
+    const saved = await api.sendFiles(conversationId, assets, replyTo?.id, caption?.trim() || undefined, onProgress);
+    this.receiveMessage(saved);
+    return saved;
+  }
+
   // ---------- reactions ----------
 
   private patchMessage(conversationId: string, id: string, fn: (m: Message) => Partial<Message>) {

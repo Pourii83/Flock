@@ -45,6 +45,11 @@ export async function measureWave(data: ArrayBuffer, bars = WAVE_BARS): Promise<
 
 const measured = new Map<string, Promise<string | null>>();
 
+/** Clears cached client-measured voice waveforms. */
+export function clearWaveformCache() {
+  measured.clear();
+}
+
 /**
  * The bars for a voice message: the ones sent with it, or (web, older messages) measured from the
  * file the first time it is shown. `load` fetches the file's bytes.

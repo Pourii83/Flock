@@ -16,7 +16,7 @@ import { getNoisePreference, strongNoiseSupported } from '@/lib/noise';
 import { setCallChatSounds, setReactionSounds, useCallSoundSettings } from '@/lib/call-sounds';
 import { REACTION_MS, STREAM_PRESETS, useCalls, type CallChatMessage, type CallReaction, type CallRemote, type NetQuality, type StreamFps, type StreamQuality, type VoiceBitrate } from '@/state/calls';
 import { useConversation } from '@/state/chat-store';
-import { appear, clear, colors, fadeIn, onThemeChange, pageStyle, radius } from '@/theme';
+import { appear, clear, colors, fadeIn, isGlass, material, onThemeChange, pageStyle, radius } from '@/theme';
 import { Avatar, ConversationAvatar } from './avatar';
 import { Button, HandIcon, Icon, T, Tooltip, type IconName, UnreadBadge } from './ui';
 import type { User } from '@/lib/types';
@@ -929,6 +929,7 @@ function ActiveCall() {
             fullWidth={fullWidth}
             shownId={shownScreen}
             onToggleScreen={toggleScreen}
+            onToggleFullWidth={toggleFullWidth}
           />
         ) : fullBleed && single ? (
           <View style={{ flex: 1, borderWidth: 2, borderColor: single.speaking ? colors.amber : 'transparent' }}>
@@ -1466,8 +1467,9 @@ function ChevronBadge({ label, open, onPress }: { label: string; open: boolean; 
             height: 22,
             borderRadius: 11,
             borderWidth: 2,
-            borderColor: colors.canvas,
-            backgroundColor: open ? colors.amber : pressed || hovered ? colors.surfaceHighest : colors.surfaceHigh,
+            borderColor: colors.base,
+            backgroundColor: open ? colors.amber : pressed || hovered ? colors.panel : colors.barDeep,
+            ...(isGlass() && !open ? material('float') : null),
             alignItems: 'center',
             justifyContent: 'center',
           })}>
@@ -2289,6 +2291,7 @@ function ScreenStage({
   fullWidth,
   shownId,
   onToggleScreen,
+  onToggleFullWidth,
 }: {
   stream: MediaStream | null | undefined;
   ownerName: string;
@@ -2300,8 +2303,10 @@ function ScreenStage({
   /** Whose screen is open: their strip tile closes it. */
   shownId: string | null;
   onToggleScreen: (id: string) => void;
+  onToggleFullWidth: () => void;
 }) {
   const wide = useIsWide();
+  const rtl = isRTL();
   // Back from another tab: the browser can leave the shared screen in its floating window, and the
   // inline video stays blank until the screen is closed and opened again. Remount it on return.
   const [returnedAt, setReturnedAt] = useState(0);
@@ -2316,6 +2321,14 @@ function ScreenStage({
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
   const stripTile = wide ? { width: 200, height: 118 } : { width: 124, height: 88 };
+  const stripIcon: IconName = wide
+    ? fullWidth !== rtl
+      ? 'chevron-left'
+      : 'chevron-right'
+    : fullWidth
+      ? 'chevron-up'
+      : 'chevron-down';
+  const stripToggleLabel = fullWidth ? t('Show participants') : t('Hide participants');
   const strip = fullWidth ? null : (
     <ScrollView
       horizontal={!wide}
@@ -2346,6 +2359,27 @@ function ScreenStage({
             {t('{name} is sharing', { name: ownerName })}
           </T>
         </View>
+        {/* Edge handle on the screen border: collapses or restores the participants strip even while controls auto-hide. */}
+        <Tooltip label={stripToggleLabel} side="top">
+          <Pressable
+            onPress={onToggleFullWidth}
+            accessibilityRole="button"
+            accessibilityLabel={stripToggleLabel}
+            hitSlop={8}
+            style={({ pressed, hovered }: any) => ({
+              position: 'absolute',
+              ...(wide ? { end: 8, top: '50%', marginTop: -22, width: 26, height: 44 } : { bottom: 10, end: 12, width: 42, height: 28 }),
+              borderRadius: radius.pill,
+              backgroundColor: pressed || hovered ? colors.surfaceHighest : colors.glass,
+              borderWidth: 1,
+              borderColor: colors.hairline,
+              alignItems: 'center',
+              justifyContent: 'center',
+              zIndex: 4,
+            })}>
+            <Icon name={stripIcon} size={16} color="#fff" />
+          </Pressable>
+        </Tooltip>
       </View>
       {strip}
     </Animated.View>

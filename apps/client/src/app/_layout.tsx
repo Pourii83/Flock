@@ -14,10 +14,11 @@ import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider, usePathname } fr
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { CallOverlay } from '@/components/call-overlay';
+import { ConfirmDialogHost } from '@/components/confirm-dialog';
 import { VoiceSession } from '@/components/voice-bar';
 import { api } from '@/lib/api';
 import { setBranding, useBranding } from '@/lib/brand';
@@ -160,6 +161,7 @@ function LocalizedApp() {
         <RootStack />
         <CallOverlay />
         <VoiceSession />
+        <ConfirmDialogHost />
       </View>
     </ThemeProvider>
   );
@@ -169,6 +171,15 @@ export default function RootLayout() {
   const [langReady, setLangReady] = useState(false);
   useEffect(() => {
     Promise.all([loadLang(), loadNoisePreference(), loadTheme(), loadChatPrefs()]).finally(() => setLangReady(true));
+  }, []);
+  // Prevent browser ghost-dragging of <img> elements (avatars, chat photos, shared media).
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const onDragStart = (event: DragEvent) => {
+      if ((event.target as HTMLElement | null)?.tagName === 'IMG') event.preventDefault();
+    };
+    document.addEventListener('dragstart', onDragStart);
+    return () => document.removeEventListener('dragstart', onDragStart);
   }, []);
   // Public brand settings (app name, repository link, server version). The saved server URL is
   // resolved first so installed apps ask the right server; web uses its own origin.

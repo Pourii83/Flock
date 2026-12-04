@@ -73,6 +73,30 @@ export async function sealFile(asset: DocumentPickerAsset, caption: string | und
 export const isLocalUrl = (url: string) => /^(blob:|file:|data:|content:)/.test(url);
 
 const opened = new Map<string, Promise<string>>();
+const openedMeta = new Map<string, { category: 'image' | 'video' | 'audio' | 'file'; urlPromise: Promise<string> }>();
+
+function mimeCategory(mime: string): 'image' | 'video' | 'audio' | 'file' {
+  if (mime.startsWith('image/')) return 'image';
+  if (mime.startsWith('video/')) return 'video';
+  if (mime.startsWith('audio/')) return 'audio';
+  return 'file';
+}
+
+/** Clears cached decrypted secret-chat files by category (or all when omitted). */
+export async function clearSealedCache(category?: 'image' | 'video' | 'audio' | 'file') {
+  for (const [id, entry] of [...openedMeta.entries()]) {
+    if (category && entry.category !== category) continue;
+    opened.delete(id);
+    openedMeta.delete(id);
+    try {
+      const url = await entry.urlPromise;
+      if (Platform.OS === 'web' && url.startsWith('blob:')) URL.revokeObjectURL(url);
+      else if (Platform.OS !== 'web' && url.startsWith('file:')) new File(url).delete();
+    } catch {
+      // Ignore already-removed or failed entries.
+    }
+  }
+}
 
 /** Downloads, decrypts and caches a sealed attachment; resolves to a local URL. */
 export function openSealed(messageId: string, url: string, key: { k: string; n: string }, name: string, mime: string): Promise<string> {
@@ -92,7 +116,11 @@ export function openSealed(messageId: string, url: string, key: { k: string; n: 
       return out.uri;
     })();
     opened.set(messageId, job);
-    job.catch(() => opened.delete(messageId));
+    openedMeta.set(messageId, { category: mimeCategory(mime), urlPromise: job });
+    job.catch(() => {
+      opened.delete(messageId);
+      openedMeta.delete(messageId);
+    });
   }
   return job;
 }

@@ -1,6 +1,6 @@
-import { router } from 'expo-router';
-import { useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, View } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, ScrollView, View, type TextInputInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
@@ -100,6 +100,7 @@ function SavedMessagesRow() {
         borderWidth: 1,
         borderColor: colors.surfaceHigh,
         backgroundColor: hovered ? colors.surfaceHigh : colors.surface,
+        ...material('card'),
       })}>
       <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: colors.amberTint, alignItems: 'center', justifyContent: 'center' }}>
         <Icon name="bookmark" size={17} color={colors.amberText} />
@@ -121,6 +122,22 @@ function ProfileBody() {
   const [bio, setBio] = useState(user?.bio ?? '');
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => setMessage(null);
+    }, []),
+  );
+
+  useEffect(() => {
+    if (!message?.ok) return;
+    const id = setTimeout(() => setMessage(null), 3500);
+    return () => clearTimeout(id);
+  }, [message]);
+
+  const clearSaved = () => {
+    if (message?.ok) setMessage(null);
+  };
 
   const usernameChanged = username !== user?.username;
   const usernameError = usernameChanged && !USERNAME_RE.test(username) ? t('3–24 letters, numbers, _ or .') : null;
@@ -171,20 +188,20 @@ function ProfileBody() {
 
       <SectionLabel>{t('Profile')}</SectionLabel>
       <Card style={{ gap: 18, padding: 20 }}>
-        <Field label={t('Display name')} icon="user" value={displayName} onChangeText={setDisplayName} maxLength={60} />
+        <Field label={t('Display name')} icon="user" value={displayName} onChangeText={(v) => { clearSaved(); setDisplayName(v); }} maxLength={60} />
         <Field
           label={t('Username')}
           icon="at-sign"
           value={username}
-          onChangeText={(v) => setUsername(v.replace(/^@/, '').trim())}
+          onChangeText={(v) => { clearSaved(); setUsername(v.replace(/^@/, '').trim()); }}
           maxLength={24}
           autoCapitalize="none"
           autoCorrect={false}
           autoComplete="username"
           error={usernameError}
         />
-        <Field label={t('Role / title')} icon="briefcase" placeholder={t('Creative Technologist')} value={title} onChangeText={setTitle} maxLength={60} />
-        <Field label={t('Bio')} icon="edit-3" placeholder={t('A few words about you')} value={bio} onChangeText={setBio} maxLength={280} />
+        <Field label={t('Role / title')} icon="briefcase" placeholder={t('Creative Technologist')} value={title} onChangeText={(v) => { clearSaved(); setTitle(v); }} maxLength={60} />
+        <Field label={t('Bio')} icon="edit-3" placeholder={t('A few words about you')} value={bio} onChangeText={(v) => { clearSaved(); setBio(v); }} maxLength={280} />
         {message && (
           <T variant="body" color={message.ok ? colors.teal : colors.danger}>
             {message.text}
@@ -195,8 +212,111 @@ function ProfileBody() {
 
       <SavedMessagesRow />
 
-      {/* Change password: needs a server endpoint and an api.changePassword() (neither exists yet). */}
+      <ChangePasswordSection />
     </ScrollView>
+  );
+}
+
+/** Lets a signed-in user change their password (uses POST /api/me/password). */
+function ChangePasswordSection() {
+  const { changePassword } = useAuth();
+  const [current, setCurrent] = useState('');
+  const [next, setNext] = useState('');
+  const [repeat, setRepeat] = useState('');
+  const [show, setShow] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ text: string; ok: boolean } | null>(null);
+  const nextRef = useRef<TextInputInstance>(null);
+  const repeatRef = useRef<TextInputInstance>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => setStatus(null);
+    }, []),
+  );
+
+  useEffect(() => {
+    if (!status?.ok) return;
+    const id = setTimeout(() => setStatus(null), 4000);
+    return () => clearTimeout(id);
+  }, [status]);
+
+  const submit = async () => {
+    if (!current || !next) return setStatus({ text: t('Fill in both passwords'), ok: false });
+    if (next.length < 6) return setStatus({ text: t('Password must be at least 6 characters'), ok: false });
+    if (next !== repeat) return setStatus({ text: t('The new passwords don’t match'), ok: false });
+    setBusy(true);
+    setStatus(null);
+    try {
+      await changePassword(current, next);
+      setCurrent('');
+      setNext('');
+      setRepeat('');
+      setStatus({ text: t('Password updated. Other devices were signed out.'), ok: true });
+    } catch (e: any) {
+      setStatus({ text: e?.message || t('Something went wrong'), ok: false });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const eye = (
+    <Pressable onPress={() => setShow((v) => !v)} hitSlop={8} accessibilityLabel={t('Toggle password visibility')}>
+      <Icon name={show ? 'eye-off' : 'eye'} size={18} color={colors.textMuted} />
+    </Pressable>
+  );
+
+  return (
+    <>
+      <SectionLabel>{t('Password')}</SectionLabel>
+      <Card style={{ gap: 18, padding: 20 }}>
+        <Field
+          label={t('Current password')}
+          icon="key"
+          placeholder="••••••••"
+          secureTextEntry={!show}
+          autoComplete="current-password"
+          textContentType="password"
+          value={current}
+          onChangeText={(v) => { setStatus(null); setCurrent(v); }}
+          returnKeyType="next"
+          onSubmitEditing={() => nextRef.current?.focus()}
+          right={eye}
+        />
+        <Field
+          ref={nextRef}
+          label={t('New password')}
+          icon="lock"
+          placeholder="••••••••"
+          secureTextEntry={!show}
+          autoComplete="new-password"
+          textContentType="newPassword"
+          value={next}
+          onChangeText={(v) => { setStatus(null); setNext(v); }}
+          returnKeyType="next"
+          onSubmitEditing={() => repeatRef.current?.focus()}
+        />
+        <Field
+          ref={repeatRef}
+          label={t('Repeat new password')}
+          icon="lock"
+          placeholder="••••••••"
+          secureTextEntry={!show}
+          autoComplete="new-password"
+          textContentType="newPassword"
+          value={repeat}
+          onChangeText={(v) => { setStatus(null); setRepeat(v); }}
+          returnKeyType="go"
+          onSubmitEditing={() => void submit()}
+        />
+        {status && (
+          <T variant="body" color={status.ok ? colors.teal : colors.danger}>
+            {status.text}
+          </T>
+        )}
+        <Button title={t('Change password')} icon="shield" onPress={() => void submit()} loading={busy} disabled={!current || !next || !repeat} />
+      </Card>
+    </>
   );
 }
 

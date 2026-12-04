@@ -14,18 +14,20 @@ import { StylePicker, SwitchRow } from '@/components/style-picker';
 import { ThemePicker } from '@/components/theme-picker';
 import { MobileHeader } from '@/components/shell';
 import { SidebarPane } from '@/components/sidebar-pane';
+import { clearVideoThumbCache } from '@/components/video-thumb';
 import { Button, Card, Icon, SectionLabel, T, Toggle, noOutline, type IconName } from '@/components/ui';
 import { useIsWide } from '@/hooks/use-layout';
 import { ServerField, useServerField } from '@/components/server-field';
 import { useBranding } from '@/lib/brand';
 import { checkServer, isInstalledApp, useServerUrl } from '@/lib/config';
+import { clearMediaCache, type CacheSelection } from '@/lib/media-cache';
 import { notificationsSupported, requestNotificationPermission, setNotifySetting, useNotifySettings } from '@/lib/notifications';
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
 import { markRemount, rememberSettingsScroll, settingsScrollToRestore, settingsRestored } from '@/lib/settings-scroll';
-import { colors, DEFAULT_ACCENT, fonts, glassControl, isTelegram, material, radius, setAccent, tabBarRoom, useAccent } from '@/theme';
+import { colors, DEFAULT_ACCENT, fonts, glassControl, isTelegram, material, radius, setAccent, tabBarRoom, TELEGRAM_DEFAULT_ACCENT, useAccent } from '@/theme';
 import { t } from '@/lib/i18n';
-import { setSwipeLoop, useSwipeLoop } from '@/lib/chat-prefs';
+import { setAutoDownloadPhotos, setAutoDownloadVideos, setSwipeLoop, useAutoDownloadPhotos, useAutoDownloadVideos, useSwipeLoop } from '@/lib/chat-prefs';
 
 function InfoRow({ icon, label, value }: { icon: IconName; label: string; value: string }) {
   return (
@@ -121,6 +123,7 @@ function ServerSettings() {
 
 const ACCENT_PRESETS: { hex: string; label: string }[] = [
   { hex: DEFAULT_ACCENT, label: 'Amber' },
+  { hex: TELEGRAM_DEFAULT_ACCENT, label: 'Telegram Blue' },
   { hex: '#4EA8FF', label: 'Sky' },
   { hex: '#4EDEA3', label: 'Mint' },
   { hex: '#B07CFF', label: 'Violet' },
@@ -161,10 +164,38 @@ function AccentPicker() {
     void setAccent(next);
   };
 
+  const defaultHex = (isTelegram() ? TELEGRAM_DEFAULT_ACCENT : DEFAULT_ACCENT).toUpperCase();
+  const isDefault = current === defaultHex;
+  const presets = ACCENT_PRESETS.filter((p) => p.hex.toUpperCase() !== defaultHex);
+
   return (
     <View style={{ gap: 16 }}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
-        {ACCENT_PRESETS.map((preset) => {
+      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+        <Pressable
+          onPress={() => pick(defaultHex)}
+          accessibilityRole="radio"
+          accessibilityLabel={t('Default')}
+          accessibilityState={{ selected: isDefault }}
+          style={({ hovered }: any) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 8,
+            paddingVertical: 5,
+            paddingHorizontal: 10,
+            borderRadius: radius.pill,
+            borderWidth: 1.5,
+            borderColor: isDefault ? colors.text : hovered ? colors.surfaceHighest : colors.border,
+            backgroundColor: isDefault ? colors.surfaceHigh : colors.well,
+          })}>
+          <View style={[{ width: 22, height: 22, borderRadius: 11, backgroundColor: defaultHex, alignItems: 'center', justifyContent: 'center' }, material('gem')]}>
+            {isDefault && <Icon name="check" size={13} color={contrastOn(defaultHex)} />}
+          </View>
+          <T variant="label" color={isDefault ? colors.text : colors.textMuted}>
+            {t('Default')}
+          </T>
+        </Pressable>
+        <View style={{ width: 1, height: 24, backgroundColor: colors.border }} />
+        {presets.map((preset) => {
           const selected = current === preset.hex.toUpperCase();
           return (
             <Pressable
@@ -364,6 +395,106 @@ function SwipeLoopSetting() {
   );
 }
 
+function AutoDownloadSettings() {
+  const photos = useAutoDownloadPhotos();
+  const videos = useAutoDownloadVideos();
+  return (
+    <View style={{ gap: 10 }}>
+      <SwitchRow
+        label={t('Auto-download photos')}
+        description={t('Load photos in chats automatically. Turn off to tap before downloading.')}
+        value={photos}
+        onChange={(next) => void setAutoDownloadPhotos(next)}
+      />
+      <SwitchRow
+        label={t('Auto-download videos')}
+        description={t('Load video previews in chats automatically. Turn off to tap before downloading.')}
+        value={videos}
+        onChange={(next) => void setAutoDownloadVideos(next)}
+      />
+    </View>
+  );
+}
+
+const CACHE_CATEGORIES: { key: keyof CacheSelection; label: string; icon: IconName }[] = [
+  { key: 'images', label: 'Photos', icon: 'image' },
+  { key: 'videos', label: 'Videos', icon: 'film' },
+  { key: 'voice', label: 'Voice messages', icon: 'mic' },
+  { key: 'files', label: 'Files', icon: 'file' },
+];
+
+function CacheSettings() {
+  const [selected, setSelected] = useState<CacheSelection>({ images: true, videos: true, voice: true, files: true });
+  const [clearing, setClearing] = useState(false);
+  const [done, setDone] = useState(false);
+  const anySelected = selected.images || selected.videos || selected.voice || selected.files;
+
+  const toggle = (key: keyof CacheSelection) => {
+    setDone(false);
+    setSelected((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const clear = async () => {
+    if (!anySelected || clearing) return;
+    setClearing(true);
+    setDone(false);
+    try {
+      await clearMediaCache(selected, clearVideoThumbCache);
+      setDone(true);
+    } finally {
+      setClearing(false);
+    }
+  };
+
+  return (
+    <View style={{ gap: 12, padding: 12, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.well }}>
+      <View style={{ gap: 2 }}>
+        <T variant="labelLg">{t('Clear media cache')}</T>
+        <T variant="bodySm" color={colors.textMuted}>
+          {t('Choose which cached media types to remove from this device.')}
+        </T>
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        {CACHE_CATEGORIES.map((cat) => {
+          const on = selected[cat.key];
+          return (
+            <Pressable
+              key={cat.key}
+              onPress={() => toggle(cat.key)}
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: on }}
+              accessibilityLabel={t(cat.label)}
+              style={({ hovered }: any) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                paddingHorizontal: 12,
+                paddingVertical: 7,
+                borderRadius: radius.pill,
+                borderWidth: 1,
+                borderColor: on ? colors.amber : colors.border,
+                backgroundColor: on ? colors.amberTint : hovered ? colors.surfaceHigh : colors.surface,
+              })}>
+              <Icon name={on ? 'check-square' : cat.icon} size={15} color={on ? colors.amberText : colors.textMuted} />
+              <T variant="label" color={on ? colors.amberText : colors.text}>
+                {t(cat.label)}
+              </T>
+            </Pressable>
+          );
+        })}
+      </View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <Button title={t('Clear selected cache')} icon="trash-2" variant="danger" size="sm" loading={clearing} disabled={!anySelected} onPress={() => void clear()} />
+        {done && (
+          <T variant="bodySm" color={colors.teal}>
+            {t('Cache cleared')}
+          </T>
+        )}
+      </View>
+    </View>
+  );
+}
+
 function SettingsBody() {
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const restored = useRef(false);
@@ -417,6 +548,7 @@ function SettingsBody() {
   const sections: { key: SectionKey; icon: IconName; label: string; show: boolean }[] = [
     { key: 'theme', icon: 'layers', label: t('Theme'), show: true },
     { key: 'appearance', icon: 'droplet', label: t('Appearance'), show: true },
+    { key: 'chats', icon: 'message-circle', label: t('Chats & media'), show: true },
     { key: 'language', icon: 'globe', label: t('Language'), show: true },
     { key: 'audio', icon: 'mic', label: t('Calls & audio'), show: true },
     { key: 'notifications', icon: 'bell', label: t('Notifications'), show: notificationsSupported },
@@ -428,6 +560,7 @@ function SettingsBody() {
   const page = (
     <ScrollView
       ref={scrollRef}
+      {...(!wide && Platform.OS === 'web' ? ({ dataSet: { mobileScroll: '1' } } as object) : {})}
       scrollEventThrottle={32}
       onScroll={(event) => rememberSettingsScroll(event.nativeEvent.contentOffset.y)}
       onContentSizeChange={(_w, height) => {
@@ -448,7 +581,7 @@ function SettingsBody() {
         viewHeight.current = event.nativeEvent.layout.height;
       }}
       style={wide ? { flex: 1 } : undefined}
-      contentContainerStyle={{ padding: 20, gap: 16, paddingBottom: 24 + tabBarRoom(), maxWidth: 760, width: '100%', alignSelf: 'center' }}>
+      contentContainerStyle={{ paddingHorizontal: wide ? 20 : 14, paddingVertical: 20, gap: 16, paddingBottom: 24 + tabBarRoom(), maxWidth: 760, width: '100%', alignSelf: 'center' }}>
       <Pressable
         onPress={() => router.navigate('/profile')}
         accessibilityRole="button"
@@ -483,30 +616,20 @@ function SettingsBody() {
       <SettingsSection
         icon="droplet"
         title={t('Appearance')}
-        subtitle={t(isTelegram() ? 'Light or dark.' : 'Light or dark, and the accent color.')}
+        subtitle={t('Light or dark, and the accent color.')}
         section="appearance"
         onY={recordY}>
         <SubLabel>{t('Mode')}</SubLabel>
         <ThemePicker />
-        {/* Telegram owns its blue (PR #5): the accent picker gives way to a line that says why. */}
-        {isTelegram() ? (
-          <T variant="bodySm" color={colors.textMuted}>
-            {t('Telegram keeps its own blue.')}
-          </T>
-        ) : (
-          <>
-            <SubLabel>{t('Accent color')}</SubLabel>
-            <AccentPicker />
-          </>
-        )}
+        <SubLabel>{t('Accent color')}</SubLabel>
+        <AccentPicker />
       </SettingsSection>
 
-      {/* Phones only: the swipe between chat filters (desktop has no swipe). */}
-      {!wide && (
-        <SettingsSection icon="message-circle" title={t('Chats')} subtitle={t('How the chat list behaves on this device.')} section="chats" onY={recordY}>
-          <SwipeLoopSetting />
-        </SettingsSection>
-      )}
+      <SettingsSection icon="message-circle" title={t('Chats & media')} subtitle={t('Media downloads and chat behavior on this device.')} section="chats" onY={recordY}>
+        <AutoDownloadSettings />
+        <CacheSettings />
+        {!wide && <SwipeLoopSetting />}
+      </SettingsSection>
 
       <SettingsSection icon="globe" title={t('Language')} subtitle={t('English or Persian; Persian lays the app out right to left.')} section="language" onY={recordY}>
         <LanguagePicker />

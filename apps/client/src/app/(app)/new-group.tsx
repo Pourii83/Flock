@@ -136,7 +136,7 @@ export default function NewGroupScreen() {
           placeholder={channel ? t('What is this channel about?') : t('What is this group about?')}
           value={description}
           onChangeText={setDescription}
-          maxLength={500}
+          maxLength={256}
         />
 
         <View style={{ gap: 8 }}>

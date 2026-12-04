@@ -1,7 +1,8 @@
-import { onJumpRequest, takeJump } from '@/lib/jump';
+import { onJumpRequest, onScrollToBottom, takeJump } from '@/lib/jump';
 import * as Clipboard from 'expo-clipboard';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
+import * as ScreenCapture from 'expo-screen-capture';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
@@ -13,8 +14,10 @@ import {
   FlatList,
   Keyboard,
   KeyboardAvoidingView,
+  PanResponder,
   Platform,
   Pressable,
+  ScrollView,
   TextInput,
   useWindowDimensions,
   View,
@@ -27,26 +30,27 @@ import { attachmentSource, openAttachment } from '@/lib/attachments';
 import { VideoThumb } from './video-thumb';
 import { VoicePlayer } from './voice-player';
 import { canRecordVoice, microphoneAllowed, useVoiceRecorder, type VoiceClip } from '@/lib/voice-recorder';
+import { useAutoDownloadPhotos, useAutoDownloadVideos } from '@/lib/chat-prefs';
 import { SECRET_FILE_MAX_MB, useSealedUrl } from '@/lib/sealed-files';
 import { api } from '@/lib/api';
 import { callLine, parseCallLog } from '@/lib/call-log';
 import { confirm } from '@/lib/confirm';
 import { clearDraft, setDraft, useDraft } from '@/lib/drafts';
-import { ensureDevice, safetyCode, useDevice, useSecretStatus } from '@/lib/e2e';
+import { ensureDevice, safetyCode, safetyEmojis, useDevice, useSecretStatus } from '@/lib/e2e';
 import { toggleMarker } from '@/lib/rich-text';
 import { pinNoteRef, replyText, systemText } from '@/lib/system-message';
-import type { Conversation, Message } from '@/lib/types';
+import type { Attachment, Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { useCalls } from '@/state/calls';
 import { chatStore, useChat, useConversation, useMessages, usePinned, usePinnedList, useTyping } from '@/state/chat-store';
-import { appear, chatSkin, clear, colors, fonts, getThemeMode, isGlass, isTelegram, material, nestedRadius, ownBubbleFill, radius } from '@/theme';
+import { appear, chatSkin, clear, colors, floatsPanes, fonts, getThemeMode, isGlass, isTelegram, material, nestedRadius, ownBubbleFill, radius } from '@/theme';
 import { ChatWallpaper } from './chat-wallpaper';
 import { Avatar, ConversationAvatar, MegaphoneIcon } from './avatar';
 import { ContextMenu } from './context-menu';
 import { EmojiPicker } from './emoji-picker';
 import { LinkedText } from './linked-text';
 import { TypingDots } from './typing-dots';
-import { MediaViewer } from './media-viewer';
+import { isPreviewableText, MediaViewer, type ViewerMedia } from './media-viewer';
 import { canOwnerRemove, MessageMenu } from './message-menu';
 import { ForwardDialog } from './message-menu';
 import { Button, contentDirection, Icon, IconButton, PushPin, SearchBar, Tooltip, noOutline, persianFont, T, type IconName } from './ui';
@@ -88,6 +92,11 @@ function buildRows(messages: Message[]): Row[] {
  */
 const savedScroll = new Map<string, number>();
 
+/** The desktop app's bridge (Electron preload); absent in a browser and on phones. */
+function desktopBridge() {
+  return typeof window !== 'undefined' ? (window as { flockDesktop?: { setContentProtection?: (on: boolean) => void } }).flockDesktop : undefined;
+}
+
 export function ChatThread({
   conversationId,
   variant,
@@ -123,10 +132,15 @@ export function ChatThread({
   const [editing, setEditing] = useState<Message | null>(null);
   const [menu, setMenu] = useState<{ message: Message; point: { x: number; y: number } } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  const desktop = variant === 'desktop';
+  const flat = chatSkin().chrome === 'flat';
   // Liquid Glass (web): the composer floats over the thread; the list keeps this much room under it.
   // Telegram Web floats its composer over the wallpaper too.
   const floatDock = (isGlass() || isTelegram()) && Platform.OS === 'web';
+  const floatHeader = flat && !desktop;
   const [dockHeight, setDockHeight] = useState(0);
+  const [headerHeight, setHeaderHeight] = useState(0);
+  const [privacyShield, setPrivacyShield] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   // The words a reply quoted from the message it jumps to: marked in that message for as long as it glows.
   const [highlightQuote, setHighlightQuote] = useState<string | null>(null);
@@ -151,6 +165,51 @@ export function ChatThread({
     return () => chatStore.closeConversation(conversationId);
   }, [conversationId]);
 
+  // Secret chats: the phone app and the desktop app block screenshots and screen recording at the
+  // OS level; a browser cannot, so there it only hides the chat when it can tell a capture is coming.
+  useEffect(() => {
+    if (!conversation?.secret) return;
+    if (Platform.OS !== 'web') {
+      // Android: FLAG_SECURE (screenshots come out black, recordings blank). iOS: hides the screen from recordings.
+      const key = `secret-${conversationId}`;
+      ScreenCapture.preventScreenCaptureAsync(key).catch(() => {});
+      return () => {
+        ScreenCapture.allowScreenCaptureAsync(key).catch(() => {});
+      };
+    }
+    const bridge = desktopBridge();
+    bridge?.setContentProtection?.(true);
+    if (typeof window === 'undefined' || typeof document === 'undefined') {
+      return () => bridge?.setContentProtection?.(false);
+    }
+    let shieldTimer: ReturnType<typeof setTimeout> | null = null;
+    const flashShield = () => {
+      setPrivacyShield(true);
+      if (shieldTimer) clearTimeout(shieldTimer);
+      shieldTimer = setTimeout(() => setPrivacyShield(false), 1600);
+    };
+    const onVisibility = () => setPrivacyShield(document.hidden);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'PrintScreen' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p')) {
+        e.preventDefault();
+        flashShield();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKey);
+    window.addEventListener('beforeprint', flashShield);
+    return () => {
+      bridge?.setContentProtection?.(false);
+      if (shieldTimer) clearTimeout(shieldTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKey);
+      window.removeEventListener('beforeprint', flashShield);
+      setPrivacyShield(false);
+    };
+  }, [conversation?.secret, conversationId]);
+
   // Mark read when new messages arrive while open.
   useEffect(() => {
     if (conversation?.unreadCount) chatStore.markRead(conversationId);
@@ -165,27 +224,115 @@ export function ChatThread({
     };
   }, []);
 
-  // Esc leaves selection mode on desktop.
+  // Esc leaves selection mode, search, edit, or reply on desktop (before closing the chat itself).
   const selecting = selection.length > 0;
   useEffect(() => {
-    if (Platform.OS !== 'web' || !selecting) return;
+    if (Platform.OS !== 'web') return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setSelection([]);
+      if (event.key !== 'Escape') return;
+      if (selecting) {
+        event.preventDefault();
+        setSelection([]);
+      } else if (searchOpen) {
+        event.preventDefault();
+        setSearchOpen(false);
+      } else if (editing) {
+        event.preventDefault();
+        setEditing(null);
+      } else if (reply) {
+        event.preventDefault();
+        setReply(null);
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [selecting]);
+  }, [selecting, searchOpen, editing, reply]);
+
+  // Clicking the already-open chat in the sidebar scrolls straight to the newest message.
+  useEffect(() => {
+    return onScrollToBottom((id) => {
+      if (id !== conversationId) return;
+      jumpOrigin.current = null;
+      try {
+        listRef.current?.scrollToOffset({ offset: 0, animated: true });
+      } catch {
+        // Ignore if list isn't mounted yet.
+      }
+    });
+  }, [conversationId]);
+
+  // Desktop web: FlatList inverted uses scaleY(-1), which reverses browser middle-click autoscroll;
+  // handle middle-click drag here so pulling up scrolls up and pulling down scrolls down naturally.
+  useEffect(() => {
+    if (Platform.OS !== 'web' || !desktop || typeof window === 'undefined' || typeof document === 'undefined') return;
+    let active: { scroller: HTMLElement; originY: number; curY: number; moved: boolean; raf: number } | null = null;
+    const stop = () => {
+      if (!active) return;
+      cancelAnimationFrame(active.raf);
+      document.body.style.cursor = '';
+      active = null;
+    };
+    const tick = () => {
+      if (!active) return;
+      const dy = active.curY - active.originY;
+      if (Math.abs(dy) > 8) {
+        active.scroller.scrollTop -= dy * 0.22;
+      }
+      active.raf = requestAnimationFrame(tick);
+    };
+    const onMouseDown = (e: MouseEvent) => {
+      if (active) {
+        e.preventDefault();
+        stop();
+        return;
+      }
+      if (e.button !== 1) return;
+      const scroller = (e.target as HTMLElement | null)?.closest?.('[data-chat-scroll]') as HTMLElement | null;
+      if (!scroller) return;
+      e.preventDefault();
+      document.body.style.cursor = 'ns-resize';
+      active = { scroller, originY: e.clientY, curY: e.clientY, moved: false, raf: 0 };
+      active.raf = requestAnimationFrame(tick);
+    };
+    const onMouseMove = (e: MouseEvent) => {
+      if (!active) return;
+      if (Math.abs(e.clientY - active.originY) > 6) active.moved = true;
+      active.curY = e.clientY;
+    };
+    const onMouseUp = (e: MouseEvent) => {
+      if (active && e.button === 1 && active.moved) stop();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') stop();
+    };
+    window.addEventListener('mousedown', onMouseDown, { capture: true });
+    window.addEventListener('mousemove', onMouseMove);
+    window.addEventListener('mouseup', onMouseUp);
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('blur', stop);
+    return () => {
+      stop();
+      window.removeEventListener('mousedown', onMouseDown, { capture: true });
+      window.removeEventListener('mousemove', onMouseMove);
+      window.removeEventListener('mouseup', onMouseUp);
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('blur', stop);
+    };
+  }, [desktop]);
 
   const rows = useMemo(() => buildRows(messages), [messages]);
   const rowsRef = useRef(rows);
+  const messagesRef = useRef(messages);
   useEffect(() => {
     rowsRef.current = rows;
+    messagesRef.current = messages;
   });
-  // Floating date over the list while scrolled up: the day of the oldest row on screen.
-  const [floatingDay, setFloatingDay] = useState<string | null>(null);
+  // Floating date over the list while scrolling up: the day of the oldest row on screen (clickable to jump to day start).
+  const [floatingDay, setFloatingDay] = useState<{ label: string; createdAt: number; firstMessageId: string } | null>(null);
+  const [dayHovered, setDayHovered] = useState(false);
   const [scrolledUp, setScrolledUp] = useState(false);
-  // The "newest messages" button shows while the history is moving and slips away a few seconds after
-  // it stops; scrolling again brings it back (user request).
+  // The "newest messages" button and floating day badge show while scrolling and fade out a few seconds
+  // after it stops; scrolling again brings them back (user request).
   const [scrolling, setScrolling] = useState(false);
   const scrollIdle = useRef<ReturnType<typeof setTimeout> | null>(null);
   const noteScroll = () => {
@@ -208,10 +355,14 @@ export function ChatThread({
       }
     }
     if (!top) return;
-    // The day's own divider is on screen: it already says the date, so the float would only repeat it.
-    setFloatingDay(top.type === 'day' ? null : dayDivider(top.message.createdAt));
+    if (top.type === 'day') {
+      setFloatingDay(null);
+      return;
+    }
+    const createdAt = top.message.createdAt;
+    const first = messagesRef.current.find((msg) => sameDay(msg.createdAt, createdAt));
+    setFloatingDay({ label: dayDivider(createdAt), createdAt, firstMessageId: first?.id ?? top.message.id });
   });
-  const desktop = variant === 'desktop';
   // Android edge-to-edge windows can report the IME without resizing the React tree,
   // so adjust this screen's height explicitly to keep the composer above the keyboard.
   const keyboardBehavior = Platform.select({ ios: 'padding' as const, android: 'height' as const });
@@ -229,8 +380,9 @@ export function ChatThread({
   const copySelected = async () => {
     const many = selectedMessages.length > 1 && conversation?.type !== 'direct';
     const body = selectedMessages
-      .filter((m) => m.body)
-      .map((m) => (many ? `${chatStore.memberName(conversationId, m.senderId)}: ${m.body}` : m.body))
+      .map((m) => ({ m, text: editableText(m).trim() }))
+      .filter((x) => x.text)
+      .map(({ m, text }) => (many ? `${chatStore.memberName(conversationId, m.senderId)}: ${text}` : text))
       .join('\n\n');
     if (body) await Clipboard.setStringAsync(body).catch(() => showError(t('Something went wrong')));
     clearSelection();
@@ -298,6 +450,22 @@ export function ChatThread({
     }, 3200);
     setPendingJump(messageId);
   };
+
+  /** Jumps to the first message of the tapped day, paging older history if that day started earlier. */
+  const jumpToDay = async (createdAt: number, fallbackId: string) => {
+    for (let page = 0; page < 10; page++) {
+      const list = chatStore.state.messages[conversationId] ?? [];
+      if (!list.length || !sameDay(list[0]!.createdAt, createdAt) || !chatStore.state.hasMore[conversationId]) break;
+      try {
+        await chatStore.loadOlder(conversationId);
+      } catch {
+        break;
+      }
+    }
+    const latest = chatStore.state.messages[conversationId] ?? [];
+    const first = latest.find((msg) => sameDay(msg.createdAt, createdAt));
+    await jumpTo(first?.id ?? fallbackId);
+  };
   // Scroll once the rendered rows hold the target: older history paged in by findMessage only reaches
   // the list on a later render, and scrolling before that missed (user report).
   useEffect(() => {
@@ -312,6 +480,12 @@ export function ChatThread({
         listRef.current?.scrollToIndex({ index: at, viewPosition: 0.5, animated });
       } catch {
         // Variable-height rows can't always be located; onScrollToIndexFailed takes it from here.
+      }
+      if (Platform.OS === 'web' && typeof document !== 'undefined') {
+        requestAnimationFrame(() => {
+          const el = document.querySelector(`[data-message-id="${target}"]`) as HTMLElement | null;
+          el?.scrollIntoView({ block: 'center', behavior: animated ? 'smooth' : 'auto' });
+        });
       }
     };
     const id = setTimeout(() => {
@@ -378,9 +552,22 @@ export function ChatThread({
     void chatStore.setPinnedMessage(pinned, false).catch((error) => showError(error instanceof Error ? error.message : t('Could not unpin the message')));
   };
 
-  return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: colors.chat }} behavior={keyboardBehavior}>
-      <ChatWallpaper />
+  const pinnedBannerNode = !!pinned ? (
+    <PinnedBanner
+      attached={flat}
+      message={pinned}
+      conversation={conversation}
+      position={pinCount > 1 ? { index: pinIndex % pinCount, total: pinCount } : null}
+      onOpen={() => {
+        void jumpTo(pinned.id);
+        if (pinCount > 1) setPinIndex((i) => (i + 1) % pinCount);
+      }}
+      onUnpin={unpin}
+    />
+  ) : null;
+
+  const topChrome = (
+    <>
       {selection.length > 0 ? (
         <SelectionBar
           count={selection.length}
@@ -407,23 +594,31 @@ export function ChatThread({
           onToggleDetails={onToggleDetails}
           searchOpen={searchOpen}
           onToggleSearch={() => setSearchOpen((v) => !v)}
+          pinnedBanner={flat ? pinnedBannerNode : null}
         />
       )}
       <VoiceBar />
-      {!!pinned && (
-        <PinnedBanner
-          message={pinned}
-          conversation={conversation}
-          position={pinCount > 1 ? { index: pinIndex % pinCount, total: pinCount } : null}
-          onOpen={() => {
-            void jumpTo(pinned.id);
-            if (pinCount > 1) setPinIndex((i) => (i + 1) % pinCount);
-          }}
-          onUnpin={unpin}
-        />
+      {!flat && pinnedBannerNode}
+      <JoinCallBanner conversation={conversation} desktop={desktop} />
+      {!!conversation.secret && <SecretBanner conversation={conversation} desktop={desktop} />}
+    </>
+  );
+
+  return (
+    <KeyboardAvoidingView
+      style={[
+        { flex: 1, backgroundColor: colors.chat },
+        conversation.secret && Platform.OS === 'web' ? ({ userSelect: 'none', WebkitUserSelect: 'none' } as object) : null,
+      ]}
+      behavior={keyboardBehavior}>
+      <ChatWallpaper />
+      {floatHeader ? (
+        <View pointerEvents="box-none" onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)} style={{ position: 'absolute', top: 0, start: 0, end: 0, zIndex: 8 }}>
+          {topChrome}
+        </View>
+      ) : (
+        topChrome
       )}
-      <JoinCallBanner conversation={conversation} />
-      {!!conversation.secret && <SecretBanner conversation={conversation} />}
       {searchOpen && (
         <SearchPanel
           conversationId={conversationId}
@@ -462,6 +657,7 @@ export function ChatThread({
         <FlatList
           ref={listRef}
           inverted
+          keyboardShouldPersistTaps="handled"
           // Web: no scrollbar inside the thread, and a soft fade at the top edge while there is
           // older history above (both styled in theme.ts).
           {...(Platform.OS === 'web' ? ({ dataSet: { chatScroll: '1', scrolled: scrolledUp ? '1' : '0' } } as object) : {})}
@@ -489,7 +685,14 @@ export function ChatThread({
             listRef.current?.scrollToOffset({ offset: Math.max(0, info.averageItemLength * info.index), animated: false });
             setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true }), 120);
           }}
-          contentContainerStyle={{ paddingHorizontal: desktop ? 32 : 14, paddingVertical: 16, paddingTop: 16 + (floatDock ? dockHeight : 0), maxWidth: desktop ? (isTelegram() ? TG_COLUMN : 900) : undefined, width: '100%', alignSelf: 'center' }}
+          contentContainerStyle={{
+            paddingHorizontal: desktop ? 32 : 14,
+            paddingTop: 16 + (floatDock ? dockHeight : 0),
+            paddingBottom: 16 + (floatHeader ? headerHeight : 0),
+            maxWidth: desktop ? (isTelegram() ? TG_COLUMN : 900) : undefined,
+            width: '100%',
+            alignSelf: 'center',
+          }}
           ListFooterComponent={messages.length === 0 ? <EmptyThread conversation={conversation} /> : undefined}
           renderItem={({ item }) =>
             item.type === 'day' ? (
@@ -529,19 +732,20 @@ export function ChatThread({
           }
         />
       )}
-      {scrolledUp && !!floatingDay && loadedMessages && (
-        <View pointerEvents="none" style={{ position: 'absolute', top: listTop + 10, start: 0, end: 0, alignItems: 'center', zIndex: 5 }}>
-          <View style={{ backgroundColor: colors.glass, borderWidth: 1, borderColor: colors.hairline, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 5 }}>
-            <T variant="label" color={colors.text}>
-              {floatingDay}
-            </T>
-          </View>
-        </View>
+      {loadedMessages && (
+        <FloatingDayPill
+          visible={scrolledUp && !!floatingDay && (scrolling || dayHovered)}
+          label={floatingDay?.label ?? ''}
+          top={(floatHeader ? headerHeight : listTop) + 10}
+          onHoverChange={setDayHovered}
+          onPress={() => floatingDay && void jumpToDay(floatingDay.createdAt, floatingDay.firstMessageId)}
+        />
       )}
       {/* Read back in the history: one tap returns to the newest message. */}
       {loadedMessages && (
         <JumpToNewest
           visible={scrolledUp && scrolling}
+          bottom={Math.max(96, dockHeight + 12)}
           onPress={() => {
             // After a reply/quote jump, the first press goes back to the message the jump started
             // from; pressing again goes to the newest message (user request).
@@ -555,9 +759,9 @@ export function ChatThread({
           glass (user request, like Telegram). Native keeps it in the flow, where the keyboard moves it. */}
       <View
         pointerEvents="box-none"
-        onLayout={floatDock ? (e) => setDockHeight(e.nativeEvent.layout.height) : undefined}
+        onLayout={(e) => setDockHeight(e.nativeEvent.layout.height)}
         style={floatDock ? { position: 'absolute', start: 0, end: 0, bottom: 0, zIndex: 4 } : undefined}>
-        <TypingIndicator conversation={conversation} floating={floatDock} />
+        <TypingIndicator conversation={conversation} floating={floatDock} desktop={desktop} />
         {conversation.blocked ? (
           <BlockedBar conversation={conversation} />
         ) : conversation.blockedByPeer ? (
@@ -607,6 +811,27 @@ export function ChatThread({
           }}
           onError={showError}
         />
+      )}
+      {privacyShield && !!conversation.secret && (
+        <View
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 40,
+            backgroundColor: colors.canvas,
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+            gap: 10,
+          }}>
+          <Icon name="shield" size={34} color={colors.teal} />
+          <T variant="headlineSm">{t('Secret chat protected')}</T>
+          <T variant="body" color={colors.textMuted} style={{ textAlign: 'center', maxWidth: 320 }}>
+            {desktopBridge()?.setContentProtection
+              ? t('Screenshots and screen recording are blocked in Secret Chats.')
+              : t('A browser cannot block every screenshot. For full protection, open Secret Chats in the desktop or phone app.')}
+          </T>
+        </View>
       )}
     </KeyboardAvoidingView>
   );
@@ -665,8 +890,79 @@ function FormatBar({ desktop, onFormat }: { desktop: boolean; onFormat: (marker:
   );
 }
 
+/** The centered floating day pill that appears while scrolling up, fades when idle, and jumps to day start on tap. */
+function FloatingDayPill({
+  visible,
+  label,
+  top,
+  onHoverChange,
+  onPress,
+}: {
+  visible: boolean;
+  label: string;
+  top: number;
+  onHoverChange: (hovered: boolean) => void;
+  onPress: () => void;
+}) {
+  const [shown] = useState(() => new Animated.Value(0));
+  const [mounted, setMounted] = useState(visible);
+  const [lastLabel, setLastLabel] = useState(label);
+  if (label && label !== lastLabel) setLastLabel(label);
+  if (visible && !mounted) setMounted(true);
+  useEffect(() => {
+    const animation = Animated.timing(shown, {
+      toValue: visible ? 1 : 0,
+      duration: visible ? 160 : 300,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: Platform.OS !== 'web',
+    });
+    animation.start(({ finished }) => {
+      if (finished && !visible) setMounted(false);
+    });
+    return () => animation.stop();
+  }, [visible, shown]);
+  if (!mounted || !lastLabel) return null;
+  return (
+    <Animated.View
+      pointerEvents={visible ? 'box-none' : 'none'}
+      style={{
+        position: 'absolute',
+        top,
+        start: 0,
+        end: 0,
+        alignItems: 'center',
+        zIndex: 9,
+        opacity: shown,
+        transform: [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] }) }],
+      }}>
+      <Tooltip label={t('Jump to start of {day}', { day: lastLabel })} style={{ alignSelf: 'center' }}>
+        <Pressable
+          onPress={onPress}
+          onHoverIn={() => onHoverChange(true)}
+          onHoverOut={() => onHoverChange(false)}
+          accessibilityRole="button"
+          accessibilityLabel={lastLabel}
+          style={({ pressed, hovered }: any) => ({
+            backgroundColor: hovered || pressed ? colors.surfaceHigh : colors.glass,
+            ...material('float'),
+            borderWidth: 1,
+            borderColor: colors.hairline,
+            borderRadius: radius.pill,
+            paddingHorizontal: 14,
+            paddingVertical: 5,
+            transform: [{ scale: pressed ? 0.96 : 1 }],
+          })}>
+          <T variant="label" color={colors.text}>
+            {lastLabel}
+          </T>
+        </Pressable>
+      </Tooltip>
+    </Animated.View>
+  );
+}
+
 /** The round "go to newest" button: it fades and slides in and out instead of popping (user request). */
-function JumpToNewest({ visible, onPress }: { visible: boolean; onPress: () => void }) {
+function JumpToNewest({ visible, bottom = 96, onPress }: { visible: boolean; bottom?: number; onPress: () => void }) {
   // Telegram's is a solid accent circle with a white arrow; Flock's is a raised surface button.
   const flat = chatSkin().chrome === 'flat';
   const [shown] = useState(() => new Animated.Value(0));
@@ -685,7 +981,7 @@ function JumpToNewest({ visible, onPress }: { visible: boolean; onPress: () => v
       pointerEvents={visible ? 'auto' : 'none'}
       style={{
         position: 'absolute',
-        bottom: 96,
+        bottom,
         end: 16,
         zIndex: 6,
         opacity: shown,
@@ -882,12 +1178,14 @@ function SelectionBar({
 
 /** Banner under the header for the conversation's pinned message: click to jump, X to unpin. */
 function PinnedBanner({
+  attached,
   message,
   conversation,
   position,
   onOpen,
   onUnpin,
 }: {
+  attached?: boolean;
   message: Message;
   conversation: Conversation;
   /**
@@ -899,23 +1197,39 @@ function PinnedBanner({
   onUnpin: () => void;
 }) {
   const sender = chatStore.memberName(conversation.id, message.senderId);
+  const glass = !attached && isGlass();
   return (
     <View
       style={{
         flexDirection: 'row',
         alignItems: 'center',
         gap: 10,
-        // A full-width bar under the header, in line with the call banner instead of a floating card
-        // pushed in from both sides (user request), with the amber strip on its leading edge.
         paddingStart: 16,
-        paddingEnd: 8,
+        paddingEnd: 10,
         paddingVertical: 8,
-        backgroundColor: colors.panel,
-        ...material('chrome'),
-        borderBottomWidth: 1,
-        borderBottomColor: colors.surfaceHigh,
-        borderStartWidth: 3,
-        borderStartColor: colors.amber,
+        ...(attached
+          ? {
+              borderTopWidth: 1,
+              borderTopColor: colors.hairline,
+            }
+          : glass
+            ? {
+                marginHorizontal: 16,
+                marginTop: 8,
+                borderRadius: radius.xl,
+                backgroundColor: colors.panel,
+                ...material('float'),
+                borderWidth: 1,
+                borderColor: colors.border,
+              }
+            : {
+                backgroundColor: colors.panel,
+                ...material('chrome'),
+                borderBottomWidth: 1,
+                borderBottomColor: colors.surfaceHigh,
+                borderStartWidth: 3,
+                borderStartColor: colors.amber,
+              }),
       }}>
       <Pressable
         onPress={onOpen}
@@ -1086,18 +1400,20 @@ function SearchPanel({
   );
 }
 
-/** The server's upload limit (set at install time), asked once. */
-let uploadLimit: Promise<number> | null = null;
-function uploadLimitMb() {
-  uploadLimit ??= api.health().then(
-    (h) => h.maxUploadMb ?? 100,
+/** The server's upload limits (the admin sets them in App settings), asked once. */
+type UploadLimits = { mb: number; files: number };
+let uploadLimits: Promise<UploadLimits> | null = null;
+function serverUploadLimits() {
+  uploadLimits ??= api.health().then(
+    (h) => ({ mb: h.maxUploadMb ?? 100, files: h.maxUploadFiles ?? 10 }),
     () => {
-      uploadLimit = null;
-      return 100;
+      uploadLimits = null;
+      return { mb: 100, files: 10 };
     },
   );
-  return uploadLimit;
+  return uploadLimits;
 }
+const uploadLimitMb = () => serverUploadLimits().then((l) => l.mb);
 
 // ---------- header ----------
 
@@ -1105,17 +1421,17 @@ function useStatusLine(conversation: Conversation) {
   const { user } = useAuth();
   const typing = useTyping(conversation.id);
   const others = conversation.members.filter((m) => m.id !== user?.id);
-  if (conversation.isSaved) return { text: t('Notes and messages saved for yourself'), color: colors.textMuted, dot: false };
+  if (conversation.isSaved) return { text: t('Notes and messages saved for yourself'), color: colors.textMuted, dot: false, typing: false };
   if (typing.length) {
-    if (conversation.type === 'direct') return { text: t('typing…'), color: colors.amber, dot: false };
+    if (conversation.type === 'direct') return { text: t('typing…').replace(/…$/, ''), color: colors.amber, dot: false, typing: true };
     const names = typing.map((id) => others.find((o) => o.id === id)?.displayName.split(' ')[0]).filter(Boolean);
-    return { text: t('{names} typing…', { names: names.join('، ') }), color: colors.amber, dot: false };
+    return { text: t('{names} typing…', { names: names.join('، ') }).replace(/…$/, ''), color: colors.amber, dot: false, typing: true };
   }
   if (conversation.type === 'direct') {
     // A block hides presence both ways: no "Active now" and no last seen, whichever side blocked.
-    if (conversation.blocked || conversation.blockedByPeer) return { text: '', color: colors.textMuted, dot: false };
+    if (conversation.blocked || conversation.blockedByPeer) return { text: '', color: colors.textMuted, dot: false, typing: false };
     const peer = others[0];
-    return { text: lastSeenLabel(!!peer?.online, peer?.lastSeen ?? null), color: peer?.online ? colors.teal : colors.textMuted, dot: !!peer?.online };
+    return { text: lastSeenLabel(!!peer?.online, peer?.lastSeen ?? null), color: peer?.online ? colors.teal : colors.textMuted, dot: false, typing: false };
   }
   const online = others.filter((o) => o.online).length;
   return {
@@ -1126,6 +1442,7 @@ function useStatusLine(conversation: Conversation) {
       (online ? ` · ${t('{n} online', { n: num(online) })}` : ''),
     color: colors.textMuted,
     dot: online > 0,
+    typing: false,
   };
 }
 
@@ -1137,6 +1454,7 @@ function ThreadHeader({
   onToggleDetails,
   searchOpen,
   onToggleSearch,
+  pinnedBanner,
 }: {
   conversation: Conversation;
   desktop: boolean;
@@ -1145,6 +1463,7 @@ function ThreadHeader({
   onToggleDetails?: () => void;
   searchOpen?: boolean;
   onToggleSearch?: () => void;
+  pinnedBanner?: ReactNode;
 }) {
   const { user } = useAuth();
   const { startCall } = useCalls();
@@ -1154,46 +1473,29 @@ function ThreadHeader({
   const peer = conversation.members.find((m) => m.id !== user?.id);
   const pill = conversation.isSaved ? undefined : conversation.type === 'group' ? t('GROUP') : conversation.type === 'channel' ? t('CHANNEL') : peer?.title?.toUpperCase();
   const title = conversation.isSaved ? t('Saved Messages') : conversation.name;
+  const actionSize = desktop ? 40 : 38;
+  const actionRounded = flat ? 'pill' : 'lg';
 
-  const bar = (
+  const headerRow = (
     <View
       style={{
         flexDirection: 'row',
         alignItems: 'center',
-        gap: 12,
-        paddingTop: desktop ? 14 : insets.top + 8,
-        paddingBottom: 14,
-        paddingHorizontal: desktop ? 24 : 10,
-        backgroundColor: desktop ? colors.canvas : colors.bar,
-        ...material('chrome'),
-        borderBottomWidth: 1,
-        borderBottomColor: flat ? colors.border : colors.surfaceHigh,
-        // Telegram Web: on desktop the header is a rounded bar floating over the wallpaper, as wide as
-        // the conversation under it; phones keep Telegram's full-width bar.
-        ...(flat && desktop
-          ? {
-              backgroundColor: colors.surface,
-              borderBottomWidth: 0,
-              borderRadius: radius.xl,
-              width: '100%',
-              maxWidth: TG_COLUMN,
-              paddingVertical: 8,
-              paddingHorizontal: 16,
-              ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 5px -1px rgba(0, 0, 0, 0.21)' } as object) : { elevation: 2 }),
-            }
-          : null),
-        ...(flat && !desktop && Platform.OS === 'web' ? ({ boxShadow: '0 1px 5px -1px rgba(0, 0, 0, 0.21)', borderBottomWidth: 0 } as object) : null),
+        gap: desktop ? 12 : 10,
+        paddingTop: flat ? (desktop ? 8 : 8) : desktop ? 14 : insets.top + 8,
+        paddingBottom: flat ? 8 : 14,
+        paddingHorizontal: flat ? (desktop ? 16 : 12) : desktop ? 24 : 10,
       }}>
-      {onBack && <IconButton name="arrow-left" label={t('Back')} onPress={onBack} iconSize={24} />}
+      {onBack && <IconButton name="arrow-left" label={t('Back')} onPress={onBack} size={actionSize} iconSize={22} rounded={actionRounded} />}
       <Pressable
         onPress={onToggleDetails ?? (conversation.isSaved ? undefined : () => router.push(`/info/${conversation.id}`))}
         accessibilityLabel={conversation.type === 'group' ? t('Group Info') : conversation.type === 'channel' ? t('Channel Info') : t('Contact Info')}
         style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}>
-        <ConversationAvatar conversation={conversation} meId={user?.id} size={desktop ? 48 : 44} />
+        <ConversationAvatar conversation={conversation} meId={user?.id} size={desktop ? 46 : 42} />
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
             {!!conversation.secret && <Icon name="lock" size={desktop ? 18 : 15} color={colors.teal} />}
-            <T variant="headlineSm" numberOfLines={1} style={{ fontSize: desktop ? 22 : 18, flexShrink: 1 }}>
+            <T variant="headlineSm" numberOfLines={1} style={{ fontSize: desktop ? 21 : 17, flexShrink: 1 }}>
               {title}
             </T>
             {/* The name gives way first: "G…" says nothing, a short "GROUP" always fits. Long contact titles stay capped. */}
@@ -1207,52 +1509,88 @@ function ThreadHeader({
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             {status.dot && <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: colors.online }} />}
-            <T variant="body" color={status.color} numberOfLines={1}>
+            <T variant="body" color={status.color} numberOfLines={1} style={{ flexShrink: 1 }}>
               {status.text}
-              {desktop && peer && conversation.type === 'direct' ? `  ·  @${peer.username}` : ''}
+              {!status.typing && desktop && peer && conversation.type === 'direct' ? `  ·  @${peer.username}` : ''}
             </T>
+            {status.typing && <TypingDots size={3.5} color={status.color} />}
           </View>
         </View>
       </Pressable>
-      {onToggleSearch && (
-        <Tooltip label={t('Search in conversation')}>
-          <IconButton
-            name="search"
-            label={t('Search in conversation')}
-            onPress={onToggleSearch}
-            iconSize={20}
-            bg={searchOpen ? colors.surfaceHigh : 'transparent'}
-          />
-        </Tooltip>
-      )}
-      {/* One call button: it starts a voice call; the camera is switched on from inside the call. */}
-      {!conversation.isSaved && conversation.type !== 'channel' && !conversation.blocked && (
-        <Tooltip label={t('Call')}>
-          <IconButton name="phone" label={t('Call')} onPress={() => startCall(conversation, false)} iconSize={20} />
-        </Tooltip>
-      )}
-      {onToggleDetails && desktop && (
-        <Tooltip label={t('Toggle details')}>
-          <IconButton
-            name="sidebar"
-            label={t('Toggle details')}
-            onPress={onToggleDetails}
-            bg={detailsOpen ? colors.surfaceHigh : colors.surface}
-            rounded="lg"
-            size={44}
-          />
-        </Tooltip>
-      )}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+        {onToggleSearch && (
+          <Tooltip label={t('Search in conversation')} side="bottom" style={{ alignSelf: 'center' }}>
+            <IconButton
+              name="search"
+              label={t('Search in conversation')}
+              onPress={onToggleSearch}
+              size={actionSize}
+              iconSize={19}
+              rounded={actionRounded}
+              bg={searchOpen ? colors.surfaceHigh : 'transparent'}
+            />
+          </Tooltip>
+        )}
+        {/* One call button: it starts a voice call; the camera is switched on from inside the call. */}
+        {!conversation.isSaved && conversation.type !== 'channel' && !conversation.blocked && (
+          <Tooltip label={t('Call')} side="bottom" style={{ alignSelf: 'center' }}>
+            <IconButton name="phone" label={t('Call')} onPress={() => startCall(conversation, false)} size={actionSize} iconSize={19} rounded={actionRounded} />
+          </Tooltip>
+        )}
+        {onToggleDetails && desktop && (
+          <Tooltip label={t('Toggle details')} side="bottom" style={{ alignSelf: 'center' }}>
+            <IconButton
+              name="sidebar"
+              label={t('Toggle details')}
+              onPress={onToggleDetails}
+              bg={detailsOpen ? colors.surfaceHigh : colors.surface}
+              rounded={actionRounded}
+              size={actionSize}
+              iconSize={19}
+            />
+          </Tooltip>
+        )}
+      </View>
     </View>
   );
-  // Telegram Web: on desktop the bar floats inside a padded strip, centred and at most as wide as the
-  // conversation column, so it never reaches the panes beside it.
-  if (flat && desktop) return <View style={{ paddingHorizontal: 16, paddingTop: 10, alignItems: 'center' }}>{bar}</View>;
-  return bar;
+
+  // Telegram: floating rounded bar on both desktop (centered column) and mobile (inset pill over thread);
+  // pinned banner unites smoothly inside the same rounded card.
+  if (flat) {
+    return (
+      <View style={{ paddingHorizontal: desktop ? 16 : 10, paddingTop: desktop ? 10 : insets.top + 8, alignItems: 'center' }}>
+        <View
+          style={{
+            width: '100%',
+            maxWidth: desktop ? TG_COLUMN : undefined,
+            backgroundColor: colors.surface,
+            ...material('chrome'),
+            borderRadius: radius.xl,
+            overflow: 'hidden',
+            ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 6px -1px rgba(0, 0, 0, 0.22)' } as object) : { elevation: 3 }),
+          }}>
+          {headerRow}
+          {pinnedBanner}
+        </View>
+      </View>
+    );
+  }
+
+  return (
+    <View
+      style={{
+        backgroundColor: desktop ? colors.canvas : colors.bar,
+        ...material('chrome'),
+        borderBottomWidth: 1,
+        borderBottomColor: colors.surfaceHigh,
+      }}>
+      {headerRow}
+    </View>
+  );
 }
 
 /** Secret chats: where this chat stands on this device, and accepting it here. */
-function SecretBanner({ conversation }: { conversation: Conversation }) {
+function SecretBanner({ conversation, desktop }: { conversation: Conversation; desktop?: boolean }) {
   const { user } = useAuth();
   const status = useSecretStatus(conversation, user?.id);
   const device = useDevice();
@@ -1284,8 +1622,25 @@ function SecretBanner({ conversation }: { conversation: Conversation }) {
           ? t('{name} started a secret chat with you. It will be readable only on the device you accept it on.', { name })
           : t('This secret chat lives on another device. Open it there to read and write.');
 
-  return (
-    <View style={{ gap: 8, paddingHorizontal: 16, paddingVertical: 10, backgroundColor: colors.tealTint, borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }}>
+  const floating = floatsPanes();
+  const box = (
+    <View
+      style={{
+        gap: 8,
+        paddingHorizontal: 16,
+        paddingVertical: 10,
+        backgroundColor: colors.tealTint,
+        ...(floating
+          ? {
+              width: '100%',
+              maxWidth: desktop ? (isTelegram() ? TG_COLUMN : 900) : undefined,
+              borderRadius: radius.xl,
+              borderWidth: 1,
+              borderColor: colors.border,
+              ...material('float'),
+            }
+          : { borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }),
+      }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Icon name={status.state === 'ready' ? 'lock' : status.state === 'elsewhere' ? 'smartphone' : 'clock'} size={16} color={colors.teal} />
         <T variant="bodySm" style={{ flex: 1 }}>
@@ -1301,14 +1656,19 @@ function SecretBanner({ conversation }: { conversation: Conversation }) {
         {status.state === 'invite' && <Button title={t('Accept on this device')} icon="check" size="sm" loading={busy} onPress={() => void accept()} />}
       </View>
       {codeOpen && status.state === 'ready' && device && (
-        <View style={{ gap: 4 }}>
-          {/* Always left to right: in Persian the groups would otherwise come out in reverse order and the
-              code wouldn't match the other phone's at a glance. */}
-          <T variant="labelLg" style={{ fontVariant: ['tabular-nums'], letterSpacing: 1, writingDirection: 'ltr', ...(Platform.OS === 'web' ? ({ direction: 'ltr', unicodeBidi: 'isolate' } as object) : {}) }}>
-            {`⁦${safetyCode(device.publicKey, status.peerKey)}⁩`}
-          </T>
+        <View style={{ gap: 6 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 }}>
+            <View style={{ backgroundColor: colors.surface, borderRadius: radius.lg, paddingHorizontal: 12, paddingVertical: 6, borderWidth: 1, borderColor: colors.border }}>
+              <T style={{ fontSize: 22, lineHeight: 28, letterSpacing: 4 }}>{safetyEmojis(device.publicKey, status.peerKey)}</T>
+            </View>
+            {/* Always left to right: in Persian the groups would otherwise come out in reverse order and the
+                code wouldn't match the other phone's at a glance. */}
+            <T variant="labelLg" style={{ fontVariant: ['tabular-nums'], letterSpacing: 1, writingDirection: 'ltr', ...(Platform.OS === 'web' ? ({ direction: 'ltr', unicodeBidi: 'isolate' } as object) : {}) }}>
+              {`⁦${safetyCode(device.publicKey, status.peerKey)}⁩`}
+            </T>
+          </View>
           <T variant="bodySm" color={colors.textMuted}>
-            {t('Compare this code with {name} (in person or on a call). If it matches on both devices, nobody is in the middle.', { name })}
+            {t('Compare these emojis and code with {name} (in person or on a call). If they match on both devices, nobody is in the middle.', { name })}
           </T>
         </View>
       )}
@@ -1319,10 +1679,12 @@ function SecretBanner({ conversation }: { conversation: Conversation }) {
       )}
     </View>
   );
+  if (floating) return <View style={{ paddingHorizontal: desktop ? 16 : 10, paddingTop: 8, alignItems: 'center' }}>{box}</View>;
+  return box;
 }
 
 /** A call is running in this conversation and this device isn't in it: offer to join. */
-function JoinCallBanner({ conversation }: { conversation: Conversation }) {
+function JoinCallBanner({ conversation, desktop }: { conversation: Conversation; desktop?: boolean }) {
   const { call, joinCall } = useCalls();
   const running = useChat((s) => s.activeCalls[conversation.id]);
   if (!running?.participants.length || call.callId === running.callId) return null;
@@ -1331,7 +1693,8 @@ function JoinCallBanner({ conversation }: { conversation: Conversation }) {
     .filter(Boolean)
     .slice(0, 3)
     .join(isRTL() ? '، ' : ', ');
-  return (
+  const floating = floatsPanes();
+  const card = (
     <View
       style={{
         flexDirection: 'row',
@@ -1339,9 +1702,17 @@ function JoinCallBanner({ conversation }: { conversation: Conversation }) {
         gap: 12,
         paddingHorizontal: 16,
         paddingVertical: 10,
-        backgroundColor: 'rgba(52, 211, 153, 0.10)',
-        borderBottomWidth: 1,
-        borderBottomColor: colors.surfaceHigh,
+        backgroundColor: 'rgba(52, 211, 153, 0.14)',
+        ...(floating
+          ? {
+              width: '100%',
+              maxWidth: desktop ? (isTelegram() ? TG_COLUMN : 900) : undefined,
+              borderRadius: radius.xl,
+              borderWidth: 1,
+              borderColor: 'rgba(52, 211, 153, 0.28)',
+              ...material('float'),
+            }
+          : { borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }),
       }}>
       <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(52, 211, 153, 0.18)', alignItems: 'center', justifyContent: 'center' }}>
         <Icon name={running.video ? 'video' : 'phone'} size={16} color={colors.online} />
@@ -1362,6 +1733,8 @@ function JoinCallBanner({ conversation }: { conversation: Conversation }) {
       />
     </View>
   );
+  if (floating) return <View style={{ paddingHorizontal: desktop ? 16 : 10, paddingTop: 8, alignItems: 'center' }}>{card}</View>;
+  return card;
 }
 
 // ---------- messages ----------
@@ -1549,8 +1922,8 @@ function DayDivider({ label, desktop }: { label: string; desktop: boolean }) {
   );
 }
 
-/** The emoji chips under a message: tapping one toggles my own reaction. */
-function ReactionChips({ message, mine, meId, center }: { message: Message; mine: boolean; meId?: string; center?: boolean }) {
+/** The emoji chips under or inside a message: tapping one toggles my own reaction. */
+function ReactionChips({ message, mine, meId, center, insideBubble }: { message: Message; mine: boolean; meId?: string; center?: boolean; insideBubble?: boolean }) {
   const reactions = (message.reactions ?? []).filter((reaction) => reaction.userIds.length > 0);
   if (!reactions.length) return null;
   return (
@@ -1558,9 +1931,9 @@ function ReactionChips({ message, mine, meId, center }: { message: Message; mine
       style={{
         flexDirection: 'row',
         flexWrap: 'wrap',
-        gap: 6,
-        justifyContent: center ? 'center' : mine ? 'flex-end' : 'flex-start',
-        ...(center ? { alignSelf: 'center', marginTop: 6 } : null),
+        gap: insideBubble ? 4 : 6,
+        justifyContent: center ? 'center' : mine && !insideBubble ? 'flex-end' : 'flex-start',
+        ...(center ? { alignSelf: 'center', marginTop: 6 } : insideBubble ? { marginTop: 4 } : null),
       }}>
       {reactions.map((r) => {
         const own = !!meId && r.userIds.includes(meId);
@@ -1572,16 +1945,26 @@ function ReactionChips({ message, mine, meId, center }: { message: Message; mine
             style={{
               flexDirection: 'row',
               alignItems: 'center',
-              gap: 5,
-              paddingHorizontal: 9,
-              paddingVertical: 3,
+              gap: 4,
+              paddingHorizontal: insideBubble ? 8 : 9,
+              paddingVertical: insideBubble ? 2 : 3,
               borderRadius: radius.pill,
-              backgroundColor: own ? colors.amberTint : colors.rail,
-              borderWidth: 1,
+              backgroundColor: insideBubble
+                ? own
+                  ? mine
+                    ? colors.amberSoftFillStrong
+                    : colors.amberTint
+                  : mine
+                    ? colors.amberSoftFill
+                    : colors.surfaceHigh
+                : own
+                  ? colors.amberTint
+                  : colors.rail,
+              borderWidth: insideBubble ? 0 : 1,
               borderColor: own ? colors.amber : colors.border,
             }}>
-            <T style={{ fontSize: 15, lineHeight: 20 }}>{r.emoji}</T>
-            <T variant="label" color={own ? colors.amberText : colors.textMuted}>
+            <T style={{ fontSize: insideBubble ? 14 : 15, lineHeight: insideBubble ? 18 : 20 }}>{r.emoji}</T>
+            <T variant="label" color={insideBubble ? (own ? (mine ? colors.onAmberSoft : colors.amberText) : mine ? colors.amberSoftInk : colors.textMuted) : own ? colors.amberText : colors.textMuted}>
               {num(r.userIds.length)}
             </T>
           </Pressable>
@@ -1656,6 +2039,35 @@ function Bubble({
   const editedAt = m.editedAt;
   const isPinned = !!m.pinnedAt;
 
+  // Phones: swipe left on a message bubble to reply (Telegram style).
+  const [swipeX] = useState(() => new Animated.Value(0));
+  const [swipeReply] = useState(() => {
+    let latest = { canSwipe: !desktop && canAct && !selectionMode, onReply };
+    const responder = PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_e, g) =>
+        latest.canSwipe && g.dx < -14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.8,
+      onPanResponderMove: (_e, g) => {
+        swipeX.setValue(Math.max(-68, Math.min(0, g.dx)));
+      },
+      onPanResponderRelease: (_e, g) => {
+        if (latest.canSwipe && (g.dx <= -44 || g.vx <= -0.45)) latest.onReply();
+        Animated.spring(swipeX, { toValue: 0, useNativeDriver: false, tension: 210, friction: 22 }).start();
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(swipeX, { toValue: 0, useNativeDriver: false, tension: 210, friction: 22 }).start();
+      },
+    });
+    return {
+      responder,
+      setLatest: (next: typeof latest) => {
+        latest = next;
+      },
+    };
+  });
+  useEffect(() => {
+    swipeReply.setLatest({ canSwipe: !desktop && canAct && !selectionMode, onReply });
+  }, [swipeReply, desktop, canAct, selectionMode, onReply]);
+
   const openAtPointer = (event: any) => {
     if (!menuable) return;
     event?.preventDefault?.();
@@ -1699,10 +2111,10 @@ function Bubble({
       </Pressable>
     </Tooltip>
   );
-  // Hover actions belong to the desktop layout; phones use long-press selection instead.
-  // A message that failed to send only offers its menu (no reply, no picking).
+  // Hover actions belong to the desktop layout; phones use swipe-left to reply and long-press selection instead.
+  // Align to bottom of bubble so tall text/media bubbles keep Reply & More handy next to the cursor line.
   const hoverControls = web && desktop && menuable && !selectionMode && (
-    <View style={{ flexDirection: 'row', alignSelf: 'center', gap: 4 }}>
+    <View style={{ flexDirection: 'row', alignSelf: 'flex-end', marginBottom: 4, gap: 4 }}>
       {canAct && hoverButton('corner-up-left', t('Reply'), onReply)}
       {hoverButton('more-horizontal', t('Message actions'), openFromButton)}
     </View>
@@ -1726,12 +2138,14 @@ function Bubble({
       {mine && !conversation.isSaved && <Receipt message={m} conversation={conversation} />}
     </>
   );
-  // Telegram: the last bubble of a run grows a tail at its bottom corner, toward the sender.
-  const tail = skin.tail && last && !framedMedia;
+  // Telegram: the last bubble of a run grows a tail at its bottom corner toward the sender (including media bubbles).
+  const tail = skin.tail && last;
+  const swipeHintOpacity = swipeX.interpolate({ inputRange: [-44, -12, 0], outputRange: [1, 0.35, 0], extrapolate: 'clamp' });
+  const hasAvatarCol = !mine && !tgDirect;
 
   return (
     <Pressable
-      {...(web ? { onPointerEnter: () => setHovered(true), onPointerLeave: () => setHovered(false) } : {})}
+      {...(web ? ({ dataSet: { messageId: m.id }, onPointerEnter: () => setHovered(true), onPointerLeave: () => setHovered(false) } as object) : {})}
       // While selecting, a tap anywhere on the row picks or drops the message (not only the tick).
       onPress={selectionMode ? toggleSelection : !desktop ? openAtTouch : undefined}
       style={{
@@ -1753,13 +2167,14 @@ function Bubble({
         ...(web ? ({ outlineStyle: 'none' } as object) : {}),
       }}>
       {selectionMode && (
-        // A tick beside the message so the picked ones read at a glance.
+        // Bottom-aligned tick beside the message so tall messages keep selection ticks reachable.
         <View
           style={{
             width: 24,
             height: 24,
             borderRadius: 12,
-            alignSelf: 'center',
+            alignSelf: 'flex-end',
+            marginBottom: !skin.metaInBubble ? 24 : 6,
             // Always at the row's start edge; my own bubbles still sit at the other end.
             marginEnd: mine ? 'auto' : 0,
             alignItems: 'center',
@@ -1771,130 +2186,167 @@ function Bubble({
           {selected && <Icon name="check" size={15} color={colors.onAmber} />}
         </View>
       )}
-      {!mine && !tgDirect && <View style={{ width: 34 }}>{last && <Avatar user={sender} size={34} showPresence={false} />}</View>}
-      {mine && hoverControls}
-      <View style={{ maxWidth: desktop ? '72%' : '78%', alignItems: mine ? 'flex-end' : 'flex-start', gap: 6 }}>
+      {!desktop && canAct && !selectionMode && (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            right: 16,
+            bottom: !skin.metaInBubble ? 26 : 10,
+            width: 28,
+            height: 28,
+            borderRadius: 14,
+            backgroundColor: colors.surfaceHigh,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: swipeHintOpacity,
+          }}>
+          <Icon name="corner-up-left" size={14} color={colors.amberText} />
+        </Animated.View>
+      )}
+      <View style={{ maxWidth: desktop ? '76%' : '82%', alignItems: mine ? 'flex-end' : 'flex-start', gap: 6 }}>
         {showSender && (
-          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'baseline', paddingHorizontal: 4 }}>
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'baseline', paddingHorizontal: 4, paddingStart: hasAvatarCol ? 48 : 4 }}>
             <T variant="labelLg">{sender?.displayName ?? t('Someone')}</T>
           </View>
         )}
-        <Pressable
-          onPress={selectionMode ? toggleSelection : m.failed ? () => chatStore.retry(m) : (selectionMode ? undefined : () => {})}
-          onLongPress={longPress}
-          delayLongPress={350}
-          {...(web && menuable && !selectionMode ? ({ onDoubleClick: canAct ? onReply : undefined, onContextMenu: openAtPointer } as object) : {})}
-          style={[
-            {
-              backgroundColor: bubbleBg,
-              // Liquid Glass: a bubble is a small pane of glass (rim and sheen, no blur: bubbles are many).
-              ...(framedMedia ? {} : material(mine ? 'pearl' : 'card')),
-              // The border is always there (transparent when idle) so highlighting it doesn't shift the bubble.
-              paddingHorizontal: framedMedia ? 0 : telegram ? 12 : 16,
-              paddingVertical: framedMedia ? 0 : telegram ? 7 : 11,
-              overflow: framedMedia ? 'hidden' : undefined,
-              borderRadius: r,
-              ...(telegram
-                ? {
-                    borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
-                    borderBottomStartRadius: !mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
-                    borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
-                    borderBottomEndRadius: mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
-                  }
-                : {
-                    borderBottomStartRadius: !mine ? skin.bubbleCorner : r,
-                    borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
-                    borderBottomEndRadius: mine ? skin.bubbleCorner : r,
-                    borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
-                  }),
-              opacity: m.pending ? 0.75 : 1,
-              gap: framedMedia ? 0 : telegram ? 2 : 8,
-              // Their messages are cards with a hairline edge; mine are amber. Highlighting only
-              // recolors the edge, so the bubble never shifts. Telegram's bubbles have no edge: a
-              // soft shadow lifts them off the wallpaper instead, as its client draws them.
-              borderWidth: telegram ? 0 : 1.5,
-              borderColor: highlighted || menuOpen ? colors.amber : mine || telegram ? 'transparent' : colors.border,
-              ...(telegram ? { shadowColor: '#000000', shadowOpacity: 0.12, shadowRadius: 1.5, shadowOffset: { width: 0, height: 1 } } : null),
-              ...(telegram && (highlighted || menuOpen) ? { borderWidth: 0 } : null),
-            },
-            web && (hovered || menuOpen) && ({ filter: 'brightness(1.06)' } as object),
-          ]}>
-          {m.replyTo && (
-            // Tapping the quote scrolls to the original message and highlights it (like Telegram).
+        {/* Group Avatar + HoverControls with the Bubble so Avatar always aligns to the bubble bottom even when reactions sit below. */}
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, maxWidth: '100%' }}>
+          {hasAvatarCol && <View style={{ width: 34 }}>{last && <Avatar user={sender} size={34} showPresence={false} />}</View>}
+          {mine && hoverControls}
+          <Animated.View
+            style={[{ flexShrink: 1 }, !desktop && { transform: [{ translateX: swipeX }] }]}
+            {...(!desktop ? swipeReply.responder.panHandlers : {})}>
             <Pressable
-              onPress={selectionMode ? onToggleSelect : () => m.replyTo && onJumpTo(m.replyTo.id, m.replyTo.quote)}
-              accessibilityRole="button"
-              accessibilityLabel={t('Go to the original message')}
-              style={({ hovered }: any) => ({
-                flexDirection: 'row',
-                gap: 10,
-                backgroundColor: mine ? (hovered ? colors.amberSoftFillStrong : colors.amberSoftFill) : hovered ? colors.surfaceHighest : colors.surfaceHigh,
-                borderRadius: framedMedia ? nestedRadius(r, 6 + 1.5) : 10, // in a photo bubble it sits 6px + the 1.5px border from the corner
-                padding: 10,
-                margin: framedMedia ? 6 : 0,
-                // Over a photo or video the quote never grows past the picture (its card tops out at
-                // 320): a long quote used to widen the bubble beyond it (user report).
-                maxWidth: framedMedia ? 320 - 12 : undefined,
-              })}>
-              <View style={{ width: 3, borderRadius: 2, backgroundColor: colors.amber }} />
-              <ReplyThumb attachment={m.replyTo.attachment} />
-              <View style={{ flexShrink: 1 }}>
-                <T variant="label" color={mine ? colors.amberSoftInk : colors.amberText}>
-                  {m.replyTo.senderName}
-                </T>
-                <T variant="body" color={mine ? colors.onAmberSoft : colors.textMuted} numberOfLines={2} {...({ dataSet: contentDirection(replyLine).dataSet } as object)} style={[{ fontStyle: 'italic' }, contentDirection(replyLine).style]}>
-                  {m.replyTo.quote ? `“${replyLine}”` : replyLine}
-                </T>
-              </View>
+              onPress={selectionMode ? toggleSelection : m.failed ? () => chatStore.retry(m) : !desktop ? openAtTouch : undefined}
+              onLongPress={longPress}
+              delayLongPress={350}
+              {...(web && menuable && !selectionMode ? ({ onDoubleClick: canAct ? onReply : undefined, onContextMenu: openAtPointer } as object) : {})}
+              style={[
+                {
+                  backgroundColor: bubbleBg,
+                  // Liquid Glass: a bubble is a small pane of glass (rim and sheen, no blur: bubbles are many).
+                  ...(framedMedia ? {} : material(mine ? 'pearl' : 'card')),
+                  // The border is always there (transparent when idle) so highlighting it doesn't shift the bubble.
+                  paddingHorizontal: framedMedia ? 0 : telegram ? 12 : 16,
+                  paddingVertical: framedMedia ? 0 : telegram ? 7 : 11,
+                  borderRadius: r,
+                  ...(telegram
+                    ? {
+                        borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
+                        borderBottomStartRadius: !mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
+                        borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
+                        borderBottomEndRadius: mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
+                      }
+                    : {
+                        borderBottomStartRadius: !mine ? skin.bubbleCorner : r,
+                        borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
+                        borderBottomEndRadius: mine ? skin.bubbleCorner : r,
+                        borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
+                      }),
+                  opacity: m.pending ? 0.75 : 1,
+                  gap: framedMedia ? 0 : telegram ? 2 : 8,
+                  // Their messages are cards with a hairline edge; mine are amber. Highlighting only
+                  // recolors the edge, so the bubble never shifts. Telegram's bubbles have no edge: a
+                  // soft shadow lifts them off the wallpaper instead, as its client draws them.
+                  borderWidth: telegram ? 0 : 1.5,
+                  borderColor: highlighted || menuOpen ? colors.amber : mine || telegram ? 'transparent' : colors.border,
+                  ...(telegram ? { shadowColor: '#000000', shadowOpacity: 0.12, shadowRadius: 1.5, shadowOffset: { width: 0, height: 1 } } : null),
+                  ...(telegram && (highlighted || menuOpen) ? { borderWidth: 0 } : null),
+                },
+                web && (hovered || menuOpen) && ({ filter: 'brightness(1.06)' } as object),
+              ]}>
+              {m.replyTo && (
+                // Tapping the quote scrolls to the original message and highlights it (like Telegram).
+                <Pressable
+                  onPress={selectionMode ? onToggleSelect : () => m.replyTo && onJumpTo(m.replyTo.id, m.replyTo.quote)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Go to the original message')}
+                  style={({ hovered }: any) => ({
+                    flexDirection: 'row',
+                    gap: 10,
+                    backgroundColor: mine ? (hovered ? colors.amberSoftFillStrong : colors.amberSoftFill) : hovered ? colors.surfaceHighest : colors.surfaceHigh,
+                    borderRadius: framedMedia ? nestedRadius(r, 6 + 1.5) : 10, // in a photo bubble it sits 6px + the 1.5px border from the corner
+                    padding: 10,
+                    margin: framedMedia ? 6 : 0,
+                    // Over a photo or video the quote never grows past the picture (its card tops out at
+                    // 320): a long quote used to widen the bubble beyond it (user report).
+                    maxWidth: framedMedia ? 320 - 12 : undefined,
+                  })}>
+                  <View style={{ width: 3, borderRadius: 2, backgroundColor: colors.amber }} />
+                  <ReplyThumb attachment={m.replyTo.attachment} />
+                  <View style={{ flexShrink: 1 }}>
+                    <T variant="label" color={mine ? colors.amberSoftInk : colors.amberText}>
+                      {m.replyTo.senderName}
+                    </T>
+                    <T variant="body" color={mine ? colors.onAmberSoft : colors.textMuted} numberOfLines={2} {...({ dataSet: contentDirection(replyLine).dataSet } as object)} style={[{ fontStyle: 'italic' }, contentDirection(replyLine).style]}>
+                      {m.replyTo.quote ? `“${replyLine}”` : replyLine}
+                    </T>
+                  </View>
+                </Pressable>
+              )}
+              {!!m.forwardedFrom && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, ...(framedMedia ? { paddingHorizontal: 12, paddingVertical: 7 } : {}) }}>
+                  <Icon name="corner-up-right" size={13} color={mine ? colors.amberSoftInk : colors.amberText} />
+                  <T variant="label" color={mine ? colors.amberSoftInk : colors.amberText} numberOfLines={1} style={{ flexShrink: 1 }}>
+                    {t('Forwarded from {name}', { name: m.forwardedFrom })}
+                  </T>
+                </View>
+              )}
+              {m.kind === 'file' ? (
+                <AttachmentCard message={m} mine={mine} framed={framedMedia} bubbleRadius={r} />
+              ) : m.kind === 'call_invite' ? (
+                <CallInviteCard message={m} mine={mine} />
+              ) : (
+                <LinkedText
+                  variant="bodyLg"
+                  color={fg}
+                  linkColor={mine ? colors.amberSoftLink : colors.amberText}
+                  codeBackground={mine ? colors.amberSoftFillStrong : colors.canvas}
+                  codeColor={fg}
+                  style={{ fontSize: 16, lineHeight: 24 }}
+                  mark={highlightQuote ?? undefined}
+                  markColor={colors.amberLine}
+                  selectable={desktop}>
+                  {m.body}
+                </LinkedText>
+              )}
+              {skin.metaInBubble && (
+                <View style={framedMedia ? { paddingHorizontal: 10, paddingTop: 4, paddingBottom: 7 } : undefined}>
+                  <ReactionChips message={m} mine={mine} meId={meId} insideBubble />
+                </View>
+              )}
+              {/* Telegram keeps the time and ticks inside the bubble, on its bottom end. */}
+              {skin.metaInBubble && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    alignSelf: 'flex-end',
+                    gap: 4,
+                    marginBottom: framedMedia ? 0 : -2,
+                    ...(framedMedia ? { paddingHorizontal: 10, paddingTop: 2, paddingBottom: 7 } : null),
+                  }}>
+                  {meta}
+                </View>
+              )}
+              {tail && <BubbleTail color={bubbleBg} mine={mine} />}
             </Pressable>
-          )}
-          {!!m.forwardedFrom && (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, ...(framedMedia ? { paddingHorizontal: 12, paddingVertical: 7 } : {}) }}>
-              <Icon name="corner-up-right" size={13} color={mine ? colors.amberSoftInk : colors.amberText} />
-              <T variant="label" color={mine ? colors.amberSoftInk : colors.amberText} numberOfLines={1} style={{ flexShrink: 1 }}>
-                {t('Forwarded from {name}', { name: m.forwardedFrom })}
-              </T>
-            </View>
-          )}
-          {m.kind === 'file' ? (
-            <AttachmentCard message={m} mine={mine} framed={framedMedia} />
-          ) : m.kind === 'call_invite' ? (
-            <CallInviteCard message={m} mine={mine} />
-          ) : (
-            <LinkedText
-              variant="bodyLg"
-              color={fg}
-              linkColor={mine ? colors.amberSoftLink : colors.amberText}
-              codeBackground={mine ? colors.amberSoftFillStrong : colors.canvas}
-              codeColor={fg}
-              style={{ fontSize: 16, lineHeight: 24 }}
-              mark={highlightQuote ?? undefined}
-              markColor={colors.amberLine}
-              selectable={desktop}>
-              {m.body}
-            </LinkedText>
-          )}
-          {/* Telegram keeps the time and ticks inside the bubble, on its bottom end. */}
-          {skin.metaInBubble && (
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                alignSelf: 'flex-end',
-                gap: 4,
-                marginBottom: framedMedia ? 0 : -2,
-                ...(framedMedia ? { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 7 } : null),
-              }}>
-              {meta}
-            </View>
-          )}
-          {tail && <BubbleTail color={bubbleBg} mine={mine} />}
-        </Pressable>
-        <ReactionChips message={m} mine={mine} meId={meId} />
+          </Animated.View>
+          {!mine && hoverControls}
+        </View>
+        {!skin.metaInBubble && (
+          <View style={hasAvatarCol ? { paddingStart: 44 } : undefined}>
+            <ReactionChips message={m} mine={mine} meId={meId} />
+          </View>
+        )}
         {/* Every message shows its own time; pin/edited state lives in the same row. */}
-        {!skin.metaInBubble && <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4 }}>{meta}</View>}
+        {!skin.metaInBubble && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4, paddingStart: hasAvatarCol ? 48 : 4 }}>
+            {meta}
+          </View>
+        )}
       </View>
-      {!mine && hoverControls}
     </Pressable>
   );
 }
@@ -1918,13 +2370,32 @@ function bytesLabel(size: number) {
   return `${size} B`;
 }
 
-function AttachmentCard({ message, mine, framed }: { message: Message; mine: boolean; /** The bubble frames the photo/video itself (no padding). */ framed?: boolean }) {
+function AttachmentCard({
+  message,
+  mine,
+  framed,
+  bubbleRadius = radius.lg,
+}: {
+  message: Message;
+  mine: boolean;
+  /** The bubble frames the photo/video itself (no padding). */
+  framed?: boolean;
+  bubbleRadius?: number;
+}) {
   // A secret-chat file is downloaded and decrypted first; it then shows from a local URL.
   const sealedFile = useSealedUrl(message.id, message.attachment);
-  const attachment = message.attachment?.sealed ? { ...message.attachment, url: sealedFile.url } : message.attachment;
+  const autoPhotos = useAutoDownloadPhotos();
+  const autoVideos = useAutoDownloadVideos();
+  const [revealed, setRevealed] = useState(false);
+  const items: Attachment[] = useMemo(() => {
+    if (message.attachments?.length) return message.attachments;
+    if (message.attachment) return [message.attachment.sealed ? { ...message.attachment, url: sealedFile.url } : message.attachment];
+    return [];
+  }, [message.attachments, message.attachment, sealedFile.url]);
+  const attachment = items[0] ?? null;
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState('');
-  const [viewing, setViewing] = useState(false);
+  const [viewIndex, setViewIndex] = useState<number | null>(null);
   // The video's own proportions (known once its first frame is read); 16:9 until then.
   const [videoRatio, setVideoRatio] = useState(16 / 9);
   if (!attachment) return <T color={mine ? colors.onAmberSoft : colors.textMuted}>{t('File unavailable')}</T>;
@@ -1941,34 +2412,54 @@ function AttachmentCard({ message, mine, framed }: { message: Message; mine: boo
         </View>
       </View>
     );
+  const multi = items.length > 1;
   const expired = attachment.expired || !attachment.url;
   const image = attachment.mimeType.startsWith('image/');
   const video = attachment.mimeType.startsWith('video/');
   // Photos and videos open in the viewer; the download icon still saves the file.
   const media = image || video;
   const audio = attachment.mimeType.startsWith('audio/');
+  const previewableText = !media && !audio && isPreviewableText(attachment);
+  const gallery: ViewerMedia[] = items
+    .filter((it) => !it.expired && !!it.url && (it.mimeType.startsWith('image/') || it.mimeType.startsWith('video/') || isPreviewableText(it)))
+    .map((it) => ({ url: it.url!, name: it.name, mimeType: it.mimeType }));
   // A file message's body is the caption the sender typed; with no caption the server stores the
-  // file name, which the card already shows, so it isn't repeated underneath.
+  // file name, which isn't repeated underneath.
   const rawCaption = (message.body ?? '').trim();
   const caption = rawCaption === attachment.name.trim() ? '' : rawCaption;
-  const download = async () => {
-    if (!attachment.url) return;
+  const shouldAutoLoad = mine || revealed || (image ? autoPhotos : video ? autoVideos : true);
+  const download = async (target: Attachment = attachment) => {
+    if (!target.url) return;
     setOpening(true);
     setError('');
     try {
-      await openAttachment(attachment.url, attachment.name, attachment.mimeType);
+      await openAttachment(target.url, target.name, target.mimeType);
     } catch (e) {
       setError(e instanceof Error ? e.message : t('Could not download file'));
     } finally {
       setOpening(false);
     }
   };
-  const press = () => (media ? setViewing(true) : void download());
+  const press = () => {
+    if (media || previewableText) setViewIndex(0);
+    else void download(attachment);
+  };
+  const frameRadius = framed
+    ? {
+        borderTopLeftRadius: bubbleRadius - 1,
+        borderTopRightRadius: bubbleRadius - 1,
+        borderBottomLeftRadius: caption || chatSkin().metaInBubble ? 4 : bubbleRadius - 1,
+        borderBottomRightRadius: caption || chatSkin().metaInBubble ? 4 : bubbleRadius - 1,
+      }
+    : { borderRadius: 12 };
+
   return (
     <View style={{ minWidth: 210, maxWidth: 320, gap: framed ? 0 : 8 }}>
       <MediaViewer
-        media={viewing && attachment.url ? { url: attachment.url, name: attachment.name, mimeType: attachment.mimeType } : null}
-        onClose={() => setViewing(false)}
+        media={viewIndex !== null ? (gallery[viewIndex] ?? null) : null}
+        gallery={viewIndex !== null && gallery.length > 1 ? gallery : null}
+        initialIndex={viewIndex ?? 0}
+        onClose={() => setViewIndex(null)}
       />
       {audio && !expired && attachment.url ? (
         <VoicePlayer
@@ -1981,68 +2472,119 @@ function AttachmentCard({ message, mine, framed }: { message: Message; mine: boo
           conversationId={message.conversationId}
           messageId={message.id}
         />
+      ) : multi && media && !expired ? (
+        <View style={[{ overflow: 'hidden', backgroundColor: colors.surface, padding: 2, gap: 3, flexDirection: 'row', flexWrap: 'wrap' }, frameRadius]}>
+          {items.map((item, idx) => {
+            if (!item.url) return null;
+            const itemVideo = item.mimeType.startsWith('video/');
+            const fullRow = items.length % 2 === 1 && idx === 0;
+            const gIdx = gallery.findIndex((g) => g.url === item.url);
+            return (
+              <Pressable
+                key={`${item.url}-${idx}`}
+                onPress={() => setViewIndex(gIdx >= 0 ? gIdx : 0)}
+                accessibilityLabel={item.name}
+                style={{
+                  width: fullRow ? '100%' : '49%',
+                  aspectRatio: fullRow ? 16 / 9 : 1,
+                  borderRadius: 6,
+                  overflow: 'hidden',
+                  backgroundColor: colors.surfaceHigh,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}>
+                {!shouldAutoLoad ? (
+                  <View style={{ flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+                    <Icon name={itemVideo ? 'film' : 'image'} size={20} color={colors.amberText} />
+                    <T variant="bodySm" color={colors.textMuted}>{bytesLabel(item.size)}</T>
+                  </View>
+                ) : itemVideo ? (
+                  <>
+                    <VideoThumb url={item.url} size={item.size} mimeType={item.mimeType} />
+                    <View pointerEvents="none" style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.18)' }} />
+                    <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.glass, alignItems: 'center', justifyContent: 'center' }}>
+                      <Icon name="play" size={18} color={colors.text} />
+                    </View>
+                  </>
+                ) : (
+                  <Image source={attachmentSource(item.url)} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+                )}
+              </Pressable>
+            );
+          })}
+          {!shouldAutoLoad && (
+            <Pressable
+              onPress={() => setRevealed(true)}
+              style={{ width: '100%', paddingVertical: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceHigh }}>
+              <T variant="labelSm" color={colors.amberText}>{t('Tap to load media')}</T>
+            </Pressable>
+          )}
+        </View>
       ) : media && !expired && attachment.url ? (
-        // Photos/videos: the file name and download sit on the image's top-right corner, so the
-        // caption can breathe underneath.
-        <View style={{ position: 'relative', borderRadius: framed ? 0 : 12, overflow: 'hidden', backgroundColor: colors.surface }}>
-          <Pressable onPress={() => setViewing(true)} accessibilityLabel={attachment.name} style={{ width: '100%' }}>
-            {image ? (
-              <Image source={attachmentSource(attachment.url)} style={{ width: '100%', aspectRatio: 4 / 3, backgroundColor: colors.surface }} contentFit="cover" />
-            ) : (
-              <View style={{ width: '100%', aspectRatio: videoRatio, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, overflow: 'hidden' }}>
-                <VideoThumb
-                  url={attachment.url}
-                  size={attachment.size}
-                  mimeType={attachment.mimeType}
-                  onSize={(w, h) => h > 0 && setVideoRatio(Math.min(2, Math.max(0.75, w / h)))}
-                />
-                {/* A soft scrim keeps the play button readable over any frame. */}
-                <View pointerEvents="none" style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.18)' }} />
-                <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: colors.glass, alignItems: 'center', justifyContent: 'center' }}>
-                  <Icon name="play" size={22} color={colors.text} />
-                </View>
-              </View>
-            )}
-          </Pressable>
-          <View pointerEvents="box-none" style={{ position: 'absolute', top: 8, end: 8, flexDirection: 'row', alignItems: 'center', gap: 6, maxWidth: '86%' }}>
-            <View
-              style={{
-                maxWidth: '72%',
-                backgroundColor: colors.glass,
-                borderWidth: 1,
-                borderColor: colors.hairline,
-                borderRadius: radius.pill,
-                paddingHorizontal: 9,
-                paddingVertical: 4,
-              }}>
-              <T variant="labelSm" color={colors.text} numberOfLines={1}>
-                {attachment.name}
+        !shouldAutoLoad ? (
+          <Pressable
+            onPress={() => setRevealed(true)}
+            style={[{ paddingHorizontal: 14, paddingVertical: 14, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface }, frameRadius]}>
+            <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="download" size={19} color={colors.amberText} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T variant="labelLg" color={mine ? colors.onAmberSoft : colors.text} numberOfLines={1}>
+                {video ? t('Video') : t('Photo')}
+              </T>
+              <T variant="bodySm" color={mine ? colors.amberSoftMuted : colors.textMuted}>
+                {bytesLabel(attachment.size)} · {t('Tap to load')}
               </T>
             </View>
-            <Tooltip label={t('Download')}>
-              <IconButton
-                name="download"
-                label={t('Download')}
-                size={30}
-                iconSize={14}
-                color={colors.text}
-                bg={colors.glass}
-                activeBg={colors.surfaceHigh}
-                disabled={opening}
-                onPress={() => void download()}
-              />
-            </Tooltip>
+          </Pressable>
+        ) : (
+          // Photos/videos: clean media frame with only the corner download icon (no filename clutter).
+          <View style={[{ position: 'relative', overflow: 'hidden', backgroundColor: colors.surface }, frameRadius]}>
+            <Pressable onPress={() => setViewIndex(0)} accessibilityLabel={attachment.name} style={{ width: '100%' }}>
+              {image ? (
+                <Image source={attachmentSource(attachment.url)} style={{ width: '100%', aspectRatio: 4 / 3, backgroundColor: colors.surface }} contentFit="cover" />
+              ) : (
+                <View style={{ width: '100%', aspectRatio: videoRatio, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, overflow: 'hidden' }}>
+                  <VideoThumb
+                    url={attachment.url}
+                    size={attachment.size}
+                    mimeType={attachment.mimeType}
+                    onSize={(w, h) => h > 0 && setVideoRatio(Math.min(2, Math.max(0.75, w / h)))}
+                  />
+                  {/* A soft scrim keeps the play button readable over any frame. */}
+                  <View pointerEvents="none" style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.18)' }} />
+                  <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: colors.glass, alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon name="play" size={22} color={colors.text} />
+                  </View>
+                </View>
+              )}
+            </Pressable>
+            <View pointerEvents="box-none" style={{ position: 'absolute', top: 8, end: 8 }}>
+              <Tooltip label={t('Download')}>
+                <IconButton
+                  name="download"
+                  label={t('Download')}
+                  size={30}
+                  iconSize={14}
+                  color={colors.text}
+                  bg={colors.glass}
+                  activeBg={colors.surfaceHigh}
+                  disabled={opening}
+                  onPress={() => void download(attachment)}
+                />
+              </Tooltip>
+            </View>
           </View>
-        </View>
+        )
       ) : (
         <Pressable onPress={press} disabled={expired || opening} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
           <View style={{ width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: mine ? colors.amberSoftFill : colors.surface }}>
-            {opening ? <ActivityIndicator color={mine ? colors.onAmberSoft : colors.amberText} /> : <Icon name={expired ? 'clock' : image ? 'image' : video ? 'film' : 'file'} size={20} color={mine ? colors.onAmberSoft : colors.amberText} />}
+            {opening ? <ActivityIndicator color={mine ? colors.onAmberSoft : colors.amberText} /> : <Icon name={expired ? 'clock' : previewableText ? 'file-text' : image ? 'image' : video ? 'film' : 'file'} size={20} color={mine ? colors.onAmberSoft : colors.amberText} />}
           </View>
           <View style={{ flex: 1, minWidth: 0 }}>
             <T variant="labelLg" color={mine ? colors.onAmberSoft : colors.text} numberOfLines={2}>{attachment.name}</T>
             <T variant="bodySm" color={mine ? colors.amberSoftMuted : colors.textMuted}>
-              {expired ? t('File expired') : `${bytesLabel(attachment.size)} · ${t('Original quality')}`}
+              {expired ? t('File expired') : `${bytesLabel(attachment.size)} · ${previewableText ? t('Tap to preview') : t('Original quality')}`}
             </T>
           </View>
           {!expired && (
@@ -2054,7 +2596,7 @@ function AttachmentCard({ message, mine, framed }: { message: Message; mine: boo
               color={mine ? colors.onAmberSoft : colors.amberText}
               activeBg={mine ? colors.amberSoftFill : colors.surface}
               disabled={opening}
-              onPress={() => void download()}
+              onPress={() => void download(attachment)}
             />
           )}
         </Pressable>
@@ -2163,27 +2705,39 @@ function EmptyThread({ conversation }: { conversation: Conversation }) {
   );
 }
 
-function TypingIndicator({ conversation, floating }: { conversation: Conversation; floating?: boolean }) {
+function TypingIndicator({ conversation, floating, desktop }: { conversation: Conversation; floating?: boolean; desktop?: boolean }) {
   const typing = useTyping(conversation.id);
   if (!typing.length) return null;
   const names = typing.map((id) => conversation.members.find((m) => m.id === id)?.displayName.split(' ')[0]).filter(Boolean);
+  const colMax = desktop ? (isTelegram() ? TG_COLUMN + 48 : 900) : undefined;
   return (
-    <View
-      style={
-        floating
-          ? // Over the messages: a small glass pill, so the words never sit on a bubble's text.
-            [{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', marginStart: 16, marginBottom: 6, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: colors.panel }, material('float')]
-          : { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 24, paddingBottom: 6 }
-      }>
-      <TypingDots />
-      <T variant="bodySm" color={colors.textMuted}>
-        {t(names.length > 1 ? '{names} are typing…' : '{names} is typing…', { names: names.join(isRTL() ? '، ' : ', ') })}
-      </T>
+    <View style={{ width: '100%', maxWidth: colMax, alignSelf: 'center', paddingHorizontal: desktop ? 24 : 12 }}>
+      <View
+        style={
+          floating
+            ? // Over the messages: a small glass pill aligned with the conversation box edge.
+              [{ flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', marginBottom: 6, paddingHorizontal: 12, paddingVertical: 5, borderRadius: radius.pill, backgroundColor: colors.panel }, material('float')]
+            : { flexDirection: 'row', alignItems: 'center', gap: 8, paddingBottom: 6 }
+        }>
+        <TypingDots />
+        <T variant="bodySm" color={colors.textMuted}>
+          {t(names.length > 1 ? '{names} are typing…' : '{names} is typing…', { names: names.join(isRTL() ? '، ' : ', ') })}
+        </T>
+      </View>
     </View>
   );
 }
 
 // ---------- composer ----------
+
+type StagedItem = { asset: DocumentPicker.DocumentPickerAsset; preview: string | null };
+
+function assetPreview(asset: DocumentPicker.DocumentPickerAsset): string | null {
+  const blob = (asset as { file?: Blob }).file;
+  if (asset.uri?.startsWith('blob:')) return asset.uri;
+  if (blob && typeof URL !== 'undefined') return URL.createObjectURL(blob);
+  return asset.uri || null;
+}
 
 function Composer({
   conversation,
@@ -2238,8 +2792,21 @@ function Composer({
   const [savingEdit, setSavingEdit] = useState(false);
   /** A file is being dragged over the app: show the drop hint while the chat is open. */
   const [dragOver, setDragOver] = useState(false);
-  // Image/file staged from a paste or the picker: waits for Send with an optional caption.
-  const [staged, setStaged] = useState<{ asset: DocumentPicker.DocumentPickerAsset; preview: string | null } | null>(null);
+  // Images/files staged from a paste, drop or picker: waits for Send with an optional caption. An album
+  // holds as many photos and videos as the admin allows in one message (App settings).
+  const [staged, setStaged] = useState<StagedItem[]>([]);
+  const [maxFiles, setMaxFiles] = useState(10);
+  useEffect(() => {
+    let live = true;
+    void serverUploadLimits().then((l) => live && setMaxFiles(l.files));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const stagedRef = useRef<StagedItem[]>([]);
+  useEffect(() => {
+    stagedRef.current = staged;
+  }, [staged]);
   const inputRef = useRef<TextInputInstance>(null);
   // The composer's edge lights up in amber while it has focus (Stitch).
   const [inputFocused, setInputFocused] = useState(false);
@@ -2286,7 +2853,8 @@ function Composer({
     setInputMore(up && down ? 'both' : up ? 'top' : down ? 'bottom' : 'none');
   };
   const insets = useSafeAreaInsets();
-  const canSend = !uploading && !savingEdit && (text.trim().length > 0 || (!!staged && !editing) || editing?.kind === 'file');
+  const hasStaged = staged.length > 0;
+  const canSend = !uploading && !savingEdit && (text.trim().length > 0 || (hasStaged && !editing) || editing?.kind === 'file');
   // Voice messages (web/desktop): with nothing typed, the send button becomes a microphone.
   const voice = useVoiceRecorder();
   // Nothing scrolls while recording (styled in theme.ts).
@@ -2317,7 +2885,7 @@ function Composer({
     lockedRef.current = value;
     setLocked(value);
   };
-  const showMic = canRecordVoice && filesAllowed && !text.trim() && !staged && !editing && !uploading && !voiceClip;
+  const showMic = canRecordVoice && filesAllowed && !text.trim() && !hasStaged && !editing && !uploading && !voiceClip;
   const stopToPreview = async () => {
     const clip = await voice.stop();
     if (clip) setVoiceClip(clip);
@@ -2466,17 +3034,19 @@ function Composer({
     seenEditId.current = editing.id;
     setEditText(editableText(editing));
     setEmojiOpen(false);
-    setStaged(null);
+    setStaged([]);
     inputRef.current?.focus();
   }, [editing]);
 
-  // Release the local object URL of a staged web image.
+  // Release any local object URLs of staged web images on unmount.
   useEffect(() => {
-    const preview = staged?.preview;
     return () => {
-      if (preview?.startsWith('blob:') && typeof URL !== 'undefined') URL.revokeObjectURL(preview);
+      if (typeof URL === 'undefined') return;
+      stagedRef.current.forEach((item) => {
+        if (item.preview?.startsWith('blob:')) URL.revokeObjectURL(item.preview);
+      });
     };
-  }, [staged]);
+  }, []);
 
   const saveEdit = async () => {
     const body = text.trim();
@@ -2530,32 +3100,66 @@ function Composer({
     return true;
   };
 
-  /** Pasting, picking or dropping a file stages it with a preview and a caption; Send uploads it. */
-  const stageAsset = async (asset: DocumentPicker.DocumentPickerAsset) => {
+  const isVisualMedia = (asset: DocumentPicker.DocumentPickerAsset) =>
+    !!asset.mimeType?.startsWith('image/') || !!asset.mimeType?.startsWith('video/');
+
+  /** Pasting, picking or dropping files stages them (an album of up to `maxFiles` photos and videos) for Send. */
+  const stageAssets = async (assets: DocumentPicker.DocumentPickerAsset[]) => {
     setUploadError('');
-    if (!(await checkSize(asset))) return;
-    const blob = (asset as { file?: Blob }).file;
-    const preview = asset.uri?.startsWith('blob:') ? asset.uri : blob && typeof URL !== 'undefined' ? URL.createObjectURL(blob) : (asset.uri || null);
-    setStaged({ asset, preview });
+    for (const asset of assets) {
+      if (!(await checkSize(asset))) return;
+    }
+    if (!assets.length) return;
+    const prev = stagedRef.current;
+    // Photos and videos join the album being prepared; any other file replaces it and goes alone.
+    const album = assets.every(isVisualMedia) && prev.every((p) => isVisualMedia(p.asset));
+    const wanted = album ? [...prev.map((p) => p.asset), ...assets] : assets.slice(0, 1);
+    if (album && wanted.length > maxFiles) setUploadError(t('Up to {n} files in one message', { n: num(maxFiles) }));
+    const keep = album ? prev.slice(0, maxFiles) : [];
+    const added = assets.slice(0, Math.max(0, (album ? maxFiles : 1) - keep.length)).map((asset) => ({ asset, preview: assetPreview(asset) }));
+    // Release the previews of whatever was dropped from the album.
+    if (typeof URL !== 'undefined') prev.filter((p) => !keep.includes(p)).forEach((p) => p.preview?.startsWith('blob:') && URL.revokeObjectURL(p.preview));
+    const next = [...keep, ...added];
+    stagedRef.current = next;
+    setStaged(next);
     setEmojiOpen(false);
     // The message box is the caption: one box and one send button for the whole send.
     setTimeout(() => inputRef.current?.focus(), 50);
   };
 
+  const removeStagedAt = (index: number) => {
+    setStaged((prev) => {
+      const removed = prev[index];
+      if (removed?.preview?.startsWith('blob:') && typeof URL !== 'undefined') URL.revokeObjectURL(removed.preview);
+      return prev.filter((_, i) => i !== index);
+    });
+  };
+
   const cancelStaged = () => {
-    setStaged(null);
+    setStaged((prev) => {
+      if (typeof URL !== 'undefined') prev.forEach((p) => p.preview?.startsWith('blob:') && URL.revokeObjectURL(p.preview));
+      return [];
+    });
     setUploadError('');
   };
 
   const sendStaged = async () => {
-    if (!staged || uploading) return;
-    if (!(await checkSize(staged.asset))) return;
+    if (!staged.length || uploading) return;
+    for (const item of staged) {
+      if (!(await checkSize(item.asset))) return;
+    }
     setUploading(true);
     setUploadError('');
     setProgress(0);
     try {
-      await chatStore.sendFile(conversation.id, staged.asset, replyTo, text.trim(), (f) => setProgress(f));
-      setStaged(null);
+      await chatStore.sendFiles(
+        conversation.id,
+        staged.map((s) => s.asset),
+        replyTo,
+        text.trim(),
+        (f) => setProgress(f),
+      );
+      cancelStaged();
       setText('');
       onClearReply();
       onSent?.();
@@ -2590,21 +3194,25 @@ function Composer({
     // The web has no gallery of its own: the browser's picker, limited to pictures and videos, opens
     // the phone's gallery there.
     if (Platform.OS === 'web') {
-      const picked = await DocumentPicker.getDocumentAsync({ type: ['image/*', 'video/*'], multiple: false, base64: false });
-      if (!picked.canceled && picked.assets[0]) await stageAsset(picked.assets[0]);
+      const picked = await DocumentPicker.getDocumentAsync({ type: ['image/*', 'video/*'], multiple: maxFiles > 1, base64: false });
+      if (!picked.canceled && picked.assets.length) await stageAssets(picked.assets);
       return;
     }
-    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 1, allowsMultipleSelection: false });
-    const item = picked.canceled ? null : picked.assets?.[0];
-    if (!item) return;
-    const video = item.type === 'video';
-    await stageAsset({
-      uri: item.uri,
-      name: item.fileName || (video ? `video-${Date.now()}.mp4` : `photo-${Date.now()}.jpg`),
-      size: item.fileSize,
-      mimeType: item.mimeType || (video ? 'video/mp4' : 'image/jpeg'),
-      lastModified: Date.now(),
-    } as DocumentPicker.DocumentPickerAsset);
+    const picked = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images', 'videos'], quality: 1, allowsMultipleSelection: maxFiles > 1, selectionLimit: maxFiles });
+    const list = picked.canceled ? [] : picked.assets ?? [];
+    if (!list.length) return;
+    await stageAssets(
+      list.map((item) => {
+        const video = item.type === 'video';
+        return {
+          uri: item.uri,
+          name: item.fileName || (video ? `video-${Date.now()}.mp4` : `photo-${Date.now()}.jpg`),
+          size: item.fileSize,
+          mimeType: item.mimeType || (video ? 'video/mp4' : 'image/jpeg'),
+          lastModified: Date.now(),
+        } as DocumentPicker.DocumentPickerAsset;
+      }),
+    );
   };
   const pickFile = async () => {
     setUploadError('');
@@ -2612,16 +3220,16 @@ function Composer({
     if (picked.canceled) return;
     const asset = picked.assets[0];
     // Any file (image, zip, document, …) waits in the composer for Send/Cancel, like Telegram.
-    if (asset) await stageAsset(asset);
+    if (asset) await stageAssets([asset]);
   };
 
-  /** Send button / Enter: saves an edit, uploads a staged attachment, or sends the typed message. */
+  /** Send button / Enter: saves an edit, uploads staged attachments, or sends the typed message. */
   const send = () => {
     if (editing) {
       void saveEdit();
       return;
     }
-    if (staged) {
+    if (hasStaged) {
       void sendStaged();
       return;
     }
@@ -2638,41 +3246,54 @@ function Composer({
     if (desktop || !emojiOpen) inputRef.current?.focus();
   };
 
-  // Ctrl+V with an image on the clipboard stages it for a caption. Web only: native TextInput has  // no paste event. Clipboards holding text too (Word, Excel) paste as text.
-  const stageRef = useRef(stageAsset);
+  // Ctrl+V with image(s) on the clipboard stages them for a caption (works even if focused outside another input).
+  const stageRef = useRef(stageAssets);
   useEffect(() => {
-    stageRef.current = stageAsset;
+    stageRef.current = stageAssets;
   });
   useEffect(() => {
-    if (Platform.OS !== 'web' || blocked || !filesAllowed) return;
+    if (Platform.OS !== 'web' || blocked || !filesAllowed || typeof window === 'undefined') return;
     const node = inputRef.current as unknown as HTMLTextAreaElement | null;
-    if (!node) return;
     const onPaste = (event: ClipboardEvent) => {
+      const target = event.target as HTMLElement | null;
+      const active = document.activeElement as HTMLElement | null;
+      const inComposer = !!node && (target === node || active === node);
+      const inOtherInput = !inComposer && (active?.tagName === 'INPUT' || active?.tagName === 'TEXTAREA' || active?.isContentEditable);
+      if (inOtherInput) return;
       const data = event.clipboardData;
-      if (!data || data.getData('text/plain')) return;
-      const file = Array.from(data.items)
-        .find((item) => item.kind === 'file' && item.type.startsWith('image/'))
-        ?.getAsFile();
-      if (!file) return;
+      if (!data) return;
+      // Word, Excel and web pages also put a picture of the copied text on the clipboard: text wins, so it pastes as text.
+      if (data.getData('text/plain')) return;
+      const fromItems = Array.from(data.items ?? [])
+        .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+        .map((item) => item.getAsFile())
+        .filter((f): f is File => !!f);
+      const fromFiles = fromItems.length
+        ? fromItems
+        : Array.from(data.files ?? []).filter((f) => f.type.startsWith('image/'));
+      if (!fromFiles.length) return;
       event.preventDefault();
-      const ext = file.type.split('/')[1]?.replace('jpeg', 'jpg').replace(/\+.*/, '') || 'png';
-      const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
-      const name = file.name && file.name !== 'image.png' ? file.name : `pasted-${stamp}.${ext}`;
-      const named = new File([file], name, { type: file.type });
-      void stageRef.current({
-        uri: '', // unused on web: the upload sends `file`
-        name,
-        size: named.size,
-        mimeType: named.type,
-        lastModified: named.lastModified,
-        file: named,
+      const assets = fromFiles.map((file, idx) => {
+        const ext = file.type.split('/')[1]?.replace('jpeg', 'jpg').replace(/\+.*/, '') || 'png';
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+        const name = file.name && file.name !== 'image.png' ? file.name : `pasted-${stamp}${fromFiles.length > 1 ? `-${idx + 1}` : ''}.${ext}`;
+        const named = new File([file], name, { type: file.type });
+        return {
+          uri: '', // unused on web: the upload sends `file`
+          name,
+          size: named.size,
+          mimeType: named.type,
+          lastModified: named.lastModified,
+          file: named,
+        };
       });
+      void stageRef.current(assets);
     };
-    node.addEventListener('paste', onPaste);
-    return () => node.removeEventListener('paste', onPaste);
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
   }, [blocked, filesAllowed]);
 
-  // Drag a file from the OS onto the chat: stage it for a caption, same as paste/pick.
+  // Drag file(s) from the OS onto the chat: stage them for a caption, same as paste/pick.
   useEffect(() => {
     if (Platform.OS !== 'web' || blocked || !filesAllowed) return;
     const hasFiles = (event: DragEvent) => !!event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files');
@@ -2687,19 +3308,22 @@ function Composer({
       setDragOver(false);
     };
     const onDrop = (event: DragEvent) => {
-      const file = event.dataTransfer?.files?.[0];
-      if (!file) return;
+      const files = Array.from(event.dataTransfer?.files ?? []);
+      if (!files.length) return;
       event.preventDefault();
       setDragOver(false);
-      const ext = file.type.split('/')[1]?.replace('jpeg', 'jpg').replace(/\+.*/, '') || 'bin';
-      void stageRef.current({
-        uri: '', // unused on web: the upload sends `file`
-        name: file.name || `dropped-${Date.now()}.${ext}`,
-        size: file.size,
-        mimeType: file.type || 'application/octet-stream',
-        lastModified: file.lastModified,
-        file,
+      const assets = files.map((file) => {
+        const ext = file.type.split('/')[1]?.replace('jpeg', 'jpg').replace(/\+.*/, '') || 'bin';
+        return {
+          uri: '', // unused on web: the upload sends `file`
+          name: file.name || `dropped-${Date.now()}.${ext}`,
+          size: file.size,
+          mimeType: file.type || 'application/octet-stream',
+          lastModified: file.lastModified,
+          file,
+        };
       });
+      void stageRef.current(assets);
     };
     const onDragEnd = () => setDragOver(false);
     window.addEventListener('dragover', onDragOver);
@@ -2793,7 +3417,7 @@ function Composer({
           <IconButton name="x" label={t('Cancel reply')} onPress={onClearReply} size={32} iconSize={16} />
         </View>
       )}
-      {staged && (
+      {hasStaged && (
         <View
           {...appear}
           style={{
@@ -2806,24 +3430,89 @@ function Composer({
             padding: 10,
             ...glassPanel,
           }}>
-          {staged.preview ? (
-            <Image source={{ uri: staged.preview }} style={{ width: 76, height: 76, borderRadius: 10, backgroundColor: colors.surfaceHigh }} contentFit="cover" />
+          {staged.length === 1 && !staged.every((s) => isVisualMedia(s.asset)) ? (
+            <>
+              {staged[0]!.preview ? (
+                <Image source={{ uri: staged[0]!.preview }} style={{ width: 76, height: 76, borderRadius: 10, backgroundColor: colors.surfaceHigh }} contentFit="cover" />
+              ) : (
+                <View style={{ width: 76, height: 76, borderRadius: 10, backgroundColor: colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' }}>
+                  <Icon name="file" size={22} color={colors.amberText} />
+                </View>
+              )}
+              <View style={{ flex: 1, minWidth: 0, gap: 4, justifyContent: 'center' }}>
+                <T variant="labelLg" numberOfLines={1}>
+                  {staged[0]!.asset.name}
+                </T>
+                <T variant="bodySm" color={colors.textMuted} numberOfLines={1}>
+                  {bytesLabel(staged[0]!.asset.size ?? 0)} · {t('Write the caption in the message box')}
+                </T>
+              </View>
+              <View style={{ justifyContent: 'flex-start', alignItems: 'flex-end' }}>
+                <IconButton name="x" label={t('Cancel')} onPress={cancelStaged} size={30} iconSize={15} />
+              </View>
+            </>
           ) : (
-            <View style={{ width: 76, height: 76, borderRadius: 10, backgroundColor: colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' }}>
-              <Icon name="file" size={22} color={colors.amberText} />
+            <View style={{ flex: 1, minWidth: 0, gap: 8 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                <T variant="labelLg" numberOfLines={1} style={{ flex: 1 }}>
+                  {staged.length === 1
+                    ? staged[0]!.asset.name
+                    : t('{n} items selected', { n: num(staged.length) })}
+                </T>
+                <T variant="bodySm" color={colors.textMuted} numberOfLines={1}>
+                  {t('Write the caption in the message box')}
+                </T>
+                <IconButton name="x" label={t('Cancel')} onPress={cancelStaged} size={28} iconSize={15} />
+              </View>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, alignItems: 'center' }}>
+                {staged.map((item, idx) => (
+                  <View key={`${item.asset.name}-${idx}`} style={{ position: 'relative', width: 72, height: 72, borderRadius: 10, overflow: 'hidden', backgroundColor: colors.surfaceHigh }}>
+                    {item.preview ? (
+                      <Image source={{ uri: item.preview }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+                    ) : (
+                      <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                        <Icon name="file" size={20} color={colors.amberText} />
+                      </View>
+                    )}
+                    <Pressable
+                      onPress={() => removeStagedAt(idx)}
+                      accessibilityLabel={t('Remove')}
+                      style={{
+                        position: 'absolute',
+                        top: 4,
+                        end: 4,
+                        width: 22,
+                        height: 22,
+                        borderRadius: 11,
+                        backgroundColor: 'rgba(0,0,0,0.6)',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}>
+                      <Icon name="x" size={13} color="#fff" />
+                    </Pressable>
+                  </View>
+                ))}
+                {staged.length < maxFiles && (
+                  <Pressable
+                    onPress={() => void pickMedia()}
+                    accessibilityLabel={t('Add more photos')}
+                    style={{
+                      width: 72,
+                      height: 72,
+                      borderRadius: 10,
+                      borderWidth: 1,
+                      borderColor: colors.border,
+                      backgroundColor: colors.surfaceHigh,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 4,
+                    }}>
+                    <Icon name="plus" size={20} color={colors.amberText} />
+                  </Pressable>
+                )}
+              </ScrollView>
             </View>
           )}
-          <View style={{ flex: 1, minWidth: 0, gap: 4, justifyContent: 'center' }}>
-            <T variant="labelLg" numberOfLines={1}>
-              {staged.asset.name}
-            </T>
-            <T variant="bodySm" color={colors.textMuted} numberOfLines={1}>
-              {bytesLabel(staged.asset.size ?? 0)} · {t('Write the caption in the message box')}
-            </T>
-          </View>
-          <View style={{ justifyContent: 'flex-start', alignItems: 'flex-end' }}>
-            <IconButton name="x" label={t('Cancel')} onPress={cancelStaged} size={30} iconSize={15} />
-          </View>
         </View>
       )}
       {progress !== null && (
@@ -2856,16 +3545,11 @@ function Composer({
             alignItems: 'flex-end',
             backgroundColor: colors.surface,
             ...glassPanel,
-            borderRadius: flat ? radius.pill : desktop ? radius.lg : 26,
+            // Single-line Telegram uses pill-rounded ends (26px); multi-line caps corners at 20px so tall boxes never bulge into ovals.
+            borderRadius: flat ? (!!text && inputHeight > 60 ? 20 : 26) : desktop ? radius.lg : !!text && inputHeight > 60 ? 18 : 24,
             borderWidth: flat ? 1 : 1.5,
             borderColor: inputFocused ? colors.amber : colors.border,
             // A recording or a ready clip fills the box edge to edge, with even space on both sides.
-            // (the delete button's side gets less, the waveform's end a little more; RTL mirrors it).
-            // Start/end (not left/right) so Persian mirrors it: the text side gets the room, the
-            // emoji side stays tight.
-            // Phone, like Telegram: emoji at the start and the paperclip at the end, both inside the box;
-            // their 40px circles sit 6.5px from the pill on every side, sharing its ends' centers.
-            // Desktop keeps its padding while recording, so the send button never moves (user report).
             paddingStart: desktop ? COMPOSER_PAD : voice.recording || voiceClip ? 6 : 5,
             paddingEnd: desktop ? COMPOSER_PAD : voice.recording || voiceClip ? 14 : 5,
             minHeight: 52,
@@ -2877,18 +3561,18 @@ function Composer({
               {filesAllowed && (
                 <Tooltip label={t('Upload file')} style={{ alignSelf: 'center' }}>
                   <View ref={attachRef} collapsable={false}>
-                    <IconButton name="paperclip" label={t('Upload file')} onPress={openAttachMenu} disabled={uploading} size={44} rounded={COMPOSER_INNER_RADIUS} color={attachMenu ? colors.amberText : colors.textMuted} />
+                    <IconButton name="paperclip" label={t('Upload file')} onPress={openAttachMenu} disabled={uploading} size={44} rounded={flat ? 'pill' : COMPOSER_INNER_RADIUS} color={attachMenu ? colors.amberText : colors.textMuted} />
                   </View>
                 </Tooltip>
               )}
               <Tooltip label={t('Emoji')} style={{ alignSelf: 'center' }}>
-                <IconButton name="smile" label={t('Emoji')} onPress={toggleEmoji} size={44} rounded={COMPOSER_INNER_RADIUS} color={emojiOpen ? colors.amberText : colors.textMuted} />
+                <IconButton name="smile" label={t('Emoji')} onPress={toggleEmoji} size={44} rounded={flat ? 'pill' : COMPOSER_INNER_RADIUS} color={emojiOpen ? colors.amberText : colors.textMuted} />
               </Tooltip>
             </View>
           )}
           {!desktop && !voice.recording && !voiceClip && (
             <View style={lineBox}>
-              <IconButton name={emojiOpen ? 'type' : 'smile'} label={emojiOpen ? t('Keyboard') : t('Emoji')} onPress={toggleEmoji} color={emojiOpen ? colors.amberText : colors.textMuted} iconSize={22} />
+              <IconButton name={emojiOpen ? 'type' : 'smile'} label={emojiOpen ? t('Keyboard') : t('Emoji')} onPress={toggleEmoji} size={42} rounded={flat ? 'pill' : COMPOSER_INNER_RADIUS} color={emojiOpen ? colors.amberText : colors.textMuted} iconSize={22} />
             </View>
           )}
           {voice.recording && (
@@ -2896,7 +3580,7 @@ function Composer({
             <View style={{ flex: 1, alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 6 }}>
               {desktop && (
                 <Tooltip label={t('Cancel recording')} style={{ alignSelf: 'center' }}>
-                  <IconButton name="x" label={t('Cancel recording')} onPress={voice.cancel} size={36} iconSize={18} color={colors.danger} bg={colors.surfaceHigh} activeBg={colors.surfaceHighest} rounded={nestedRadius(COMPOSER_INNER_RADIUS, 4)} />
+                  <IconButton name="x" label={t('Cancel recording')} onPress={voice.cancel} size={36} iconSize={18} color={colors.danger} bg={colors.surfaceHigh} activeBg={colors.surfaceHighest} rounded={flat ? 'pill' : nestedRadius(COMPOSER_INNER_RADIUS, 4)} />
                 </Tooltip>
               )}
               {desktop && (
@@ -2910,7 +3594,7 @@ function Composer({
                     color={voice.paused ? colors.danger : colors.text}
                     bg={colors.surfaceHigh}
                     activeBg={colors.surfaceHighest}
-                    rounded={nestedRadius(COMPOSER_INNER_RADIUS, 4)}
+                    rounded={flat ? 'pill' : nestedRadius(COMPOSER_INNER_RADIUS, 4)}
                   />
                 </Tooltip>
               )}
@@ -2944,7 +3628,7 @@ function Composer({
           )}
           {!!voiceClip && !voice.recording && (
             <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 50, paddingVertical: 4 }}>
-              <IconButton name="trash-2" label={t('Delete recording')} onPress={() => setVoiceClip(null)} size={36} iconSize={18} color={colors.danger} />
+              <IconButton name="trash-2" label={t('Delete recording')} onPress={() => setVoiceClip(null)} size={36} iconSize={18} rounded={flat ? 'pill' : COMPOSER_INNER_RADIUS} color={colors.danger} />
               <View style={{ flex: 1, minWidth: 0 }}>
                 {!!voiceUrl && <VoicePlayer url={voiceUrl} mine={false} waveform={voiceClip.waveform} duration={voiceClip.seconds} compact />}
               </View>
@@ -2961,7 +3645,7 @@ function Composer({
                 nativeInputOffset.current = event.nativeEvent.contentOffset?.y ?? 0;
                 moreFrom(nativeInputOffset.current, inputHeight, nativeInputContent.current);
               }}
-              placeholder={staged ? t('Add a caption…') : placeholder}
+              placeholder={hasStaged ? t('Add a caption…') : placeholder}
               placeholderTextColor={colors.textMuted}
               {...emptyInputDirection(text)}
               multiline
@@ -3011,7 +3695,7 @@ function Composer({
                 if (key === 'Enter' && !e.nativeEvent.shiftKey && !touchKeyboard()) {
                   e.preventDefault();
                   send();
-                } else if (key === 'ArrowUp' && !text && !editing && !staged && onEditLast) {
+                } else if (key === 'ArrowUp' && !text && !editing && !hasStaged && onEditLast) {
                   e.preventDefault();
                   onEditLast();
                 }
@@ -3043,15 +3727,14 @@ function Composer({
           {!desktop && filesAllowed && !voice.recording && !voiceClip && (
             <View style={lineBox}>
               <View ref={attachRef} collapsable={false}>
-                <IconButton name="paperclip" label={t('Upload file')} onPress={openAttachMenu} disabled={uploading} color={attachMenu ? colors.amberText : colors.textMuted} iconSize={21} />
+                <IconButton name="paperclip" label={t('Upload file')} onPress={openAttachMenu} disabled={uploading} size={42} rounded={flat ? 'pill' : COMPOSER_INNER_RADIUS} color={attachMenu ? colors.amberText : colors.textMuted} iconSize={21} />
               </View>
             </View>
           )}
           {desktop && (
             <View style={lineBox}>
             <Tooltip label={voice.recording ? t('Send voice message') : showMic ? t('Record a voice message') : editing ? t('Save changes') : t('Send')} style={{ alignSelf: 'center' }}>
-            {/* Recording on desktop too: the same breathing halo as on phones, but the buttons keep the
-                desktop composer's rounded-square shape, like every other button there (user request). */}
+            {/* Recording on desktop too: the same breathing halo as on phones, with theme-matched button shape. */}
             {voice.recording && <RecordHalo level={voice.level} paused={voice.paused} size={44} reach={0.4} corner={flat ? 22 : COMPOSER_INNER_RADIUS} />}
             <Pressable
               onPress={mainAction}
@@ -3106,7 +3789,7 @@ function Composer({
             </View>
           )}
           {/* The button keeps its size while recording; a halo behind it breathes with the voice (user request). */}
-          {voice.recording && <RecordHalo level={voice.level} paused={voice.paused} />}
+          {voice.recording && <RecordHalo level={voice.level} paused={voice.paused} corner={flat ? undefined : radius.lg} />}
           <Pressable
             onPress={mainAction}
             onPressIn={showMic ? (event: any) => void startHold(event) : undefined}
@@ -3123,7 +3806,7 @@ function Composer({
             style={({ pressed }) => ({
               width: 52,
               height: 52,
-              borderRadius: 26,
+              borderRadius: flat ? 26 : radius.lg,
               backgroundColor: colors.amber,
               opacity: mainEnabled ? 1 : 0.55,
               alignItems: 'center',

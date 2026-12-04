@@ -150,9 +150,12 @@ export const colors: Palette = { ...dark };
 export type ThemeStyle = 'classic' | 'glass' | 'telegram';
 const STYLE_KEY = 'flock.style';
 const SOLID_KEY = 'flock.glass.solid';
+const GLASS_OPACITY_KEY = 'flock.glass.opacity';
+export const DEFAULT_GLASS_OPACITY = 0.62;
 let look: ThemeStyle = 'classic';
 let userSolid = false;
 let systemSolid = false;
+let glassOpacity = DEFAULT_GLASS_OPACITY;
 const lookListeners = new Set<() => void>();
 export const getThemeStyle = () => look;
 export const isGlass = () => look === 'glass';
@@ -163,7 +166,8 @@ export const floatsPanes = () => look === 'glass' || look === 'telegram';
 export const glassIsSolid = () => userSolid || systemSolid;
 export const getReduceTransparency = () => userSolid;
 export const systemReducesTransparency = () => systemSolid;
-const lookKey = () => `${look}${look === 'glass' && glassIsSolid() ? '-solid' : ''}`;
+export const getGlassOpacity = () => glassOpacity;
+const lookKey = () => `${look}${look === 'glass' ? (glassIsSolid() ? '-solid' : `-${Math.round(glassOpacity * 100)}`) : ''}`;
 const onLookChange = (fn: () => void) => {
   lookListeners.add(fn);
   return () => void lookListeners.delete(fn);
@@ -171,6 +175,9 @@ const onLookChange = (fn: () => void) => {
 /** The style plus its transparency setting, as one key: the app root remounts when it changes. */
 export function useThemeStyleKey() {
   return useSyncExternalStore(onLookChange, lookKey, lookKey);
+}
+export function useGlassOpacity() {
+  return useSyncExternalStore(onLookChange, getGlassOpacity, getGlassOpacity);
 }
 
 /** The accent's hue family, for the wallpaper glows. */
@@ -382,29 +389,32 @@ function glassTokens(m: ThemeMode): Partial<Palette> {
   const isDark = m === 'dark';
   const solid = glassIsSolid();
   const blurs = Platform.OS === 'web' && !solid;
-  // Dark glass is smoked slate; light glass is clear white. `web` is the alpha with a backdrop blur
-  // behind it, `native` without one (chrome over scrolling content must hide what is under it).
+  // Dark glass is smoked slate; light glass is clear white. `web` scales with the user's glass
+  // opacity preference (default 0.62 — slightly denser frost); `native` stays more opaque.
   const tint = isDark ? '22, 27, 42' : '255, 255, 255';
-  const a = (web: number, native: number) => `rgba(${tint}, ${solid ? 0.95 : blurs ? web : native})`;
+  const scale = glassOpacity / 0.5;
+  const clampA = (v: number) => Math.max(0.16, Math.min(0.94, Math.round(v * 100) / 100));
+  const a = (web: number, native: number) => `rgba(${tint}, ${solid ? 0.95 : blurs ? clampA(web * scale) : native})`;
   const ink = isDark ? '255, 255, 255' : '15, 23, 42';
   return {
     canvas: 'transparent',
     chat: 'transparent',
     base: wallpaper(m).base,
     // A recess in the glass: darker smoke in dark, milkier white in light.
-    well: isDark ? `rgba(6, 9, 18, ${solid ? 0.9 : 0.34})` : `rgba(255, 255, 255, ${solid ? 0.95 : 0.62})`,
-    rail: isDark ? a(0.3, 0.82) : a(0.38, 0.84),
-    surface: isDark ? a(0.38, 0.56) : a(0.45, 0.64),
-    bubble: isDark ? a(0.5, 0.64) : a(0.66, 0.8),
-    bar: isDark ? a(0.42, 0.9) : a(0.5, 0.9),
-    barDeep: isDark ? a(0.48, 0.92) : a(0.56, 0.92),
-    glass: isDark ? a(0.38, 0.82) : a(0.45, 0.86),
-    panel: isDark ? a(0.55, 0.96) : a(0.62, 0.97),
-    surfaceHigh: `rgba(${ink}, ${isDark ? 0.07 : 0.05})`,
-    surfaceHighest: `rgba(${ink}, ${isDark ? 0.12 : 0.09})`,
-    border: `rgba(${ink}, ${isDark ? 0.1 : 0.08})`,
-    hairline: `rgba(${ink}, ${isDark ? 0.09 : 0.08})`,
-    hover: `rgba(${ink}, ${isDark ? 0.06 : 0.04})`,
+    well: isDark ? `rgba(6, 9, 18, ${solid ? 0.92 : clampA(0.36 * scale)})` : `rgba(255, 255, 255, ${solid ? 0.96 : clampA(0.62 * scale)})`,
+    rail: isDark ? a(0.34, 0.82) : a(0.42, 0.84),
+    surface: isDark ? a(0.4, 0.56) : a(0.48, 0.64),
+    bubble: isDark ? a(0.46, 0.64) : a(0.62, 0.8),
+    bar: isDark ? a(0.46, 0.9) : a(0.54, 0.9),
+    barDeep: isDark ? a(0.52, 0.92) : a(0.6, 0.92),
+    glass: isDark ? a(0.42, 0.82) : a(0.48, 0.86),
+    panel: isDark ? a(0.62, 0.96) : a(0.68, 0.97),
+    // When transparency is reduced, secondary controls keep solid opaque surfaces so badges/chevrons read clearly.
+    surfaceHigh: solid ? (isDark ? '#1D2538' : '#E7ECF4') : `rgba(${ink}, ${isDark ? 0.09 : 0.06})`,
+    surfaceHighest: solid ? (isDark ? '#28334C' : '#D9E1EC') : `rgba(${ink}, ${isDark ? 0.15 : 0.11})`,
+    border: solid ? (isDark ? '#2E3A54' : '#D0D9E6') : `rgba(${ink}, ${isDark ? 0.12 : 0.1})`,
+    hairline: solid ? (isDark ? '#253048' : '#DCE3EE') : `rgba(${ink}, ${isDark ? 0.1 : 0.08})`,
+    hover: solid ? (isDark ? '#232D42' : '#E3E9F2') : `rgba(${ink}, ${isDark ? 0.08 : 0.05})`,
     scrim: isDark ? 'rgba(3, 5, 12, 0.42)' : 'rgba(30, 40, 70, 0.2)',
     // A touch more contrast for secondary text: it sits on glass, not on a flat slate.
     textMuted: isDark ? '#A7B2C5' : '#4A5669',
@@ -512,12 +522,13 @@ export function glassControl(fill: string): object {
 }
 
 /**
- * The fill of your own message bubbles. In Liquid Glass it is the pale accent at 78% so the wallpaper
- * tints through (still opaque enough for the dark ink on it); solid when transparency is reduced.
+ * The fill of your own message bubbles. In Liquid Glass it tracks the user's glass opacity so
+ * scrolled-up bubbles still show the wallpaper through; solid when transparency is reduced.
  */
 export function ownBubbleFill(): string {
   if (look !== 'glass' || glassIsSolid()) return colors.amberSoft;
-  return alpha(colors.amberSoft, 0.78);
+  const a = Math.max(0.45, Math.min(0.9, Math.round((glassOpacity + 0.06) * 100) / 100));
+  return alpha(colors.amberSoft, a);
 }
 
 /** Chromium only: refraction through an SVG filter in backdrop-filter (Safari and Firefox ignore or reject it). */
@@ -650,15 +661,26 @@ export async function setReduceTransparency(next: boolean) {
   await setItem(SOLID_KEY, next ? '1' : '0');
 }
 
+/** Liquid Glass: adjust frost opacity (0.25..0.90). */
+export async function setGlassOpacity(next: number) {
+  glassOpacity = Math.max(0.25, Math.min(0.9, Math.round(next * 100) / 100));
+  applyTheme(mode);
+  lookListeners.forEach((fn) => fn());
+  await setItem(GLASS_OPACITY_KEY, String(glassOpacity));
+}
+
 // ---------- accent color ----------
 // The user picks an accent in Settings; every amber token is derived from it so the whole UI
 // (buttons, badges, call glow, selected states) follows the same color. Defaults match the design.
 
 export const DEFAULT_ACCENT = '#FFB84D';
+export const TELEGRAM_DEFAULT_ACCENT = '#3390EC';
 const ACCENT_KEY = 'flock.accent';
+const TELEGRAM_ACCENT_KEY = 'flock.telegram.accent';
 let accent = DEFAULT_ACCENT;
+let tgAccent = TELEGRAM_DEFAULT_ACCENT;
 const accentListeners = new Set<() => void>();
-export const getAccent = () => accent;
+export const getAccent = () => (look === 'telegram' ? tgAccent : accent);
 export const onAccentChange = (fn: () => void) => {
   accentListeners.add(fn);
   return () => void accentListeners.delete(fn);
@@ -731,6 +753,43 @@ function paintColors() {
   Object.assign(colors, PALETTES[mode]);
   if (look === 'telegram') {
     Object.assign(colors, TELEGRAM[mode]);
+    // Custom accent in Telegram theme: keep Telegram's signature surfaces & wallpaper while tinting
+    // buttons, links, active pills, and outgoing bubbles with the user's chosen accent.
+    if (tgAccent !== TELEGRAM_DEFAULT_ACCENT && parseHex(tgAccent)) {
+      const darkMode = mode === 'dark';
+      colors.amber = tgAccent;
+      colors.amberText = readableOn(tgAccent, darkMode);
+      colors.amberGlow = alpha(tgAccent, darkMode ? 0.25 : 0.22);
+      colors.amberClear = alpha(tgAccent, 0);
+      colors.amberLine = alpha(tgAccent, 0.45);
+      colors.amberTint = alpha(tgAccent, darkMode ? 0.14 : 0.1);
+      colors.onAmber = onColor(tgAccent);
+      colors.onAmberMuted = mix(tgAccent, onColor(tgAccent), 0.6);
+      if (darkMode) {
+        const bubble = mix(tgAccent, '#000000', 0.32);
+        const ink = onColor(bubble);
+        colors.amberSoft = bubble;
+        colors.amberSoftText = mix(tgAccent, '#FFFFFF', 0.55);
+        colors.onAmberSoft = ink;
+        colors.amberSoftInk = ink;
+        colors.amberSoftMuted = alpha(ink === '#FFFFFF' ? '#FFFFFF' : '#1A1205', 0.72);
+        colors.amberSoftLink = ink;
+        colors.amberSoftFill = alpha(ink === '#FFFFFF' ? '#FFFFFF' : '#1A1205', 0.14);
+        colors.amberSoftFillStrong = alpha(ink === '#FFFFFF' ? '#FFFFFF' : '#1A1205', 0.2);
+        colors.amberSoftTrack = alpha(ink === '#FFFFFF' ? '#FFFFFF' : '#1A1205', 0.35);
+      } else {
+        colors.amberSoft = mix(tgAccent, '#FFFFFF', 0.8);
+        colors.amberSoftText = readableOn(tgAccent, false);
+        const ink = mix(tgAccent, '#000000', 0.78);
+        colors.onAmberSoft = ink;
+        colors.amberSoftInk = mix(tgAccent, '#000000', 0.48);
+        colors.amberSoftMuted = mix(tgAccent, '#000000', 0.52);
+        colors.amberSoftLink = mix(tgAccent, '#000000', 0.65);
+        colors.amberSoftFill = alpha(ink, 0.1);
+        colors.amberSoftFillStrong = alpha(ink, 0.16);
+        colors.amberSoftTrack = alpha(ink, 0.34);
+      }
+    }
     // Web: the page itself carries the wallpaper (telegramPage), so screens and the conversation are
     // see-through over it. Native draws the wallpaper inside the conversation instead.
     if (Platform.OS === 'web') {
@@ -752,7 +811,15 @@ function paintColors() {
  */
 export async function setAccent(next: string, sync = true) {
   if (!parseHex(next)) return;
-  accent = next.startsWith('#') ? next.toUpperCase() : `#${next}`.toUpperCase();
+  const normalized = next.startsWith('#') ? next.toUpperCase() : `#${next}`.toUpperCase();
+  if (look === 'telegram' && sync) {
+    tgAccent = normalized;
+    paintColors();
+    accentListeners.forEach((fn) => fn());
+    await setItem(TELEGRAM_ACCENT_KEY, normalized);
+    return;
+  }
+  accent = normalized;
   if (mode === 'dark' || mode === 'light') applyAccentTokens();
   paintColors();
   accentListeners.forEach((fn) => fn());
@@ -799,6 +866,13 @@ export function applyTheme(next: ThemeMode) {
       :root { --flock-hscroll: ${colors.textDim}; --flock-hscroll-hover: ${colors.amber}; }
       ::-webkit-scrollbar-thumb { background: ${colors.surfaceHighest}; border-color: ${colors.base}; }
       ${glass ? '::-webkit-scrollbar-thumb { border-color: transparent; background-clip: padding-box; }' : ''}
+      /* Mobile scrolling lists: ultra-thin overlay scrollbar that disappears when idle and reserves no width. */
+      [data-mobile-scroll] { scrollbar-width: none; }
+      [data-mobile-scroll]::-webkit-scrollbar { width: 3px; height: 3px; }
+      [data-mobile-scroll]::-webkit-scrollbar-thumb { background: transparent; border: 0; border-radius: 3px; }
+      [data-mobile-scroll='active']::-webkit-scrollbar-thumb { background: ${colors.textDim}; }
+      /* Never drag images as browser ghost previews (avatars, chat photos, shared media). */
+      img { -webkit-user-drag: none; user-drag: none; }
       /* Chat thread: the bar is not drawn, and while older messages sit above the viewport the top
          edge fades out, so it reads as "there is more" instead of a hard cut. */
       [data-chat-scroll] { scrollbar-width: none; -ms-overflow-style: none; }
@@ -897,11 +971,17 @@ export async function loadTheme() {
   if (savedAccent && /^#?[0-9a-f]{6}$/i.test(savedAccent.trim())) {
     accent = savedAccent.trim().startsWith('#') ? savedAccent.trim().toUpperCase() : `#${savedAccent.trim()}`.toUpperCase();
   }
+  const savedTgAccent = await getItem(TELEGRAM_ACCENT_KEY);
+  if (savedTgAccent && /^#?[0-9a-f]{6}$/i.test(savedTgAccent.trim())) {
+    tgAccent = savedTgAccent.trim().startsWith('#') ? savedTgAccent.trim().toUpperCase() : `#${savedTgAccent.trim()}`.toUpperCase();
+  }
   const savedStyle = await getItem(STYLE_KEY);
   if (savedStyle === 'classic' || savedStyle === 'glass' || savedStyle === 'telegram') look = savedStyle;
   // PR #5 stored Flock as 'flock'.
   else if (savedStyle === 'flock') look = 'classic';
   userSolid = (await getItem(SOLID_KEY)) === '1';
+  const savedOpacity = Number(await getItem(GLASS_OPACITY_KEY));
+  if (Number.isFinite(savedOpacity) && savedOpacity >= 0.25 && savedOpacity <= 0.9) glassOpacity = savedOpacity;
   // The system's own "reduce transparency" (macOS, iOS, Windows' transparency effects off) wins too.
   if (Platform.OS === 'web' && typeof window !== 'undefined' && window.matchMedia) {
     const query = window.matchMedia('(prefers-reduced-transparency: reduce)');
@@ -973,7 +1053,7 @@ export type TypeVariant = keyof typeof type;
  * scrolling list ends with this much room to clear it. Zero everywhere else.
  */
 export function tabBarRoom(): number {
-  return look === 'glass' && Dimensions.get('window').width < WIDE_BREAKPOINT ? 96 : 0;
+  return (look === 'glass' || look === 'telegram') && Dimensions.get('window').width < WIDE_BREAKPOINT ? 96 : 0;
 }
 
 /** Width at which the app switches to the desktop 3-column layout. */

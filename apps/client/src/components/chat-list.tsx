@@ -4,7 +4,7 @@ import { router } from 'expo-router';
 import { Children, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ActivityIndicator, FlatList, Modal, PanResponder, Platform, Pressable, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Animated, Easing, FlatList, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ContextMenu, type ContextMenuItem } from '@/components/context-menu';
 import { ChangelogModal, UpdateBanner } from '@/components/update-banner';
@@ -15,7 +15,7 @@ import { plainPreview, systemText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { colors, fadeIn, fonts, isGlass, isTelegram, material, radius, tabBarRoom } from '@/theme';
+import { clear, colors, fonts, isGlass, isTelegram, material, radius, tabBarRoom } from '@/theme';
 import { ConversationAvatar, MegaphoneIcon, isSavedConversation } from './avatar';
 import { Button, Chip, CHIP_HEIGHT, Icon, IconButton, PushPin, SearchBar, T, Tooltip, UnreadBadge } from './ui';
 import { VideoThumb } from './video-thumb';
@@ -129,115 +129,244 @@ function previewMedia(m: Message): 'image' | 'video' | null {
 }
 
 function ChatPreviewDialog({ c, visible, onClose, onOpen }: { c: Conversation; visible: boolean; onClose: () => void; onOpen: () => void }) {
-  const { user } = useAuth();
-  const messages = useChat((s) => s.messages[c.id]);
-  const typing = useChat((s) => (s.typing[c.id]?.length ?? 0) > 0);
-  const name = isSavedConversation(c) ? t('Saved Messages') : c.name;
-
-  // Peeking loads the thread if it was never opened; it stays unread.
-  useEffect(() => {
-    if (!visible || messages?.length) return;
-    void chatStore.loadMessages(c.id).catch(() => {});
-  }, [visible, c.id, messages]);
-
-  const recent = (messages ?? []).slice(-14);
-  const group = c.type !== 'direct';
   return (
     <Modal transparent animationType={Platform.OS === 'web' ? 'none' : 'fade'} visible={visible} onRequestClose={onClose}>
       <View style={{ flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
-        <View
-          style={{
-            width: '100%',
-            maxWidth: 420,
-            maxHeight: '78%',
-            borderRadius: radius.xl,
-            borderWidth: 1,
-            borderColor: colors.surfaceHigh,
-            backgroundColor: colors.rail,
-            padding: 18,
-            gap: 14,
-          }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <ConversationAvatar conversation={c} meId={user?.id} size={44} ringBg={colors.rail} />
-            <View style={{ flex: 1, gap: 2 }}>
-              <T variant="labelLg" numberOfLines={1}>
-                {name}
-              </T>
-              <T variant="bodySm" color={colors.textMuted} numberOfLines={1}>
-                {t('Chat preview')}
-                {group ? ` · ${t('{n} members', { n: num(c.members.length) })}` : ''}
-              </T>
-            </View>
-            <IconButton name="x" label={t('Close')} onPress={onClose} size={32} iconSize={16} />
-          </View>
-
-          <ScrollView style={{ flexGrow: 0 }} contentContainerStyle={{ gap: 8 }}>
-            {recent.length === 0 ? (
-              <T variant="body" color={colors.textMuted} style={{ textAlign: 'center', paddingVertical: 18 }}>
-                {typing ? t('typing…') : t('Say hello 👋')}
-              </T>
-            ) : (
-              recent.map((m) => {
-                const mine = m.senderId === user?.id;
-                const sender = !mine && group ? chatStore.memberName(c.id, m.senderId) : '';
-                const media = previewMedia(m);
-                const caption = media ? (m.body ?? '').trim() : '';
-                const text = media
-                  ? caption && caption !== m.attachment?.name.trim()
-                    ? plainPreview(caption)
-                    : ''
-                  : m.kind === 'file'
-                    ? m.attachment?.mimeType.startsWith('audio/')
-                      ? `🎤 ${t('Voice message')}`
-                      : `📎 ${m.attachment?.name ?? t('File')}`
-                    : m.kind === 'system'
-                      ? systemText(m.body)
-                      : plainPreview(m.body);
-                return (
-                  <View key={m.id} style={{ alignItems: mine ? 'flex-end' : 'flex-start' }}>
-                    <View style={{ maxWidth: '85%', paddingHorizontal: media ? 4 : 12, paddingVertical: media ? 4 : 8, gap: 6, borderRadius: 14, backgroundColor: mine ? colors.amberSoft : colors.surface }}>
-                      {!!sender && (
-                        <T variant="labelSm" color={colors.amberText} numberOfLines={1} style={media ? { paddingHorizontal: 8, paddingTop: 4 } : undefined}>
-                          {sender}
-                        </T>
-                      )}
-                      {/* Photos and videos show as themselves, like in the chat (user request). */}
-                      {media && (
-                        <View style={{ width: 220, aspectRatio: 4 / 3, borderRadius: 10, overflow: 'hidden', backgroundColor: colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' }}>
-                          {media === 'image' ? (
-                            <Image source={attachmentSource(m.attachment!.url!)} style={{ width: '100%', height: '100%' }} contentFit="cover" />
-                          ) : (
-                            <>
-                              <VideoThumb url={m.attachment!.url!} size={m.attachment!.size} mimeType={m.attachment!.mimeType} />
-                              <View style={{ position: 'absolute', width: 40, height: 40, borderRadius: 20, backgroundColor: colors.glass, alignItems: 'center', justifyContent: 'center' }}>
-                                <Icon name="play" size={18} />
-                              </View>
-                            </>
-                          )}
-                        </View>
-                      )}
-                      {!!text && (
-                        <T variant="body" color={mine ? colors.onAmberSoft : colors.text} style={media ? { paddingHorizontal: 8, paddingBottom: 4 } : undefined}>
-                          {text}
-                        </T>
-                      )}
-                    </View>
-                  </View>
-                );
-              })
-            )}
-          </ScrollView>
-
-          {/* The long-press menu's actions stay reachable from here. */}
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-            <Button title={c.pinned ? t('Unpin') : t('Pin')} variant="ghost" size="sm" onPress={() => void chatStore.setPinned(c.id, !c.pinned)} />
-            <Button title={c.muted ? t('Unmute') : t('Mute')} variant="ghost" size="sm" onPress={() => void chatStore.setMuted(c.id, !c.muted)} />
-            <Button title={t('Mark as read')} variant="ghost" size="sm" disabled={!c.unreadCount} onPress={() => chatStore.markRead(c.id)} />
-          </View>
-          <Button title={t('Open chat')} icon="message-square" onPress={onOpen} />
-        </View>
+        <Pressable accessibilityLabel={t('Close')} onPress={onClose} style={StyleSheet.absoluteFill} />
+        {visible && <ChatPreviewContent c={c} onClose={onClose} onOpen={onOpen} />}
       </View>
     </Modal>
+  );
+}
+
+function ChatPreviewContent({ c, onClose, onOpen }: { c: Conversation; onClose: () => void; onOpen: () => void }) {
+  const { user } = useAuth();
+  const messages = useChat((s) => s.messages[c.id]);
+  const hasMore = useChat((s) => s.hasMore[c.id]);
+  const typing = useChat((s) => (s.typing[c.id]?.length ?? 0) > 0);
+  const name = isSavedConversation(c) ? t('Saved Messages') : c.name;
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [positionedFor, setPositionedFor] = useState<string | null>(null);
+  const unreadDividerY = useRef<number | null>(null);
+  const fetchingUnread = useRef(false);
+
+  // Peeking loads the thread if it was never opened; it stays unread.
+  useEffect(() => {
+    if (!messages?.length) {
+      void chatStore.loadMessages(c.id).catch(() => {});
+    }
+  }, [c.id, messages?.length]);
+
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  const list = useMemo(() => messages ?? [], [messages]);
+  const firstUnreadId = useMemo(() => {
+    if (!c.unreadCount || list.length === 0) return null;
+    let remaining = c.unreadCount;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const m = list[i]!;
+      if (m.senderId !== user?.id) remaining--;
+      if (remaining <= 0) return m.id;
+    }
+    return list[Math.max(0, list.length - c.unreadCount)]?.id ?? list[0]!.id;
+  }, [c.unreadCount, list, user?.id]);
+
+  // If there are more unread messages than currently loaded, fetch older batches so preview starts at the first unread.
+  useEffect(() => {
+    if (!c.unreadCount || !hasMore || fetchingUnread.current || list.length === 0) return;
+    const incomingCount = list.filter((m) => m.senderId !== user?.id).length;
+    if (incomingCount >= c.unreadCount || list.length >= 200) return;
+    fetchingUnread.current = true;
+    void chatStore
+      .loadOlder(c.id)
+      .catch(() => {})
+      .finally(() => {
+        fetchingUnread.current = false;
+      });
+  }, [c.id, c.unreadCount, hasMore, list, user?.id]);
+
+  // Position once per open: jump to the first unread message when unread > 0, otherwise open at the bottom.
+  useEffect(() => {
+    if (list.length === 0 || positionedFor === c.id) return;
+    if (firstUnreadId && unreadDividerY.current === null) return;
+    const id = setTimeout(() => {
+      if (firstUnreadId && unreadDividerY.current !== null) {
+        scrollRef.current?.scrollTo({ y: Math.max(0, unreadDividerY.current - 12), animated: false });
+      } else {
+        scrollRef.current?.scrollToEnd({ animated: false });
+      }
+      setPositionedFor(c.id);
+    }, 30);
+    return () => clearTimeout(id);
+  }, [c.id, list.length, firstUnreadId, positionedFor]);
+
+  const loadEarlier = async () => {
+    if (loadingMore || !hasMore) return;
+    setLoadingMore(true);
+    try {
+      await chatStore.loadOlder(c.id);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const group = c.type !== 'direct';
+  return (
+    <View
+      style={{
+        width: '100%',
+        maxWidth: 420,
+        maxHeight: '78%',
+        borderRadius: radius.xl,
+        borderWidth: 1,
+        borderColor: colors.surfaceHigh,
+        backgroundColor: colors.rail,
+        ...material('float'),
+        padding: 18,
+        gap: 14,
+      }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+        <ConversationAvatar conversation={c} meId={user?.id} size={44} ringBg={colors.rail} />
+        <View style={{ flex: 1, gap: 2 }}>
+          <T variant="labelLg" numberOfLines={1}>
+            {name}
+          </T>
+          <T variant="bodySm" color={colors.textMuted} numberOfLines={1}>
+            {t('Chat preview')}
+            {group ? ` · ${t('{n} members', { n: num(c.members.length) })}` : ''}
+          </T>
+        </View>
+        <IconButton name="x" label={t('Close')} onPress={onClose} size={32} iconSize={16} />
+      </View>
+
+      <ScrollView
+        ref={scrollRef}
+        style={{ flexGrow: 0 }}
+        contentContainerStyle={{ gap: 8 }}
+        onContentSizeChange={() => {
+          if (positionedFor === c.id || list.length === 0) return;
+          if (!firstUnreadId) {
+            scrollRef.current?.scrollToEnd({ animated: false });
+            setPositionedFor(c.id);
+          }
+        }}>
+        {hasMore && list.length > 0 && (
+          <Pressable onPress={() => void loadEarlier()} disabled={loadingMore} style={{ alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 12 }}>
+            <T variant="labelSm" color={colors.amberText}>
+              {loadingMore ? t('Loading…') : t('Load earlier messages')}
+            </T>
+          </Pressable>
+        )}
+        {list.length === 0 ? (
+          <T variant="body" color={colors.textMuted} style={{ textAlign: 'center', paddingVertical: 18 }}>
+            {typing ? t('typing…') : t('Say hello 👋')}
+          </T>
+        ) : (
+          list.map((m) => {
+            const mine = m.senderId === user?.id;
+            const sender = !mine && group ? chatStore.memberName(c.id, m.senderId) : '';
+            const media = previewMedia(m);
+            const caption = media ? (m.body ?? '').trim() : '';
+            const text = media
+              ? caption && caption !== m.attachment?.name.trim()
+                ? plainPreview(caption)
+                : ''
+              : m.kind === 'file'
+                ? m.attachment?.mimeType.startsWith('audio/')
+                  ? `🎤 ${t('Voice message')}`
+                  : `📎 ${m.attachment?.name ?? t('File')}`
+                : m.kind === 'system'
+                  ? systemText(m.body)
+                  : plainPreview(m.body);
+            const showUnreadHere = firstUnreadId === m.id;
+            return (
+              <View
+                key={m.id}
+                onLayout={
+                  showUnreadHere
+                    ? (e) => {
+                        unreadDividerY.current = e.nativeEvent.layout.y;
+                        if (positionedFor !== c.id) {
+                          scrollRef.current?.scrollTo({ y: Math.max(0, e.nativeEvent.layout.y - 12), animated: false });
+                          setPositionedFor(c.id);
+                        }
+                      }
+                    : undefined
+                }
+                style={{ gap: 6 }}>
+                {showUnreadHere && (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 4 }}>
+                    <View style={{ flex: 1, height: 1, backgroundColor: colors.amber }} />
+                    <T variant="labelSm" color={colors.amberText}>
+                      {t('Unread messages')}
+                    </T>
+                    <View style={{ flex: 1, height: 1, backgroundColor: colors.amber }} />
+                  </View>
+                )}
+                <View style={{ alignItems: mine ? 'flex-end' : 'flex-start' }}>
+                  <View
+                    style={{
+                      maxWidth: '85%',
+                      paddingHorizontal: media ? 4 : 12,
+                      paddingVertical: media ? 4 : 8,
+                      gap: 6,
+                      borderRadius: 14,
+                      backgroundColor: mine ? colors.amberSoft : colors.bubble !== colors.rail ? colors.bubble : colors.surfaceHigh,
+                      borderWidth: mine ? 0 : 1,
+                      borderColor: colors.border,
+                    }}>
+                    {!!sender && (
+                      <T variant="labelSm" color={colors.amberText} numberOfLines={1} style={media ? { paddingHorizontal: 8, paddingTop: 4 } : undefined}>
+                        {sender}
+                      </T>
+                    )}
+                    {/* Photos and videos show as themselves, like in the chat (user request). */}
+                    {media && (
+                      <View style={{ width: 220, aspectRatio: 4 / 3, borderRadius: 10, overflow: 'hidden', backgroundColor: colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' }}>
+                        {media === 'image' ? (
+                          <Image source={attachmentSource(m.attachment!.url!)} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+                        ) : (
+                          <>
+                            <VideoThumb url={m.attachment!.url!} size={m.attachment!.size} mimeType={m.attachment!.mimeType} />
+                            <View style={{ position: 'absolute', width: 40, height: 40, borderRadius: 20, backgroundColor: colors.glass, alignItems: 'center', justifyContent: 'center' }}>
+                              <Icon name="play" size={18} />
+                            </View>
+                          </>
+                        )}
+                      </View>
+                    )}
+                    {!!text && (
+                      <T variant="body" color={mine ? colors.onAmberSoft : colors.text} style={media ? { paddingHorizontal: 8, paddingBottom: 4 } : undefined}>
+                        {text}
+                      </T>
+                    )}
+                  </View>
+                </View>
+              </View>
+            );
+          })
+        )}
+      </ScrollView>
+
+      {/* The long-press menu's actions stay reachable from here. */}
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <Button title={c.pinned ? t('Unpin') : t('Pin')} variant="ghost" size="sm" onPress={() => void chatStore.setPinned(c.id, !c.pinned)} />
+        <Button title={c.muted ? t('Unmute') : t('Mute')} variant="ghost" size="sm" onPress={() => void chatStore.setMuted(c.id, !c.muted)} />
+        <Button title={t('Mark as read')} variant="ghost" size="sm" disabled={!c.unreadCount} onPress={() => chatStore.markRead(c.id)} />
+      </View>
+      <Button title={t('Open chat')} icon="message-square" onPress={onOpen} />
+    </View>
   );
 }
 
@@ -501,33 +630,43 @@ function ChipRow({
   const fade = (edge: 'start' | 'end') => (
     <LinearGradient
       pointerEvents="none"
-      // A thin line of accent at the edge that fades out within a few pixels (user request: a line, not a glow).
-      colors={[colors.amberLine, colors.amberClear]}
+      // Soft edge fade matching the rail surface rather than a hard accent bar over text.
+      colors={[colors.rail, clear(colors.rail)]}
       // From the edge inward: the physical direction flips in Persian, where "start" is the right side.
       start={{ x: (edge === 'start') !== rtl ? 0 : 1, y: 0 }}
       end={{ x: (edge === 'start') !== rtl ? 1 : 0, y: 0 }}
-      // As tall as the items (the row's desktop scrollbar space below them stays clear).
-      style={{ position: 'absolute', top: 0, height: cueHeight, width: 4, [edge]: 0, borderRadius: 2 }}
+      style={{ position: 'absolute', top: 0, height: cueHeight, width: 18, [edge]: 0 }}
     />
   );
-  // Liquid Glass (the pill filters): one glass capsule holds the row, like the phone tab bar, with no
-  // accent cue lines at its edges (user request).
-  const capsule = isGlass() && activeIndex !== undefined;
+  // Liquid Glass & Telegram (the pill filters): one capsule holds the row, like the phone tab bar,
+  // with no accent cue lines or horizontal scrollbar underneath (drag/wheel/swipe moves it).
+  const glass = isGlass();
+  const capsule = (glass || isTelegram()) && activeIndex !== undefined;
   return (
     <View
       style={[
         { flexGrow: desktop ? 1 : 0, flexShrink: 1, minWidth: 0 },
         capsule && [
-          { borderRadius: radius.pill, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.barDeep, padding: 4, overflow: 'hidden' },
-          material('chrome'),
+          {
+            borderRadius: radius.pill,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: glass ? colors.barDeep : colors.bar,
+            padding: 4,
+            overflow: 'hidden',
+          },
+          glass
+            ? material('chrome')
+            : Platform.OS === 'web'
+              ? ({ boxShadow: '0 2px 10px rgba(0, 0, 0, 0.14)' } as object)
+              : { elevation: 3 },
         ],
       ]}>
       <ScrollView
         ref={scrollRef}
         horizontal
-        // The glass capsule shows no scrollbar: a drag (grab) or the wheel moves it (user request).
-        showsHorizontalScrollIndicator={Platform.OS === 'web' && desktop && !capsule}
-        {...(desktop && !capsule ? ({ dataSet: { hscroll: 'hover' } } as object) : {})}
+        showsHorizontalScrollIndicator={false}
+        {...(Platform.OS === 'web' ? ({ dataSet: { chatScroll: '1' } } as object) : {})}
         onLayout={(e) => {
           const view = e.nativeEvent.layout.width;
           setBox((b) => (b.view === view ? b : { ...b, view }));
@@ -623,6 +762,16 @@ export function ChatList({
   const [query, setQuery] = useState('');
   const [searchOpen, setSearchOpen] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
+  const { width } = useWindowDimensions();
+  const [swipeX] = useState(() => new Animated.Value(0));
+  const [mobileScrolling, setMobileScrolling] = useState(false);
+  const scrollFadeRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const bumpMobileScroll = useCallback(() => {
+    setMobileScrolling(true);
+    if (scrollFadeRef.current) clearTimeout(scrollFadeRef.current);
+    scrollFadeRef.current = setTimeout(() => setMobileScrolling(false), 900);
+  }, []);
+  useEffect(() => () => { if (scrollFadeRef.current) clearTimeout(scrollFadeRef.current); }, []);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
   const plusRef = useRef<ComponentRef<typeof View>>(null);
   // The "+" menu opens right under its button (not at the pointer), lining up with the button's
@@ -680,6 +829,7 @@ export function ChatList({
           size={38}
           iconSize={17}
           color={colors.text}
+          rounded={isTelegram() ? 'pill' : 'lg'}
         />
       </Tooltip>
       <Tooltip label={t('New chat')} side="bottom" style={{ alignSelf: 'center' }}>
@@ -691,7 +841,7 @@ export function ChatList({
           style={({ pressed }: any) => ({
             width: 38,
             height: 38,
-            borderRadius: radius.pill,
+            borderRadius: isTelegram() ? radius.pill : radius.lg,
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: colors.amber,
@@ -705,18 +855,46 @@ export function ChatList({
     </>
   );
 
-  // Phones: a sideways swipe over the list steps to the next or previous filter, like Telegram's folders
-  // (see nextFilter). The responder is made once; it only ever hands the state setter a function.
-  const [swipe] = useState(() =>
-    PanResponder.create({
+  // Phones: interactive sideways swipe over the list smoothly shifts out and slides in the adjacent filter.
+  const [swipe] = useState(() => {
+    let cur = { filter, width };
+    const responder = PanResponder.create({
       // Only a clearly sideways move: vertical scrolling and taps stay with the list.
-      onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dx) > 24 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
-      onPanResponderRelease: (_e, g) => {
-        if (Math.abs(g.dx) > 56 || Math.abs(g.vx) > 0.5) setFilter((current) => nextFilter(current, g.dx));
+      onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 1.8,
+      onPanResponderMove: (_e, g) => {
+        const canStep = nextFilter(cur.filter, g.dx) !== cur.filter;
+        swipeX.setValue(canStep ? g.dx : g.dx * 0.22);
       },
-      onPanResponderTerminationRequest: () => true,
-    }),
-  );
+      onPanResponderRelease: (_e, g) => {
+        const target = nextFilter(cur.filter, g.dx);
+        const committed = (Math.abs(g.dx) > 56 || Math.abs(g.vx) > 0.5) && target !== cur.filter;
+        if (!committed) {
+          Animated.spring(swipeX, { toValue: 0, useNativeDriver: false, tension: 190, friction: 22 }).start();
+          return;
+        }
+        const w = Math.max(240, cur.width);
+        const exitX = g.dx > 0 ? w * 0.45 : -w * 0.45;
+        Animated.timing(swipeX, { toValue: exitX, duration: 105, easing: Easing.in(Easing.cubic), useNativeDriver: false }).start(() => {
+          setFilter(target);
+          swipeX.setValue(g.dx > 0 ? -w * 0.28 : w * 0.28);
+          Animated.timing(swipeX, { toValue: 0, duration: 170, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+        });
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(swipeX, { toValue: 0, useNativeDriver: false, tension: 190, friction: 22 }).start();
+      },
+      onPanResponderTerminationRequest: () => false,
+    });
+    return {
+      responder,
+      setLatest: (next: typeof cur) => {
+        cur = next;
+      },
+    };
+  });
+  useEffect(() => {
+    swipe.setLatest({ filter, width });
+  }, [swipe, filter, width]);
 
   const chips = (
     <ChipRow desktop={desktop} activeIndex={FILTERS.indexOf(filter)}>
@@ -742,7 +920,7 @@ export function ChatList({
             style={({ pressed, hovered }: any) => ({
               width: 40,
               height: 40,
-              borderRadius: radius.lg,
+              borderRadius: isTelegram() ? radius.pill : radius.lg,
               alignItems: 'center',
               justifyContent: 'center',
               backgroundColor: colors.amber,
@@ -754,9 +932,8 @@ export function ChatList({
           </Pressable>
         </Tooltip>
       </View>
-      {/* Liquid Glass: the desktop filters are glass pills like the phone's (user request); the classic
-          look keeps its underlined text tabs. */}
-      {isGlass() ? (
+      {/* Liquid Glass & Telegram use pill filters; Classic keeps underlined text tabs. */}
+      {isGlass() || isTelegram() ? (
         chips
       ) : (
         <FilterTabs
@@ -774,9 +951,10 @@ export function ChatList({
     </>
   );
 
+  const floatingChips = !desktop && (isGlass() || isTelegram());
   const header = (
-    <View style={{ gap: 12, paddingBottom: 12 }}>
-      {desktop ? desktopTop : chips}
+    <View style={{ gap: 12, paddingHorizontal: 16, paddingTop: desktop ? 16 : floatingChips ? 0 : 4, paddingBottom: floatingChips ? 0 : 10 }}>
+      {desktop ? desktopTop : !floatingChips ? chips : null}
 
       {/* New version box: takes the place the sidebar search used to occupy. */}
       <UpdateBanner />
@@ -788,11 +966,16 @@ export function ChatList({
           onChangeText={setQuery}
           onEscape={closeSearch}
           placeholder={t('Search chats, messages, people…')}
-          style={{ height: 52 }}
+          style={{ height: 52, marginBottom: floatingChips ? 6 : 0 }}
         />
       )}
     </View>
   );
+
+  const swipeWidth = Math.max(240, width);
+  const swipeOpacity = desktop
+    ? 1
+    : swipeX.interpolate({ inputRange: [-swipeWidth * 0.5, 0, swipeWidth * 0.5], outputRange: [0.45, 1, 0.45], extrapolate: 'clamp' });
 
   return (
     <View style={{ flex: 1 }}>
@@ -804,40 +987,49 @@ export function ChatList({
           <VoiceBar />
         </>
       )}
+      {header}
       <View
-        style={[{ flex: 1 }, !desktop && Platform.OS === 'web' ? ({ touchAction: 'pan-y' } as object) : null]}
-        {...(desktop ? {} : swipe.panHandlers)}>
-      <FlatList
-        key={desktop ? 'list' : filter}
-        {...(desktop ? {} : fadeIn)}
-        data={list}
-        keyExtractor={(c) => c.id}
-        ListHeaderComponent={header}
-        contentContainerStyle={{ padding: 16, paddingTop: desktop ? 16 : 4, gap: desktop ? 2 : 8, paddingBottom: 24 + (desktop ? 0 : tabBarRoom()) }}
-        renderItem={({ item }) => (
-          <ChatRow
-            c={item}
-            card={!desktop}
-            selected={item.id === selectedId}
-            onPress={() => onOpen(item)}
-            canMoveUp={item.pinned && pinOrder.indexOf(item.id) > 0}
-            canMoveDown={item.pinned && pinOrder.indexOf(item.id) < pinOrder.length - 1}
-          />
+        style={[{ flex: 1, overflow: 'hidden' }, !desktop && Platform.OS === 'web' ? ({ touchAction: 'pan-y' } as object) : null]}
+        {...(desktop ? {} : swipe.responder.panHandlers)}>
+        {floatingChips && (
+          <View pointerEvents="box-none" style={{ position: 'absolute', top: 8, start: 16, end: 16, zIndex: 10 }}>
+            {chips}
+          </View>
         )}
-        ListEmptyComponent={
-          !loaded ? (
-            <ActivityIndicator color={colors.amberText} style={{ marginTop: 40 }} />
-          ) : (
-            <View style={{ alignItems: 'center', gap: 12, paddingVertical: 48, paddingHorizontal: 24 }}>
-              <Icon name={query ? 'search' : 'message-circle'} size={32} color={colors.textDim} />
-              <T variant="body" color={colors.textMuted} style={{ textAlign: 'center' }}>
-                {query ? t('No chats match your search.') : filter !== 'all' ? t('Nothing here yet.') : t('No conversations yet. Start one with someone from your flock.')}
-              </T>
-              {!query && filter === 'all' && <Button title={t('Start a chat')} icon="plus" size="sm" onPress={onNewChat} />}
-            </View>
-          )
-        }
-      />
+        <Animated.View style={[{ flex: 1 }, !desktop && { transform: [{ translateX: swipeX }], opacity: swipeOpacity }]}>
+          <FlatList
+            data={list}
+            keyExtractor={(c) => c.id}
+            {...(!desktop && Platform.OS === 'web' ? ({ dataSet: { mobileScroll: mobileScrolling ? 'active' : '1' } } as object) : {})}
+            showsVerticalScrollIndicator={desktop || mobileScrolling}
+            onScroll={!desktop ? bumpMobileScroll : undefined}
+            scrollEventThrottle={16}
+            contentContainerStyle={{ padding: 16, paddingTop: floatingChips ? 60 : 2, gap: desktop ? 2 : 8, paddingBottom: 24 + (desktop ? 0 : tabBarRoom()) }}
+            renderItem={({ item }) => (
+              <ChatRow
+                c={item}
+                card={!desktop}
+                selected={item.id === selectedId}
+                onPress={() => onOpen(item)}
+                canMoveUp={item.pinned && pinOrder.indexOf(item.id) > 0}
+                canMoveDown={item.pinned && pinOrder.indexOf(item.id) < pinOrder.length - 1}
+              />
+            )}
+            ListEmptyComponent={
+              !loaded ? (
+                <ActivityIndicator color={colors.amberText} style={{ marginTop: 40 }} />
+              ) : (
+                <View style={{ alignItems: 'center', gap: 12, paddingVertical: 48, paddingHorizontal: 24 }}>
+                  <Icon name={query ? 'search' : 'message-circle'} size={32} color={colors.textDim} />
+                  <T variant="body" color={colors.textMuted} style={{ textAlign: 'center' }}>
+                    {query ? t('No chats match your search.') : filter !== 'all' ? t('Nothing here yet.') : t('No conversations yet. Start one with someone from your flock.')}
+                  </T>
+                  {!query && filter === 'all' && <Button title={t('Start a chat')} icon="plus" size="sm" onPress={onNewChat} />}
+                </View>
+              )
+            }
+          />
+        </Animated.View>
       </View>
       <ContextMenu point={newMenu} items={newChatItems} onClose={() => setNewMenu(null)} />
       <ChangelogModal />

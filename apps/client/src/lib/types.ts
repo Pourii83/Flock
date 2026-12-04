@@ -41,6 +41,22 @@ export type PublicRoom = {
 
 export type MessageKind = 'text' | 'system' | 'file' | 'call_invite' | 'call';
 
+export type Attachment = {
+  name: string;
+  mimeType: string;
+  size: number;
+  expiresAt: number;
+  expired: boolean;
+  /** Authenticated server-relative URL, null after expiry. */
+  url: string | null;
+  /** Voice messages: loudness bars, one base-32 digit (0-31) per bar. */
+  waveform?: string;
+  /** Voice messages: length in seconds, as recorded. */
+  duration?: number;
+  /** Secret chats: the key that opens the encrypted file (from the decrypted message text). */
+  sealed?: { k: string; n: string };
+};
+
 export type Message = {
   id: string;
   conversationId: string;
@@ -49,21 +65,9 @@ export type Message = {
   senderName?: string | null;
   kind: MessageKind;
   body: string;
-  attachment: {
-    name: string;
-    mimeType: string;
-    size: number;
-    expiresAt: number;
-    expired: boolean;
-    /** Authenticated server-relative URL, null after expiry. */
-    url: string | null;
-    /** Voice messages: loudness bars, one base-32 digit (0-31) per bar. */
-    waveform?: string;
-    /** Voice messages: length in seconds, as recorded. */
-    duration?: number;
-    /** Secret chats: the key that opens the encrypted file (from the decrypted message text). */
-    sealed?: { k: string; n: string };
-  } | null;
+  attachment: Attachment | null;
+  /** Multi-image messages: all attachments in order (item 0 matches `attachment`). */
+  attachments?: Attachment[] | null;
   /** `kind` of the quoted message: a call or a group note is quoted as its readable line. */
   /** `quote`: the part of it the reply quotes (Telegram-style), when not the whole message. */
   /** `attachment`: the quoted message's file (a photo or video quote shows a thumbnail). */

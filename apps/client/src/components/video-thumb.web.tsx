@@ -11,6 +11,11 @@ type Frame = { src: string; width: number; height: number };
 /** Frames already made, so scrolling the thread doesn't download a video twice. */
 const frames = new Map<string, Frame>();
 
+/** Clears cached video thumbnail frames from memory. */
+export function clearVideoThumbCache() {
+  frames.clear();
+}
+
 /** Grabs the first frame of a video blob as a JPEG data URL, with the video's pixel size. */
 function firstFrame(src: string): Promise<Frame> {
   return new Promise((resolve, reject) => {

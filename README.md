@@ -9,9 +9,9 @@
 [![Last commit](https://img.shields.io/github/last-commit/Pourii83/Flock)](https://github.com/Pourii83/Flock/commits/main/)
 [![License: Source-available](https://img.shields.io/badge/license-source--available-orange)](LICENSE)
 
-**Self-hosted chats and calls for you and your friends**
+**Self-hosted chats and calls for you and your friends · Source-available**
 
-[Website](https://flock.beer) · [Live demo](https://app.flock.beer) · [Documentation](https://docs.flock.beer) · [Telegram](https://t.me/flock_beer)
+[Website](https://flock.beer) · [Live demo](https://app.flock.beer) · [Documentation](https://docs.flock.beer) · [Telegram](https://t.me/flock_beer) · [License](LICENSE)
 
 <!-- Star request: keep both languages in sync -->
 ⭐ **If you like Flock, click the Star button at the top of the repository page. That alone is a big help to the project.**
@@ -26,7 +26,7 @@
 
 - 💬 **Chats**: direct messages, groups and channels, with replies, reactions, file sharing (the admin sets the size limit) and read receipts
 - 🎙️ **Voice messages**: waveform, playback that keeps going between chats, 1×/1.5×/2× speed
-- 🔔 **Push notifications**: in browsers and the installed web app, on computers and phones, even when Flock is closed
+- 🔔 **Push notifications**: Web Push in browsers and the installed web app (PWA) on computers and phones, even when Flock is closed (native Android APK notifications are not yet available)
 - 🔗 **Invite links**: anyone can join a group or channel with one tap; the owner can revoke the link
 - 🔒 **Secret chats**: optional end-to-end encryption; the server only stores ciphertext
 - 📞 **Voice & video calls**: one-to-one or in groups, full-screen video, screen sharing and noise cancellation
@@ -54,7 +54,7 @@ sudo flockctl
 > [!TIP]
 > Point a domain at your server first: browsers only allow the camera and microphone over HTTPS.
 
-Want to look around first? Try the [live demo](https://app.flock.beer); its data is reset every day.
+Want to look around first? Try the [live demo](https://app.flock.beer) (data resets daily; uploads are limited to 10 MB, and calls use public STUN without a TURN relay, so calls across strict NATs may not connect — see [Try the demo](https://docs.flock.beer/demo/)).
 
 ### Cloud hosting
 
@@ -120,4 +120,4 @@ UQDDkfbmIFjcGO7tyDahkuzxwJ3-PApAQHiBx6AZzfaxBzwL
 
 ## License
 
-Flock is **source-available** under the [Flock Source-Available License](LICENSE): you can use it, self-host it and contribute to it, but you may not republish, redistribute, sell or rebrand it. See [CONTRIBUTING.md](CONTRIBUTING.md).
+Flock is **source-available (not OSI open-source)** under the [Flock Source-Available License](LICENSE): you can use it, self-host it, inspect the code and contribute to it, but you may not republish, redistribute, sell or rebrand it. See [CONTRIBUTING.md](CONTRIBUTING.md).

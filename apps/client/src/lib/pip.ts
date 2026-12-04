@@ -86,15 +86,16 @@ function videoFor(stream: MediaStream): PipVideo {
     hidden.muted = true; // the call's audio already plays elsewhere
     hidden.playsInline = true;
     hidden.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;bottom:0;left:0';
-    // The window closed (back to the tab, or its X): pause it, but keep the stream attached. Dropping
-    // it (srcObject = null, as before) sent the element back to "no data": the next press then had to
-    // wait for the remote side's next keyframe before it could open the window, and by then the
-    // browser no longer counted the press as a user gesture, so the second open did nothing (MUMF).
-    hidden.addEventListener('leavepictureinpicture', () => hidden!.pause());
+    // Keep the muted 1x1 hidden element playing while the call stays active: pausing or clearing
+    // srcObject drops Chrome's decoded frame readiness so the second PiP click either misses the
+    // user gesture waiting for a keyframe or fails silently. Cleaned up when the call ends.
     document.body.appendChild(hidden);
   }
-  if (hidden.srcObject !== stream) hidden.srcObject = stream;
-  void hidden.play().catch(() => {});
+  const liveTrack = stream.getVideoTracks().some((t) => t.readyState === 'live');
+  if (hidden.srcObject !== stream || (liveTrack && hidden.readyState === 0)) {
+    hidden.srcObject = stream;
+  }
+  if (hidden.paused) void hidden.play().catch(() => {});
   return hidden;
 }
 
@@ -140,6 +141,16 @@ export function exitPip() {
   if (document.pictureInPictureElement) void document.exitPictureInPicture().catch(() => {});
 }
 
+function disposePipVideo() {
+  if (typeof document === 'undefined') return;
+  const hidden = document.getElementById('flock-pip-video') as PipVideo | null;
+  if (hidden) {
+    hidden.pause();
+    hidden.srcObject = null;
+    hidden.remove();
+  }
+}
+
 /**
  * While a video call is on: leaving the tab/app opens the floating window by itself where the
  * browser allows it (Chrome's automatic PiP for video calls, via the Media Session action), and
@@ -176,10 +187,6 @@ export function useAutoPip(stream: MediaStream | null, active: boolean) {
   useEffect(() => {
     if (active) return;
     exitPip();
-    const hidden = typeof document !== 'undefined' ? (document.getElementById('flock-pip-video') as HTMLVideoElement | null) : null;
-    if (hidden) {
-      hidden.pause();
-      hidden.srcObject = null;
-    }
+    disposePipVideo();
   }, [active]);
 }

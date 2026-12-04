@@ -24,3 +24,15 @@ export function onJumpRequest(fn: () => void) {
   listeners.add(fn);
   return () => void listeners.delete(fn);
 }
+
+const bottomListeners = new Set<(conversationId: string) => void>();
+
+/** Clicking the already-open chat in the sidebar scrolls its thread back to the newest message. */
+export function requestScrollToBottom(conversationId: string) {
+  bottomListeners.forEach((fn) => fn(conversationId));
+}
+
+export function onScrollToBottom(fn: (conversationId: string) => void) {
+  bottomListeners.add(fn);
+  return () => void bottomListeners.delete(fn);
+}

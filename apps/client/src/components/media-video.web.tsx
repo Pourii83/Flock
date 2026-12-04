@@ -1,12 +1,14 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Pressable, View } from 'react-native';
 
 import { api } from '@/lib/api';
 import { isLocalUrl } from '@/lib/sealed-files';
 import { getApiUrl } from '@/lib/config';
 import { t } from '@/lib/i18n';
-import { colors } from '@/theme';
-import { T } from './ui';
+import { colors, radius } from '@/theme';
+import { T, Tooltip } from './ui';
+
+const SPEEDS = [1, 1.25, 1.5, 2] as const;
 
 /**
  * Plays an attachment video in the media viewer (web/Electron). The file endpoint needs the
@@ -17,6 +19,8 @@ export function MediaVideo({ url, fit }: { url: string; fit: (w: number, h: numb
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
+  const [speed, setSpeed] = useState<number>(1);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -28,18 +32,31 @@ export function MediaVideo({ url, fit }: { url: string; fit: (w: number, h: numb
     };
   }, [url]);
 
+  useEffect(() => {
+    if (videoRef.current) videoRef.current.playbackRate = speed;
+  }, [speed, src]);
+
+  const cycleSpeed = () => {
+    const idx = SPEEDS.indexOf(speed as (typeof SPEEDS)[number]);
+    setSpeed(SPEEDS[(idx + 1) % SPEEDS.length]!);
+  };
+
   if (error) return <T color="#fff">{error}</T>;
   const box = size ? fit(size.width, size.height) : null;
   return (
-    <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ alignItems: 'center', justifyContent: 'center', gap: 10 }}>
       {(!src || !box) && <ActivityIndicator color={colors.amber} size="large" />}
       {src && (
         <video
+          ref={videoRef}
           src={src}
           controls
           autoPlay
           playsInline
-          onLoadedMetadata={(e) => setSize({ width: e.currentTarget.videoWidth || 640, height: e.currentTarget.videoHeight || 360 })}
+          onLoadedMetadata={(e) => {
+            e.currentTarget.playbackRate = speed;
+            setSize({ width: e.currentTarget.videoWidth || 640, height: e.currentTarget.videoHeight || 360 });
+          }}
           style={{
             width: box?.width ?? 1,
             height: box?.height ?? 1,
@@ -51,6 +68,32 @@ export function MediaVideo({ url, fit }: { url: string; fit: (w: number, h: numb
             outline: 'none',
           }}
         />
+      )}
+      {!!box && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: radius.pill, padding: 4 }}>
+          {SPEEDS.map((s) => {
+            const active = s === speed;
+            return (
+              <Tooltip key={s} label={t('Playback speed')}>
+                <Pressable
+                  onPress={() => setSpeed(s)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${s}x`}
+                  style={({ hovered }: any) => ({
+                    paddingHorizontal: 10,
+                    paddingVertical: 5,
+                    borderRadius: radius.pill,
+                    backgroundColor: active ? colors.amber : hovered ? 'rgba(255,255,255,0.16)' : 'transparent',
+                  })}>
+                  <T variant="label" color={active ? colors.onAmber : '#fff'} style={{ fontVariant: ['tabular-nums'] }}>
+                    {`${s}×`}
+                  </T>
+                </Pressable>
+              </Tooltip>
+            );
+          })}
+          <Pressable onPress={cycleSpeed} style={{ display: 'none' }} />
+        </View>
       )}
     </View>
   );

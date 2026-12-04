@@ -127,7 +127,10 @@ export function EmojiPicker({
   useEffect(() => {
     if (Platform.OS !== 'web' || !onClose) return;
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onClose();
+      }
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -360,7 +363,7 @@ export function EmojiPickerModal({ onPick, onClose }: { onPick: (emoji: string) 
         onPress={onClose}
         accessibilityLabel={t('Close')}>
         <Pressable onPress={(event) => event.stopPropagation()} style={{ width: '100%', maxWidth: 400, maxHeight: '84%' }}>
-          <EmojiPicker onPick={onPick} onClose={onClose} closeOnPick autoFocus maxHeight={320} />
+          <EmojiPicker onPick={onPick} onClose={onClose} closeOnPick maxHeight={320} />
         </Pressable>
       </Pressable>
     </Modal>

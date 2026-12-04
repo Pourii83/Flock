@@ -58,27 +58,7 @@ async function request<T>(method: string, path: string, body?: unknown, tokenOve
   return readResponse<T>(res);
 }
 
-async function uploadFile(
-  conversationId: string,
-  asset: DocumentPickerAsset,
-  replyToId?: string,
-  caption?: string,
-  /** 0..1 upload progress, when the platform can report it (web/desktop). */
-  onProgress?: (fraction: number) => void,
-  /** Secret chats: the encrypted metadata (name, type, key, caption) of an encrypted file. */
-  sealed?: string,
-  /** Voice messages: the loudness bars and the length (secret chats carry them inside `sealed`). */
-  waveform?: string | null,
-  durationMs?: number,
-): Promise<Message> {
-  const form = new FormData();
-  const part = asset.file ?? ({ uri: asset.uri, name: asset.name, type: asset.mimeType || 'application/octet-stream' } as any);
-  form.append('file', part);
-  if (replyToId) form.append('replyToId', replyToId);
-  if (caption?.trim()) form.append('caption', caption.trim());
-  if (sealed) form.append('sealed', sealed);
-  if (waveform && !sealed) form.append('waveform', waveform);
-  if (durationMs && !sealed) form.append('durationMs', String(Math.round(durationMs)));
+async function postUploadForm(conversationId: string, form: FormData, onProgress?: (fraction: number) => void): Promise<Message> {
   const url = `${getApiUrl()}/api/conversations/${conversationId}/files`;
   // fetch() cannot report upload progress; XHR can, so big files get a real bar on web/desktop.
   if (onProgress && typeof XMLHttpRequest !== 'undefined') {
@@ -121,6 +101,50 @@ async function uploadFile(
   return readResponse<Message>(res);
 }
 
+async function uploadFile(
+  conversationId: string,
+  asset: DocumentPickerAsset,
+  replyToId?: string,
+  caption?: string,
+  /** 0..1 upload progress, when the platform can report it (web/desktop). */
+  onProgress?: (fraction: number) => void,
+  /** Secret chats: the encrypted metadata (name, type, key, caption) of an encrypted file. */
+  sealed?: string,
+  /** Voice messages: the loudness bars and the length (secret chats carry them inside `sealed`). */
+  waveform?: string | null,
+  durationMs?: number,
+): Promise<Message> {
+  const form = new FormData();
+  const part = asset.file ?? ({ uri: asset.uri, name: asset.name, type: asset.mimeType || 'application/octet-stream' } as any);
+  form.append('file', part);
+  if (!sealed && asset.name) form.append('fileName', asset.name);
+  if (replyToId) form.append('replyToId', replyToId);
+  if (caption?.trim()) form.append('caption', caption.trim());
+  if (sealed) form.append('sealed', sealed);
+  if (waveform && !sealed) form.append('waveform', waveform);
+  if (durationMs && !sealed) form.append('durationMs', String(Math.round(durationMs)));
+  return postUploadForm(conversationId, form, onProgress);
+}
+
+async function uploadFiles(
+  conversationId: string,
+  assets: DocumentPickerAsset[],
+  replyToId?: string,
+  caption?: string,
+  onProgress?: (fraction: number) => void,
+): Promise<Message> {
+  if (assets.length <= 1 && assets[0]) return uploadFile(conversationId, assets[0], replyToId, caption, onProgress);
+  const form = new FormData();
+  for (const asset of assets) {
+    const part = asset.file ?? ({ uri: asset.uri, name: asset.name, type: asset.mimeType || 'application/octet-stream' } as any);
+    form.append('files', part);
+  }
+  form.append('fileNames', JSON.stringify(assets.map((a) => a.name || 'File')));
+  if (replyToId) form.append('replyToId', replyToId);
+  if (caption?.trim()) form.append('caption', caption.trim());
+  return postUploadForm(conversationId, form, onProgress);
+}
+
 type AuthResponse = { token: string; user: User };
 
 /** Server-wide settings the admin changes in App settings. */
@@ -128,6 +152,8 @@ export type AppSettings = {
   allowRegistration: boolean;
   allowGuestMeetings: boolean;
   maxUploadMb: number;
+  /** Photos and videos one message can carry (an album), 1–100. */
+  maxUploadFiles: number;
   fileRetentionDays: number;
   /** The app's name, shown everywhere instead of "Flock" (1–40 characters). */
   appName: string;
@@ -198,7 +224,7 @@ export const api = {
   /** Admin-only: latest GitHub release vs the installed server release. */
   serverUpdate: () => request<ServerUpdateInfo>('GET', '/admin/server-update'),
   startServerUpdate: (tag: string) => request<{ ok: boolean; started?: boolean; error?: string }>('POST', '/admin/server-update', { tag }),
-  health: () => request<{ ok: boolean; maxUploadMb?: number }>('GET', '/health'),
+  health: () => request<{ ok: boolean; maxUploadMb?: number; maxUploadFiles?: number }>('GET', '/health'),
   /** Public branding: app name, project link and the server's installed version. */
   branding: () => request<Branding>('GET', '/branding'),
   /** The installed server version and the changelog packaged with it. */
@@ -268,6 +294,8 @@ export const api = {
   uploadFile,
   /** Same upload as `uploadFile`, with an optional caption stored as the message text. */
   sendFile: uploadFile,
+  /** Uploads multiple photos into a single message. */
+  sendFiles: uploadFiles,
   /** Add (`on` true), remove (false) or toggle (omitted) my reaction. */
   react: (messageId: string, emoji: string, on?: boolean) =>
     request<{ messageId: string; reactions: Reaction[] }>('POST', `/messages/${messageId}/react`, { emoji, on }),

@@ -73,6 +73,9 @@ export function MessageMenu({
 
   const canAct = !message.pending && !message.failed;
   const isText = message.kind === 'text';
+  const trimmedBody = (message.body ?? '').trim();
+  const hasFileCaption = message.kind === 'file' && trimmedBody.length > 0 && trimmedBody !== (message.attachment?.name ?? '').trim();
+  const copyText = isText || hasFileCaption ? message.body : '';
   // The owner of a group or channel can also remove other people's messages and files (with a warning).
   const ownerRemoves = !mine && canOwnerRemove(conversation, message);
   const canDelete = canAct && (mine || ownerRemoves);
@@ -86,7 +89,7 @@ export function MessageMenu({
 
   const copy = async () => {
     try {
-      await Clipboard.setStringAsync(message.body);
+      await Clipboard.setStringAsync(copyText);
     } catch (error) {
       fail(error);
     }
@@ -150,7 +153,7 @@ export function MessageMenu({
   // The server can't read (or re-encrypt) a secret file's caption, so those aren't editable.
   if (canAct && mine && (isText || (message.kind === 'file' && !conversation.secret))) menuItems.push({ icon: 'edit-2', label: t('Edit'), onPress: onEdit });
   if (canForward) menuItems.push({ icon: 'corner-up-right', label: t('Forward'), onPress: () => setForwardOpen(true) });
-  if (canAct && isText) menuItems.push({ icon: 'copy', label: t('Copy'), onPress: () => void copy() });
+  if (canAct && !!copyText) menuItems.push({ icon: 'copy', label: t('Copy'), onPress: () => void copy() });
   if (canSave) menuItems.push({ icon: 'bookmark', label: t('Saved Messages'), onPress: () => void save() });
   if (canDelete) menuItems.push({ icon: 'trash-2', label: t('Delete'), danger: true, onPress: () => void remove() });
   if (canPin) menuItems.push({ pin: true, label: pinned ? t('Unpin') : t('Pin'), onPress: () => void togglePin() });

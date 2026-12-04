@@ -17,6 +17,7 @@ import { chatStore, useConversation } from '@/state/chat-store';
 import { colors, floatingPane, floatsPanes, material, radius } from '@/theme';
 import { Avatar, ConversationAvatar } from './avatar';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
+import { MediaViewer, type ViewerMedia } from './media-viewer';
 import { SharedMedia } from './shared-media';
 import { Button, Field, Icon, IconButton, PushPin, T, type IconName } from './ui';
 
@@ -46,6 +47,7 @@ function Action({ icon, pin, label, onPress, active }: { icon?: IconName; pin?: 
         borderWidth: 1,
         borderColor: colors.border,
         backgroundColor: hovered ? colors.surfaceHigh : colors.surface,
+        ...material('card'),
       })}>
       {pin ? <PushPin size={20} color={active ? colors.amberText : colors.text} /> : <Icon name={icon ?? 'circle'} size={20} color={active ? colors.amberText : colors.text} />}
       <T variant="label" color={active ? colors.amberText : colors.textMuted}>
@@ -69,6 +71,7 @@ export function ConversationInfo({ conversationId, onClose }: { conversationId: 
   const conversation = useConversation(conversationId);
   const { user } = useAuth();
   const { startCall } = useCalls();
+  const [viewingAvatar, setViewingAvatar] = useState<ViewerMedia | null>(null);
   if (!conversation) return null;
   const peer = conversation.type === 'direct' ? conversation.members.find((m) => m.id !== user?.id) : undefined;
   const isChannel = conversation.type === 'channel';
@@ -76,16 +79,26 @@ export function ConversationInfo({ conversationId, onClose }: { conversationId: 
 
   return (
     <>
+      <MediaViewer media={viewingAvatar} onClose={() => setViewingAvatar(null)} />
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 20, height: 72 }}>
         <T variant="headlineSm">{conversation.isSaved ? t('Saved Messages') : peer ? t('Contact Info') : isChannel ? t('Channel Info') : t('Group Info')}</T>
         <IconButton name="x" label={t('Close panel')} onPress={onClose} />
       </View>
       <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 4, gap: 24 }}>
         {isGroup ? (
-          <GroupHeader conversation={conversation} />
+          <GroupHeader
+            conversation={conversation}
+            onViewAvatar={(url) => setViewingAvatar({ url, name: conversation.name, mimeType: 'image/jpeg' })}
+          />
         ) : (
-          <View style={{ backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: 24, alignItems: 'center', gap: 8 }}>
-            <Avatar user={peer} size={96} ringBg={colors.surface} />
+          <View style={[{ backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: 24, alignItems: 'center', gap: 8 }, material('card')]}>
+            <Pressable
+              disabled={!peer?.avatarUrl}
+              onPress={() => peer?.avatarUrl && setViewingAvatar({ url: peer.avatarUrl, name: conversation.name, mimeType: 'image/jpeg' })}
+              accessibilityRole={peer?.avatarUrl ? 'button' : undefined}
+              accessibilityLabel={peer?.avatarUrl ? t('View profile photo') : undefined}>
+              <Avatar user={peer} size={96} ringBg={colors.surface} />
+            </Pressable>
             <T variant="headline" style={{ fontSize: 26, marginTop: 8, textAlign: 'center' }}>
               {conversation.name}
             </T>
@@ -127,7 +140,7 @@ export function ConversationInfo({ conversationId, onClose }: { conversationId: 
         {/* Channel subscribers don't get a members list: they only see the owner and admins. */}
         {isGroup && !(isChannel && (conversation.myRole ?? 'member') === 'member') && <Members conversation={conversation} meId={user?.id} />}
 
-        <View style={{ flexDirection: 'row', gap: 10, padding: 16, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }}>
+        <View style={[{ flexDirection: 'row', gap: 10, padding: 16, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }, material('card')]}>
           <Icon name="shield" size={18} color={colors.teal} />
           <View style={{ flex: 1, gap: 4 }}>
             <T variant="labelLg" color={colors.teal}>
@@ -210,7 +223,7 @@ function BlockRow({ conversation, peer }: { conversation: Conversation; peer: Us
 }
 
 /** Group photo, name and description; owners and admins can edit them. */
-function GroupHeader({ conversation }: { conversation: Conversation }) {
+function GroupHeader({ conversation, onViewAvatar }: { conversation: Conversation; onViewAvatar?: (url: string) => void }) {
   const canEdit = conversation.myRole === 'owner' || conversation.myRole === 'admin';
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(conversation.name);
@@ -244,11 +257,22 @@ function GroupHeader({ conversation }: { conversation: Conversation }) {
   };
 
   return (
-    <View style={{ backgroundColor: colors.surface, borderRadius: radius.xl, padding: 24, alignItems: 'center', gap: 8 }}>
-      <Pressable onPress={canEdit ? changePhoto : undefined} disabled={!canEdit || !!busy} accessibilityLabel={t('Group photo')}>
-        <ConversationAvatar conversation={conversation} meId={undefined} size={96} ringBg={colors.surface} />
+    <View style={[{ backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: 24, alignItems: 'center', gap: 8 }, material('card')]}>
+      <View>
+        <Pressable
+          onPress={() => {
+            if (conversation.avatarUrl && onViewAvatar) onViewAvatar(conversation.avatarUrl);
+            else if (canEdit) void changePhoto();
+          }}
+          disabled={(!conversation.avatarUrl && !canEdit) || !!busy}
+          accessibilityLabel={conversation.avatarUrl ? t('View group photo') : t('Group photo')}>
+          <ConversationAvatar conversation={conversation} meId={undefined} size={96} ringBg={colors.surface} />
+        </Pressable>
         {canEdit && (
-          <View
+          <Pressable
+            onPress={() => void changePhoto()}
+            disabled={!!busy}
+            accessibilityLabel={t('Change group photo')}
             style={{
               position: 'absolute',
               end: -2,
@@ -264,9 +288,9 @@ function GroupHeader({ conversation }: { conversation: Conversation }) {
               justifyContent: 'center',
             }}>
             {busy === 'photo' ? <ActivityIndicator size="small" color={colors.onAmber} /> : <Icon name="camera" size={15} color={colors.onAmber} />}
-          </View>
+          </Pressable>
         )}
-      </Pressable>
+      </View>
       {canEdit && !!conversation.avatarUrl && (
         <Pressable onPress={() => run('photo', () => api.removeGroupAvatar(conversation.id))} hitSlop={6}>
           <T variant="label" color={colors.textMuted}>
@@ -278,7 +302,12 @@ function GroupHeader({ conversation }: { conversation: Conversation }) {
       {editing ? (
         <View style={{ alignSelf: 'stretch', gap: 12, marginTop: 8 }}>
           <Field label={t('Group name')} icon="users" value={name} onChangeText={setName} maxLength={80} />
-          <Field label={t('Description (optional)')} icon="align-left" value={description} onChangeText={setDescription} maxLength={500} />
+          <View style={{ gap: 4 }}>
+            <Field label={t('Description (optional)')} icon="align-left" value={description} onChangeText={setDescription} maxLength={256} multiline />
+            <T variant="bodySm" color={colors.textDim} style={{ alignSelf: 'flex-end', fontVariant: ['tabular-nums'] }}>
+              {`${num(description.length)} / ${num(256)}`}
+            </T>
+          </View>
           <View style={{ flexDirection: 'row', gap: 8 }}>
             <Button title={t('Cancel')} variant="ghost" size="sm" style={{ flex: 1 }} onPress={() => setEditing(false)} />
             <Button title={t('Save changes')} size="sm" style={{ flex: 1 }} onPress={save} loading={busy === 'save'} disabled={!name.trim()} />
@@ -290,7 +319,7 @@ function GroupHeader({ conversation }: { conversation: Conversation }) {
             {conversation.name}
           </T>
           {!!conversation.description && (
-            <T variant="body" color={colors.amberSoftText} style={{ textAlign: 'center' }}>
+            <T variant="body" color={colors.text} style={{ textAlign: 'center', opacity: 0.85 }}>
               {conversation.description}
             </T>
           )}
@@ -397,7 +426,7 @@ function InviteLink({ conversation }: { conversation: Conversation }) {
 
   if (code === undefined) return null;
   return (
-    <View style={{ gap: 10, padding: 14, borderRadius: radius.lg, backgroundColor: colors.surface }}>
+    <View style={[{ gap: 10, padding: 14, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface }, material('card')]}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
         <Icon name="link" size={16} color={colors.amberText} />
         <T variant="labelLg">{t('Invite link')}</T>

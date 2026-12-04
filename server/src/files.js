@@ -16,21 +16,51 @@ const safeExtension = (name) => {
   return /^\.[a-z0-9]{1,12}$/.test(ext) ? ext : '';
 };
 
+/**
+ * Multer/busboy parses multipart filename params as Latin-1 by default, which scrambles UTF-8
+ * names (e.g. Persian filenames) into mojibake. Recover UTF-8 when high Latin-1 bytes form valid UTF-8.
+ */
+export function decodeFilename(name) {
+  const raw = String(name || '');
+  if (!raw) return 'File';
+  if (!/[^\u0000-\u00ff]/.test(raw) && /[\u0080-\u00ff]/.test(raw)) {
+    const decoded = Buffer.from(raw, 'latin1').toString('utf8');
+    if (!decoded.includes('\uFFFD')) return decoded;
+  }
+  return raw;
+}
+
 const storage = multer.diskStorage({
   destination: (_req, _file, done) => done(null, FILE_DIR),
   // Keep the original bytes, but never trust a client-provided path or file name on disk.
-  filename: (_req, file, done) => done(null, `${crypto.randomUUID()}${safeExtension(file.originalname)}`),
+  filename: (_req, file, done) => done(null, `${crypto.randomUUID()}${safeExtension(decodeFilename(file.originalname))}`),
 });
 
 // The limit is the admin's current setting, read for every upload.
-const upload = (req, res, done) => multer({ storage, limits: { fileSize: getSettings().maxUploadMb * 1024 * 1024, files: 1 } }).single('file')(req, res, done);
+// The limits are the admin's current settings (size per file, files per message), read for every upload.
+const uploadMany = (req, res, done) => {
+  const { maxUploadMb, maxUploadFiles } = getSettings();
+  multer({ storage, limits: { fileSize: maxUploadMb * 1024 * 1024, files: maxUploadFiles } }).fields([
+    { name: 'file', maxCount: 1 },
+    { name: 'files', maxCount: maxUploadFiles },
+  ])(req, res, done);
+};
 
-/** Multer middleware with stable user-facing errors for size and malformed uploads. */
+/** Multer middleware accepting single ('file') or multi-image ('files') uploads with stable user-facing errors. */
 export function receiveFile(req, res, next) {
-  upload(req, res, (error) => {
-    if (!error) return next();
+  uploadMany(req, res, (error) => {
+    if (!error) {
+      const byField = req.files || {};
+      const list = [...(byField.file || []), ...(byField.files || [])];
+      req.filesList = list;
+      if (!req.file && list[0]) req.file = list[0];
+      return next();
+    }
     const tooLarge = error.code === 'LIMIT_FILE_SIZE';
-    res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'File is too large' : 'File upload failed' });
+    const tooMany = error.code === 'LIMIT_FILE_COUNT' || error.code === 'LIMIT_UNEXPECTED_FILE';
+    res
+      .status(tooLarge ? 413 : 400)
+      .json({ error: tooLarge ? 'File is too large' : tooMany ? `Up to ${getSettings().maxUploadFiles} files in one message` : 'File upload failed' });
   });
 }
 

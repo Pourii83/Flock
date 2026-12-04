@@ -5,12 +5,12 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
-import { colors, floatingPane, floatsPanes, isGlass, material, radius } from '@/theme';
+import { colors, floatingPane, floatsPanes, isGlass, isTelegram, material, radius } from '@/theme';
 import { AppInfoDialog } from './app-info-dialog';
 import { Avatar } from './avatar';
 import { FlockMark } from './logo';
 import { ServerUpdateButton } from './server-update';
-import { Icon, T, Tooltip, UnreadBadge, type IconName } from './ui';
+import { Icon, noOutline, T, Tooltip, UnreadBadge, type IconName } from './ui';
 import { t } from '@/lib/i18n';
 
 export const TABS: Record<string, { icon: IconName; label: string }> = {
@@ -40,6 +40,7 @@ export function RailTabBar(props: BottomTabBarProps) {
   // "profile" is a hidden tab (not in TABS): reached from the avatar, not from the icon list.
   const profileRoute = state.routes.find((r) => r.name === 'profile');
 
+  const telegram = isTelegram();
   return (
     <View
       style={{
@@ -59,7 +60,7 @@ export function RailTabBar(props: BottomTabBarProps) {
             accessibilityRole="button"
             accessibilityLabel={t('About {name}', { name: t('Flock') })}
             onPress={() => setAbout(true)}
-            style={({ hovered }: any) => ({ width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: radius.lg, opacity: hovered ? 0.8 : 1 })}>
+            style={({ hovered }: any) => ({ width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: telegram ? radius.pill : radius.lg, opacity: hovered ? 0.8 : 1 })}>
             {/* Just the birds, no tile behind them, in the text color so they show on either theme. */}
             <FlockMark size={40} tint={colors.text} />
           </Pressable>
@@ -79,7 +80,7 @@ export function RailTabBar(props: BottomTabBarProps) {
                   style={({ hovered }: any) => ({
                     width: 52,
                     height: 52,
-                    borderRadius: radius.lg,
+                    borderRadius: telegram ? radius.pill : radius.lg,
                     alignItems: 'center',
                     justifyContent: 'center',
                     backgroundColor: focused ? colors.amber : hovered ? colors.surface : 'transparent',
@@ -103,7 +104,11 @@ export function RailTabBar(props: BottomTabBarProps) {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('Your profile')}
-          onPress={() => profileRoute && press(profileRoute.key, state.routes[state.index]?.name === 'profile')}>
+          onPress={() => profileRoute && press(profileRoute.key, state.routes[state.index]?.name === 'profile')}
+          style={[
+            { borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
+            Platform.OS === 'web' ? noOutline : undefined,
+          ]}>
           <Avatar user={user} size={44} ringBg={colors.canvas} ring={state.routes[state.index]?.name === 'profile' ? colors.amber : undefined} />
         </Pressable>
       </Tooltip>
@@ -119,12 +124,14 @@ export function BottomTabBar(props: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const unread = useUnreadTotal();
   const glass = isGlass();
+  const telegram = isTelegram();
+  const floating = glass || telegram;
 
   return (
     <View
       style={
-        glass
-          ? // Liquid Glass: a capsule of glass floating above the bottom edge, the chosen tab lifted in a lens.
+        floating
+          ? // Liquid Glass & Telegram: a capsule floating above the bottom edge, the chosen tab lifted inside a pill.
             {
               // Floating: out of the layout, so the page runs on under it (user request).
               position: 'absolute',
@@ -138,7 +145,11 @@ export function BottomTabBar(props: BottomTabBarProps) {
               borderWidth: 1,
               borderColor: colors.border,
               backgroundColor: colors.barDeep,
-              ...material('float'),
+              ...(glass
+                ? material('float')
+                : Platform.OS === 'web'
+                  ? ({ boxShadow: '0 4px 18px rgba(0, 0, 0, 0.22)' } as object)
+                  : { elevation: 6 }),
             }
           : {
               flexDirection: 'row',
@@ -165,7 +176,13 @@ export function BottomTabBar(props: BottomTabBarProps) {
               flex: 1,
               alignItems: 'center',
               gap: 4,
-              ...(glass ? { paddingVertical: 6, borderRadius: radius.pill, backgroundColor: focused ? colors.surfaceHighest : 'transparent' } : {}),
+              ...(floating
+                ? {
+                    paddingVertical: 6,
+                    borderRadius: radius.pill,
+                    backgroundColor: focused ? (glass ? colors.surfaceHighest : colors.amberTint) : 'transparent',
+                  }
+                : {}),
               ...(glass && focused ? material('inset') : {}),
             }}>
             <View>

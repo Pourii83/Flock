@@ -4,11 +4,12 @@ import { Platform, Pressable, View } from 'react-native';
 
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
-import { colors, radius } from '@/theme';
+import { colors, isGlass, isTelegram, material, radius } from '@/theme';
 import { AppInfoDialog } from './app-info-dialog';
 import { Avatar } from './avatar';
 import { FlockMark } from './logo';
 import { ServerUpdateButton } from './server-update';
+import { TypingDots } from './typing-dots';
 import { T, Tooltip } from './ui';
 import { t } from '@/lib/i18n';
 
@@ -48,13 +49,20 @@ export function useNetworkStatus(): NetworkStatus {
 }
 
 const STATUS_LABEL: Record<Exclude<NetworkStatus, 'online'>, string> = {
-  connecting: 'Connecting…',
-  offline: 'Waiting for network…',
+  connecting: 'Connecting',
+  offline: 'Waiting for network',
 };
 
 function StatusDot({ status }: { status: NetworkStatus }) {
   const color = status === 'online' ? colors.online : status === 'connecting' ? colors.warning : colors.danger;
-  return <View accessibilityElementsHidden importantForAccessibility="no" style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />;
+  const label = status === 'online' ? t('Connected · Live sync') : `${t(STATUS_LABEL[status])}…`;
+  return (
+    <Tooltip label={label} side="bottom" style={{ alignSelf: 'center' }}>
+      <View accessibilityElementsHidden importantForAccessibility="no" style={{ padding: 4 }}>
+        <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: color }} />
+      </View>
+    </Tooltip>
+  );
 }
 
 /**
@@ -69,10 +77,11 @@ export function PaneBrand({ style }: { style?: object }) {
     <View
       accessibilityRole="header"
       accessibilityLabel={status === 'online' ? `${t('Flock')} · ${t('Connected')}` : label}
-      style={[{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingTop: 18, paddingBottom: 2, minHeight: 44 }, style]}>
+      style={[{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 18, paddingTop: 18, paddingBottom: 2, minHeight: 44 }, style]}>
       <T variant="headlineSm" numberOfLines={1} style={{ fontSize: status === 'online' ? 22 : 18, letterSpacing: 0, flexShrink: 1 }}>
         {label}
       </T>
+      {status !== 'online' && <TypingDots size={4} color={status === 'connecting' ? colors.warning : colors.danger} />}
       <StatusDot status={status} />
     </View>
   );
@@ -90,7 +99,20 @@ export function MobileHeader({ title: pageTitle, pill, pillColor, actions }: { t
   const status = useNetworkStatus();
   const title = status !== 'online' ? t(STATUS_LABEL[status]) : pageTitle;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16, paddingVertical: 8, gap: 8, minHeight: 56 }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        paddingHorizontal: 16,
+        paddingVertical: 8,
+        gap: 8,
+        minHeight: 56,
+        backgroundColor: isTelegram() ? colors.surface : isGlass() ? colors.barDeep : colors.canvas,
+        ...material('chrome'),
+        borderBottomWidth: 1,
+        borderBottomColor: colors.hairline,
+        zIndex: 12,
+      }}>
       <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 }}>
         <Tooltip label={aboutLabel} side="bottom" style={{ alignSelf: 'center' }}>
           <Pressable
@@ -114,9 +136,12 @@ export function MobileHeader({ title: pageTitle, pill, pillColor, actions }: { t
           </Pressable>
         </Tooltip>
         {title ? (
-          <T variant="headlineSm" numberOfLines={1} style={{ fontSize: status === 'online' ? 24 : 19, letterSpacing: 0, flexShrink: 1 }}>
-            {title}
-          </T>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
+            <T variant="headlineSm" numberOfLines={1} style={{ fontSize: status === 'online' ? 24 : 19, letterSpacing: 0, flexShrink: 1 }}>
+              {title}
+            </T>
+            {status !== 'online' && <TypingDots size={4} color={status === 'connecting' ? colors.warning : colors.danger} />}
+          </View>
         ) : null}
         {status !== 'online' && <StatusDot status={status} />}
         {pill && <TitlePill label={pill} color={pillColor} />}

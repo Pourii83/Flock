@@ -32,3 +32,6 @@ export function VideoThumb({ url, onSize }: { url: string; size?: number; mimeTy
   if (!thumb) return null;
   return <Image source={thumb} style={StyleSheet.absoluteFill} contentFit="cover" />;
 }
+
+/** No-op on native; web stores extracted video frames in an in-memory map. */
+export function clearVideoThumbCache() {}

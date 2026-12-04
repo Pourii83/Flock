@@ -128,6 +128,8 @@ export async function migrate() {
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_size BIGINT;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_path TEXT;
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_expires_at BIGINT;
+    -- Multi-image messages: full ordered list of { name, mimeType, size, path, expiresAt } when >1 item.
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_items JSONB;
     CREATE INDEX IF NOT EXISTS messages_attachment_expiry
       ON messages (attachment_expires_at) WHERE attachment_path IS NOT NULL;
     -- Saved Messages: a personal conversation with a single member (lazily created, one per user).

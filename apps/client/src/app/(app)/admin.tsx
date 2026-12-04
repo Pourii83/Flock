@@ -331,6 +331,7 @@ function SettingsForm() {
   const [draft, setDraft] = useState<AppSettings | null>(null);
   const [upload, setUpload] = useState('');
   const [retention, setRetention] = useState('');
+  const [maxFiles, setMaxFiles] = useState('');
   const [appName, setAppName] = useState('');
   const [mirrorUrl, setMirrorUrl] = useState('');
   const [busy, setBusy] = useState(false);
@@ -343,6 +344,7 @@ function SettingsForm() {
         setDraft(s);
         setUpload(String(s.maxUploadMb));
         setRetention(String(s.fileRetentionDays));
+        setMaxFiles(String(s.maxUploadFiles));
         setAppName(s.appName);
         setMirrorUrl(s.mirrorUrl ?? '');
       },
@@ -353,6 +355,8 @@ function SettingsForm() {
   if (!draft || !saved) return message ? <T color={colors.danger}>{message.text}</T> : null;
   const uploadMb = Number(upload);
   const retentionDays = Number(retention);
+  const filesPerMessage = Number(maxFiles);
+  const filesValid = maxFiles !== '' && Number.isInteger(filesPerMessage) && filesPerMessage >= 1 && filesPerMessage <= 100;
   const name = appName.trim();
   const mirror = mirrorUrl.trim();
   const nameValid = name.length >= 1 && name.length <= 40;
@@ -366,6 +370,7 @@ function SettingsForm() {
     retention !== '' &&
     retentionDays >= 0 &&
     retentionDays <= 365 &&
+    filesValid &&
     nameValid &&
     mirrorValid;
   const dirty =
@@ -373,6 +378,7 @@ function SettingsForm() {
     draft.allowGuestMeetings !== saved.allowGuestMeetings ||
     uploadMb !== saved.maxUploadMb ||
     retentionDays !== saved.fileRetentionDays ||
+    filesPerMessage !== saved.maxUploadFiles ||
     name !== saved.appName ||
     mirror !== (saved.mirrorUrl ?? '');
 
@@ -384,11 +390,13 @@ function SettingsForm() {
         ...draft,
         maxUploadMb: uploadMb,
         fileRetentionDays: retentionDays,
+        maxUploadFiles: filesPerMessage,
         appName: name,
         mirrorUrl: mirror,
       });
       setSaved(next);
       setDraft(next);
+      setMaxFiles(String(next.maxUploadFiles));
       setAppName(next.appName);
       setMirrorUrl(next.mirrorUrl ?? '');
       setMessage({ text: t('Settings saved — they apply right away'), ok: true });
@@ -448,6 +456,21 @@ function SettingsForm() {
         />
         <T variant="bodySm" color={colors.textMuted}>
           {t('Behind Nginx, raise client_max_body_size too when going above 100 MB.')}
+        </T>
+      </View>
+
+      <View style={{ gap: 8 }}>
+        <Field
+          label={t('Files in one message')}
+          icon="layers"
+          keyboardType="number-pad"
+          value={maxFiles}
+          onChangeText={(v) => setMaxFiles(v.replace(/[^0-9]/g, ''))}
+          maxLength={3}
+          error={filesValid ? null : t('1 to 100')}
+        />
+        <T variant="bodySm" color={colors.textMuted}>
+          {t('How many photos, videos or files one message can carry. The size limit above applies to each file.')}
         </T>
       </View>
 
