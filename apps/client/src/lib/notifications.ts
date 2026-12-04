@@ -92,14 +92,16 @@ export function setNotifySetting<K extends keyof NotifySettings>(key: K, value: 
   void syncPush();
 }
 
-const ANDROID_PERMISSION = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+// Read only on Android: react-native-web has no PermissionsAndroid, and touching it at load time
+// would stop the whole web app.
+const androidPermission = () => PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
 /** Android 13+ asks for notification permission; older versions allow it from install. */
 const androidAsks = () => Platform.OS === 'android' && Number(Platform.Version) >= 33;
 
 /** Android: reads whether notifications are allowed (call when the app starts and comes back). */
 export async function refreshNotificationPermission() {
   if (!native) return permission;
-  const granted = !androidAsks() || (await PermissionsAndroid.check(ANDROID_PERMISSION).catch(() => false));
+  const granted = !androidAsks() || (await PermissionsAndroid.check(androidPermission()).catch(() => false));
   // Not granted: asking may still work, or Android answers "never ask again" (then it says so).
   const next = granted ? 'granted' : permission === 'denied' ? 'denied' : 'default';
   if (next !== permission) {
@@ -114,7 +116,7 @@ export async function requestNotificationPermission() {
   if (native) {
     if (!androidAsks()) permission = 'granted';
     else {
-      const answer = await PermissionsAndroid.request(ANDROID_PERMISSION).catch(() => PermissionsAndroid.RESULTS.DENIED);
+      const answer = await PermissionsAndroid.request(androidPermission()).catch(() => PermissionsAndroid.RESULTS.DENIED);
       permission = answer === PermissionsAndroid.RESULTS.GRANTED ? 'granted' : answer === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN ? 'denied' : 'default';
     }
     emit();
