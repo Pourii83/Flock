@@ -36,7 +36,7 @@ import { api } from '@/lib/api';
 import { callLine, parseCallLog } from '@/lib/call-log';
 import { confirm } from '@/lib/confirm';
 import { clearDraft, setDraft, useDraft } from '@/lib/drafts';
-import { ensureDevice, safetyCode, safetyEmojis, useDevice, useSecretStatus } from '@/lib/e2e';
+import { ensureDevice, safetyEmojis, useDevice, useSecretStatus } from '@/lib/e2e';
 import { toggleMarker } from '@/lib/rich-text';
 import { pinNoteRef, replyText, systemText } from '@/lib/system-message';
 import type { Attachment, Conversation, Message } from '@/lib/types';
@@ -189,6 +189,10 @@ export function ChatThread({
       shieldTimer = setTimeout(() => setPrivacyShield(false), 1600);
     };
     const onVisibility = () => setPrivacyShield(document.hidden);
+    // Screenshot tools (Win+Shift+S, Snipping Tool, a capture app) take the focus first: the chat is
+    // hidden whenever the window isn't the one in use. Still best effort, a browser can't stop all of them.
+    const onBlurWindow = () => setPrivacyShield(true);
+    const onFocusWindow = () => setPrivacyShield(document.hidden);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'PrintScreen' || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'p')) {
         e.preventDefault();
@@ -196,6 +200,8 @@ export function ChatThread({
       }
     };
     document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('blur', onBlurWindow);
+    window.addEventListener('focus', onFocusWindow);
     window.addEventListener('keydown', onKey);
     window.addEventListener('keyup', onKey);
     window.addEventListener('beforeprint', flashShield);
@@ -203,6 +209,8 @@ export function ChatThread({
       bridge?.setContentProtection?.(false);
       if (shieldTimer) clearTimeout(shieldTimer);
       document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('blur', onBlurWindow);
+      window.removeEventListener('focus', onFocusWindow);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKey);
       window.removeEventListener('beforeprint', flashShield);
@@ -1249,12 +1257,14 @@ function PinnedBanner({
         ) : (
           <PushPin size={16} color={colors.amberText} />
         )}
+        {/* A pinned photo or video shows its picture, like a reply quote (Telegram). */}
+        <ReplyThumb attachment={message.attachment} />
         <View style={{ flex: 1, minWidth: 0 }}>
           <T variant="labelSm" color={colors.amberText}>
             {position ? t('Pinned message {n} of {total}', { n: num(position.total - position.index), total: num(position.total) }) : t('Pinned message')}
           </T>
           <T variant="bodySm" color={colors.text} numberOfLines={1}>
-            {`${sender}: ${message.attachment?.name ?? message.body}`}
+            {`${sender}: ${replyText(message)}`}
           </T>
         </View>
       </Pressable>
@@ -1649,7 +1659,7 @@ function SecretBanner({ conversation, desktop }: { conversation: Conversation; d
         {status.state === 'ready' && (
           <Pressable onPress={() => setCodeOpen((v) => !v)} hitSlop={6}>
             <T variant="label" color={colors.teal}>
-              {codeOpen ? t('Hide code') : t('Safety code')}
+              {codeOpen ? t('Hide emojis') : t('Compare emojis')}
             </T>
           </Pressable>
         )}
@@ -1657,18 +1667,34 @@ function SecretBanner({ conversation, desktop }: { conversation: Conversation; d
       </View>
       {codeOpen && status.state === 'ready' && device && (
         <View style={{ gap: 6 }}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 4 }}>
-            <View style={{ backgroundColor: colors.surface, borderRadius: radius.lg, paddingHorizontal: 12, paddingVertical: 6, borderWidth: 1, borderColor: colors.border }}>
-              <T style={{ fontSize: 22, lineHeight: 28, letterSpacing: 4 }}>{safetyEmojis(device.publicKey, status.peerKey)}</T>
-            </View>
-            {/* Always left to right: in Persian the groups would otherwise come out in reverse order and the
-                code wouldn't match the other phone's at a glance. */}
-            <T variant="labelLg" style={{ fontVariant: ['tabular-nums'], letterSpacing: 1, writingDirection: 'ltr', ...(Platform.OS === 'web' ? ({ direction: 'ltr', unicodeBidi: 'isolate' } as object) : {}) }}>
-              {`⁦${safetyCode(device.publicKey, status.peerKey)}⁩`}
-            </T>
+          {/* Two rows of five, always in the same order (left to right, also in Persian) so both phones
+              read them alike. */}
+          <View
+            style={{
+              alignSelf: 'flex-start',
+              gap: 2,
+              backgroundColor: colors.surface,
+              borderRadius: radius.lg,
+              paddingHorizontal: 12,
+              paddingVertical: 6,
+              borderWidth: 1,
+              borderColor: colors.border,
+              direction: 'ltr',
+            }}>
+            {[0, 5].map((start) => (
+              <View key={start} style={{ flexDirection: 'row', gap: 10 }}>
+                {safetyEmojis(device.publicKey, status.peerKey)
+                  .slice(start, start + 5)
+                  .map((emoji, i) => (
+                    <T key={i} style={{ fontSize: 24, lineHeight: 32 }}>
+                      {emoji}
+                    </T>
+                  ))}
+              </View>
+            ))}
           </View>
           <T variant="bodySm" color={colors.textMuted}>
-            {t('Compare these emojis and code with {name} (in person or on a call). If they match on both devices, nobody is in the middle.', { name })}
+            {t('Compare these emojis with {name} (in person or on a call). If they are the same on both devices, nobody is in the middle.', { name })}
           </T>
         </View>
       )}
@@ -1766,7 +1792,7 @@ function SystemNote({
   if (pinRef === null)
     return (
       <View style={{ alignItems: 'center', marginVertical: 8, paddingHorizontal: 24 }}>
-        <View style={{ backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 6 }}>{text}</View>
+        <View style={{ backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 6, ...material('lens') }}>{text}</View>
       </View>
     );
   const openAtPointer = (event: any) => {

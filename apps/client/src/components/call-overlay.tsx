@@ -216,7 +216,7 @@ function MiniCall() {
         styles.mini,
         // Above the message composer (desktop) and the tab bar / composer (phones).
         { width: wide ? 280 : 240, bottom: wide ? 104 : 150, transform: drag.transform },
-        Platform.OS === 'web' ? ({ boxShadow: '0 12px 36px rgba(0,0,0,0.45)', cursor: 'grab', userSelect: 'none' } as object) : {},
+        Platform.OS === 'web' ? ({ ...(isGlass() ? {} : { boxShadow: '0 12px 36px rgba(0,0,0,0.45)' }), cursor: 'grab', userSelect: 'none' } as object) : {},
       ]}>
       {/* The header and the button row are drag handles; the participant list keeps its own scroll. */}
       <View {...drag.handlers}>
@@ -2722,6 +2722,8 @@ const makeStyles = () => StyleSheet.create({
     borderColor: colors.hairline,
     backgroundColor: colors.panel,
     elevation: 12,
+    // Liquid Glass: frosted, so the chat under the floating window can't show through its text.
+    ...material('float'),
   },
   pip: {
     width: 120,
@@ -2745,6 +2747,7 @@ const makeStyles = () => StyleSheet.create({
     borderColor: colors.hairline,
     backgroundColor: colors.panel,
     elevation: 18,
+    ...material('float'),
   },
   sidePanel: {
     position: 'absolute',
@@ -2760,6 +2763,7 @@ const makeStyles = () => StyleSheet.create({
     borderColor: colors.hairline,
     backgroundColor: colors.panel,
     elevation: 18,
+    ...material('float'),
   },
 });
 let styles = makeStyles();

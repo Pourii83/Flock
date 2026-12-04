@@ -171,15 +171,6 @@ export function decryptText(body: string, peerKey: string) {
   }
 }
 
-/** A short code both people can compare to be sure no one swapped the keys (same on both sides). */
-export function safetyCode(keyA: string, keyB: string) {
-  const [first, second] = [keyA, keyB].sort();
-  const digest = nacl.hash(utf8.encode(`${first}|${second}`));
-  const groups: string[] = [];
-  for (let i = 0; i < 6; i++) groups.push(String(((digest[i * 2]! << 8) | digest[i * 2 + 1]!) % 100000).padStart(5, '0'));
-  return groups.join(' ');
-}
-
 const SAFETY_EMOJIS = [
   '🔒', '🔑', '🛡️', '🌟', '🔥', '🍀', '🚀', '🎨',
   '🎵', '🦊', '🐳', '🦋', '🌙', '☀️', '⚡', '🌈',
@@ -191,11 +182,15 @@ const SAFETY_EMOJIS = [
   '☕', '🥐', '🍕', '🍉', '🏆', '💡', '⚙️', '❤️',
 ];
 
-/** Five deterministic emojis from the shared key pair, for fast visual verification. */
+/**
+ * Ten emojis from the two devices' keys (the same on both sides), compared to be sure nobody swapped
+ * the keys. Emojis only, no number code (user request): ten from 64 carry 60 bits, so faking a key
+ * pair that shows the same ten is out of reach (five, as before beside the code, were only 30).
+ */
 export function safetyEmojis(keyA: string, keyB: string) {
   const [first, second] = [keyA, keyB].sort();
   const digest = nacl.hash(utf8.encode(`${first}|${second}`));
   const out: string[] = [];
-  for (let i = 0; i < 5; i++) out.push(SAFETY_EMOJIS[digest[i]! % SAFETY_EMOJIS.length]!);
-  return out.join(' ');
+  for (let i = 0; i < 10; i++) out.push(SAFETY_EMOJIS[digest[i]! % SAFETY_EMOJIS.length]!);
+  return out;
 }

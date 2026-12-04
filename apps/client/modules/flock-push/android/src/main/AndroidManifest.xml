@@ -1,0 +1,44 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.INTERNET" />
+  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+  <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+  <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+
+  <application>
+    <!-- "Direct connection": keeps the stream to the Flock server open in the background. -->
+    <service
+      android:name="app.flock.push.DirectService"
+      android:exported="false"
+      android:foregroundServiceType="remoteMessaging" />
+
+    <!-- "Google (FCM)": data messages from the server's Firebase project. -->
+    <service
+      android:name="app.flock.push.FcmService"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="com.google.firebase.MESSAGING_EVENT" />
+      </intent-filter>
+    </service>
+
+    <!-- Starts the direct connection again after a restart of the phone or an app update. -->
+    <receiver
+      android:name="app.flock.push.BootReceiver"
+      android:exported="false">
+      <intent-filter>
+        <action android:name="android.intent.action.BOOT_COMPLETED" />
+        <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+      </intent-filter>
+    </receiver>
+
+    <!-- Starts Firebase with the saved server settings whenever the process starts (also when FCM
+         wakes a closed app). Runs after Firebase's own provider (lower initOrder). -->
+    <provider
+      android:name="app.flock.push.FirebaseInit"
+      android:authorities="${applicationId}.flockpush"
+      android:exported="false"
+      android:initOrder="90" />
+  </application>
+</manifest>

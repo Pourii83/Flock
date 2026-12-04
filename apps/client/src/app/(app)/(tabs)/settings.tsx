@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { router } from 'expo-router';
-import { useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
-import { Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { AppState, Linking, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AppInfoDialog } from '@/components/app-info-dialog';
@@ -21,7 +21,16 @@ import { ServerField, useServerField } from '@/components/server-field';
 import { useBranding } from '@/lib/brand';
 import { checkServer, isInstalledApp, useServerUrl } from '@/lib/config';
 import { clearMediaCache, type CacheSelection } from '@/lib/media-cache';
-import { notificationsSupported, requestNotificationPermission, setNotifySetting, useNotifySettings } from '@/lib/notifications';
+import {
+  androidPush,
+  notificationsSupported,
+  openBatterySettings,
+  requestNotificationPermission,
+  setNotifySetting,
+  syncPush,
+  useAndroidPushStatus,
+  useNotifySettings,
+} from '@/lib/notifications';
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
 import { markRemount, rememberSettingsScroll, settingsScrollToRestore, settingsRestored } from '@/lib/settings-scroll';
@@ -283,10 +292,131 @@ function AccentPicker() {
   );
 }
 
-/** Message and meeting-chat notifications (web and desktop). */
+/** Android: how notifications reach the phone while Flock is closed — the user picks the way. */
+function AndroidDelivery() {
+  const { settings, delivery } = useNotifySettings();
+  const status = useAndroidPushStatus();
+  const mode = settings.delivery;
+  const fcmMissing = delivery.fcmOnServer === false;
+  const noPlay = status ? !status.playServices : false;
+  const options: { value: typeof mode; label: string; description: string; note?: string }[] = [
+    {
+      value: 'fcm',
+      label: t('Google (FCM)'),
+      description: t('Uses Google’s notification service, like most apps. Easy on the battery. Needs Google Play on the phone, and may arrive late or not at all on networks that block Google.'),
+      note: noPlay ? t('This phone doesn’t have Google Play.') : fcmMissing ? t('Not set up on this server yet.') : undefined,
+    },
+    {
+      value: 'direct',
+      label: t('Direct connection'),
+      description: t('Flock stays connected to your own server, without Google. Works wherever the server can be reached, but uses a little more battery and keeps a small “Connected” notification in the status bar.'),
+    },
+    { value: 'off', label: t('Off'), description: t('No notifications while Flock is closed. You see new messages when you open it.') },
+  ];
+  const live =
+    delivery.status === 'working'
+      ? t('Setting up…')
+      : delivery.status === 'error'
+        ? delivery.error
+        : mode === 'direct' && status
+          ? status.direct === 'connected'
+            ? t('Connected to the server')
+            : status.direct === 'rejected'
+              ? t('The server didn’t accept this phone. Open Flock again later.')
+              : status.direct === 'offline'
+                ? t('No connection, trying again')
+                : t('Connecting…')
+          : mode === 'fcm' && delivery.status === 'ready'
+            ? t('Ready')
+            : null;
+  const liveColor =
+    delivery.status === 'error' || (mode === 'direct' && status?.direct === 'rejected')
+      ? colors.danger
+      : (mode === 'direct' && status?.direct === 'connected') || (mode === 'fcm' && delivery.status === 'ready')
+        ? colors.teal
+        : colors.textMuted;
+  return (
+    <View style={{ gap: 6, paddingBottom: 6 }}>
+      <T variant="labelLg">{t('How notifications arrive')}</T>
+      <T variant="bodySm" color={colors.textMuted}>
+        {t('When Flock is closed, notifications reach this phone in the way you choose here.')}
+      </T>
+      <View accessibilityRole="radiogroup" style={{ gap: 2, marginTop: 4 }}>
+        {options.map((o) => {
+          const active = o.value === mode;
+          return (
+            <Pressable
+              key={o.value}
+              accessibilityRole="radio"
+              accessibilityState={{ selected: active }}
+              accessibilityLabel={o.label}
+              onPress={() => setNotifySetting('delivery', o.value)}
+              style={({ hovered }: any) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 12,
+                paddingHorizontal: 10,
+                marginHorizontal: -10,
+                paddingVertical: 12,
+                borderRadius: radius.md,
+                backgroundColor: hovered ? colors.surfaceHigh : 'transparent',
+              })}>
+              <View style={{ flex: 1, gap: 2 }}>
+                <T variant="labelLg">{o.label}</T>
+                <T variant="bodySm" color={colors.textMuted}>
+                  {o.description}
+                </T>
+                {o.note && (
+                  <T variant="bodySm" color={colors.amberText}>
+                    {o.note}
+                  </T>
+                )}
+              </View>
+              <View
+                style={{
+                  width: 22,
+                  height: 22,
+                  borderRadius: 11,
+                  borderWidth: 2,
+                  borderColor: active ? colors.amber : colors.textDim,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}>
+                {active && <View style={{ width: 10, height: 10, borderRadius: 5, backgroundColor: colors.amber }} />}
+              </View>
+            </Pressable>
+          );
+        })}
+      </View>
+      {settings.messages && mode !== 'off' && live ? (
+        <T variant="bodySm" color={liveColor}>
+          {live}
+        </T>
+      ) : null}
+      {settings.messages && mode === 'direct' && status && !status.batteryUnrestricted && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
+          <Icon name="battery" size={16} color={colors.amberText} />
+          <T variant="bodySm" color={colors.textMuted} style={{ flex: 1 }}>
+            {t('Android may pause Flock in the background to save battery, and messages then arrive late. Let Flock run without battery limits.')}
+          </T>
+          <Button title={t('Allow')} size="sm" onPress={() => void openBatterySettings()} />
+        </View>
+      )}
+    </View>
+  );
+}
+
+/** Message and meeting-chat notifications (web and desktop; Android also picks how they arrive). */
 function NotificationSettings() {
   const { settings, permission } = useNotifySettings();
-  const row = (key: keyof typeof settings, label: string, description: string, disabled = false) => (
+  // Android: coming back from the system settings (permission, battery) may have changed what works.
+  useEffect(() => {
+    if (!androidPush) return;
+    void syncPush();
+    const sub = AppState.addEventListener('change', (next) => next === 'active' && void syncPush());
+    return () => sub.remove();
+  }, []);
+  const row = (key: 'messages' | 'preview' | 'meetings', label: string, description: string, disabled = false) => (
     <Pressable
       key={key}
       accessibilityRole="checkbox"
@@ -321,14 +451,18 @@ function NotificationSettings() {
           <Icon name="bell-off" size={16} color={permission === 'denied' ? colors.danger : colors.amberText} />
           <T variant="bodySm" color={colors.textMuted} style={{ flex: 1 }}>
             {permission === 'denied'
-              ? t('Notifications are blocked for this site. Allow them in the browser’s site settings.')
+              ? androidPush
+                ? t('Notifications are turned off for Flock. Turn them on in the phone’s settings.')
+                : t('Notifications are blocked for this site. Allow them in the browser’s site settings.')
               : t('Allow notifications so new messages reach you while the app is in the background.')}
           </T>
           {permission === 'default' && <Button title={t('Allow')} size="sm" onPress={() => void requestNotificationPermission()} />}
+          {permission === 'denied' && androidPush && <Button title={t('Open settings')} size="sm" onPress={() => void Linking.openSettings()} />}
         </View>
       )}
+      {androidPush && <AndroidDelivery />}
       {row('messages', t('New messages'), t('Chats you haven’t opened. Muted chats stay quiet.'))}
-      {row('meetings', t('Call and meeting chat'), t('Messages in a call’s chat while you are in another tab or app.'))}
+      {!androidPush && row('meetings', t('Call and meeting chat'), t('Messages in a call’s chat while you are in another tab or app.'))}
       {row('preview', t('Show message text'), t('Off: notifications only say who wrote.'), !settings.messages && !settings.meetings)}
     </View>
   );

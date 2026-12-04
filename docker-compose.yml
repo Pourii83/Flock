@@ -30,6 +30,10 @@ services:
       FILE_RETENTION_DAYS: ${FILE_RETENTION_DAYS:-7}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-100}
       MAX_UPLOAD_FILES: ${MAX_UPLOAD_FILES:-10}
+      # Android notifications through Google (optional): paths of the two Firebase files inside the
+      # container; mount them with a volume, e.g. ./firebase:/app/firebase:ro
+      FCM_GOOGLE_SERVICES_FILE: ${FCM_GOOGLE_SERVICES_FILE:-}
+      FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE:-}
       TURN_URLS: ${TURN_URLS:-}
       TURN_SECRET: ${TURN_SECRET:-}
     volumes:

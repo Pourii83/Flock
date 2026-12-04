@@ -152,6 +152,10 @@ export function createRouter(realtime) {
     await sendAttachment(res, await repo.getAttachmentById(req.params.messageId, idx));
   });
 
+  // The Android app's background connection for notifications: authorised by the device's own
+  // stream key (see push.registerDevice), not by a session, so it can't do anything else.
+  r.get('/push/stream', (req, res, next) => push.openStream(req, res).catch(next));
+
   r.use(requireAuth);
 
   // An account made by the admin with "change password after first sign-in" can only read itself
@@ -800,7 +804,8 @@ export function createRouter(realtime) {
 
   // ---------- Web Push (notifications while Flock is closed) ----------
 
-  r.get('/push/key', (_req, res) => res.json({ publicKey: push.pushPublicKey() }));
+  // publicKey: Web Push. fcm: the Firebase settings the Android app starts with (null: not set up).
+  r.get('/push/key', (_req, res) => res.json({ publicKey: push.pushPublicKey(), fcm: push.fcmClientConfig() }));
   r.post('/push/subscribe', async (req, res) => {
     try {
       await push.subscribe(req.userId, req.body?.subscription, { preview: req.body?.preview !== false, lang: req.body?.lang });
@@ -811,6 +816,20 @@ export function createRouter(realtime) {
   });
   r.delete('/push/subscribe', async (req, res) => {
     await push.unsubscribe(req.userId, req.body?.endpoint);
+    res.json({ ok: true });
+  });
+  // Android: { provider: 'fcm', token } or { provider: 'direct', key? } → { key } for direct.
+  r.post('/push/devices', async (req, res) => {
+    try {
+      const b = req.body ?? {};
+      res.json(await push.registerDevice(req.userId, { provider: b.provider, token: b.token, key: b.key, preview: b.preview !== false, lang: b.lang }));
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+  r.delete('/push/devices', async (req, res) => {
+    const b = req.body ?? {};
+    await push.removeDevice(req.userId, { provider: b.provider, token: b.token, key: b.key });
     res.json({ ok: true });
   });
 

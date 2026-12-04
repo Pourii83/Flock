@@ -148,6 +148,9 @@ async function uploadFiles(
 type AuthResponse = { token: string; user: User };
 
 /** Server-wide settings the admin changes in App settings. */
+/** The server's Firebase project, as the Android app starts Firebase with it (Google notifications). */
+export type FirebaseClientConfig = { projectId: string; appId: string; apiKey: string; senderId: string };
+
 export type AppSettings = {
   allowRegistration: boolean;
   allowGuestMeetings: boolean;
@@ -315,7 +318,11 @@ export const api = {
   savedMessages: () => request<Conversation>('GET', '/conversations/saved'),
   messageInfo: (messageId: string) =>
     request<{ seen: { userId: string; at: number | null }[]; reactions: { userId: string; emoji: string; at: number }[] }>('GET', `/messages/${messageId}/info`),
-  pushKey: () => request<{ publicKey: string }>('GET', '/push/key'),
+  pushKey: () => request<{ publicKey: string; fcm?: FirebaseClientConfig | null }>('GET', '/push/key'),
+  /** Android: registers this device for notifications ('direct' returns the device's stream key). */
+  pushDeviceRegister: (body: { provider: 'fcm'; token: string; preview: boolean; lang: string } | { provider: 'direct'; key?: string; preview: boolean; lang: string }) =>
+    request<{ key?: string }>('POST', '/push/devices', body),
+  pushDeviceRemove: (body: { provider: 'fcm'; token: string } | { provider: 'direct'; key: string }) => request<{ ok: true }>('DELETE', '/push/devices', body),
   pushSubscribe: (subscription: PushSubscriptionJSON, preview: boolean, lang: string) =>
     request<{ ok: true }>('POST', '/push/subscribe', { subscription, preview, lang }),
   pushUnsubscribe: (endpoint: string) => request<{ ok: true }>('DELETE', '/push/subscribe', { endpoint }),

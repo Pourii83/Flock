@@ -60,7 +60,7 @@ export default function NewChatScreen() {
             onPress={() => setMode('secret')}
             icon="lock"
             title={t('Secret chat')}
-            pros={[t('End-to-end encrypted: the server only sees scrambled text'), t('Safety code to verify')]}
+            pros={[t('End-to-end encrypted: the server only sees scrambled text'), t('Safety emojis to verify')]}
             cons={[
               t('Only on this device and one of theirs'),
               t('Lost if you clear this browser or reinstall'),
