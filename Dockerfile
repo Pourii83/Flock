@@ -3,7 +3,8 @@
 # For your own server use the install script or docker-compose.yml instead.
 
 # ---- the web app ----
-FROM node:24-bookworm-slim AS web
+# The output is static files, so this stage runs on the build machine, not under emulation.
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS web
 WORKDIR /client
 COPY apps/client/package.json apps/client/package-lock.json ./
 # postinstall applies these (patch-package).
