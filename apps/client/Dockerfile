@@ -1,5 +1,6 @@
 # ---- build the PWA with Expo (React Native Web) ----
-FROM node:24-bookworm-slim AS build
+# The output is static files, so this stage runs on the build machine, not under emulation.
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 # postinstall applies these (patch-package).
