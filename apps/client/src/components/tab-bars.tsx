@@ -56,7 +56,7 @@ export function RailTabBar(props: BottomTabBarProps) {
         justifyContent: 'space-between',
       }}>
       <View style={{ alignItems: 'center', gap: 28 }}>
-        <Tooltip label={t('About {name}', { name: t('Flock') })} style={{ alignSelf: 'center' }}>
+        <Tooltip label={t('About {name}', { name: t('Flock') })} side="end" style={{ alignSelf: 'center' }}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={t('About {name}', { name: t('Flock') })}
@@ -72,7 +72,7 @@ export function RailTabBar(props: BottomTabBarProps) {
             if (!tab) return null;
             const focused = index === state.index;
             return (
-              <Tooltip key={route.key} label={t(tab.label)} style={{ alignSelf: 'center' }}>
+              <Tooltip key={route.key} label={t(tab.label)} side="end" style={{ alignSelf: 'center' }}>
                 <Pressable
                   accessibilityRole="tab"
                   accessibilityLabel={t(tab.label)}
@@ -101,7 +101,7 @@ export function RailTabBar(props: BottomTabBarProps) {
           <ServerUpdateButton variant="rail" />
         </View>
       </View>
-      <Tooltip label={t('Your profile')} style={{ alignSelf: 'center' }}>
+      <Tooltip label={t('Your profile')} side="end" style={{ alignSelf: 'center' }}>
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t('Your profile')}

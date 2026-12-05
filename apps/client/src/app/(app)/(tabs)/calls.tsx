@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import { SidebarPane } from '@/components/sidebar-pane';
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, FlatList, Pressable, RefreshControl, View } from 'react-native';
+import { FlatList, Pressable, RefreshControl, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
@@ -21,6 +21,7 @@ import { chatStore, useChat, useMark } from '@/state/chat-store';
 import { colors, radius, tabBarRoom } from '@/theme';
 import { t, num } from '@/lib/i18n';
 import { confirm } from '@/lib/confirm';
+import { FlockLoader } from '@/components/loader';
 
 function useCallLog() {
   const { historyVersion } = useCalls();
@@ -637,7 +638,7 @@ function CallsList() {
       )}
       ListEmptyComponent={
         calls === null ? (
-          <ActivityIndicator color={colors.amberText} />
+          <FlockLoader color={colors.amberText} />
         ) : (
           <View style={{ alignItems: 'center', gap: 10, paddingVertical: 32 }}>
             <Icon name="phone" size={28} color={colors.textDim} />

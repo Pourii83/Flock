@@ -2,7 +2,6 @@ import { router, useFocusEffect } from "expo-router";
 import { SidebarPane } from "@/components/sidebar-pane";
 import { useCallback, useEffect, useState } from "react";
 import {
-  ActivityIndicator,
   Animated,
   Easing,
   FlatList,
@@ -32,6 +31,7 @@ import { useCalls } from "@/state/calls";
 import { chatStore, useChat } from "@/state/chat-store";
 import { colors, glassControl, material, radius, tabBarRoom } from "@/theme";
 import { t, num } from "@/lib/i18n";
+import { FlockLoader } from "@/components/loader";
 
 /** Opens (or creates) the DM with a user and returns the conversation. */
 async function directWith(user: User) {
@@ -389,7 +389,7 @@ function PeopleList({ wide }: { wide: boolean }) {
         }
         ListEmptyComponent={
           people === null ? (
-            <ActivityIndicator color={colors.amberText} />
+            <FlockLoader color={colors.amberText} />
           ) : (
             <T
               variant="body"

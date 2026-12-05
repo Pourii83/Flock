@@ -5,6 +5,8 @@ export type ConfirmRequest = {
   message: string;
   okLabel: string;
   cancelLabel: string;
+  /** The OK button's look: red for what destroys something (the default), accent for a plain choice. */
+  tone: 'danger' | 'primary';
   resolve: (ok: boolean) => void;
 };
 
@@ -25,18 +27,18 @@ export function resolveConfirm(ok: boolean) {
 }
 
 /** Yes/No confirmation that works on web, desktop and native using an app-styled dialog. */
-export function confirm(title: string, message: string, okLabel: string, cancelLabel: string): Promise<boolean> {
+export function confirm(title: string, message: string, okLabel: string, cancelLabel: string, tone: 'danger' | 'primary' = 'danger'): Promise<boolean> {
   if (Platform.OS !== 'web') {
     return new Promise((resolve) =>
       Alert.alert(title, message, [
         { text: cancelLabel, style: 'cancel', onPress: () => resolve(false) },
-        { text: okLabel, style: 'destructive', onPress: () => resolve(true) },
+        { text: okLabel, style: tone === 'danger' ? 'destructive' : 'default', onPress: () => resolve(true) },
       ]),
     );
   }
   return new Promise((resolve) => {
     if (active) active.resolve(false);
-    active = { title, message, okLabel, cancelLabel, resolve };
+    active = { title, message, okLabel, cancelLabel, tone, resolve };
     listeners.forEach((fn) => fn());
   });
 }

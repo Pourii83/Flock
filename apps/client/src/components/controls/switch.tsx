@@ -1,30 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import {
-  Animated,
-  Easing,
-  Platform,
-  Pressable,
-  View,
-  type ViewInstance,
-} from "react-native";
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Animated, Easing, Platform, Pressable, View, type ViewInstance } from 'react-native';
 
-import { isRTL } from "@/lib/i18n";
-import {
-  clamp,
-  prefersReducedMotion,
-  Spring,
-  SPRINGS,
-  useFrameJob,
-} from "@/lib/spring";
-import {
-  colors,
-  glassControl,
-  isGlass,
-  liquidFull,
-  material,
-  radius,
-} from "@/theme";
-import { T } from "../ui";
+import { isRTL } from '@/lib/i18n';
+import { clamp, prefersReducedMotion, Spring, SPRINGS, useFrameJob } from '@/lib/spring';
+import { colors, glassControl, isGlass, liquidFull, material, radius } from '@/theme';
+import { T } from '../ui';
 
 const TOGGLE_MS = 220;
 
@@ -33,24 +13,12 @@ const TOGGLE_MS = 220;
  * The row around it owns the press and the accessibility state (see SwitchRow); `pressed` is the
  * row being held, and `onDrag` is told where a knob dragged across the track was let go.
  */
-export function Switch({
-  value,
-  pressed = false,
-  onDrag,
-}: {
-  value: boolean;
-  pressed?: boolean;
-  onDrag?: (next: boolean) => void;
-}) {
-  return Platform.OS === "web" && isGlass() ? (
-    <LiquidToggle value={value} pressed={pressed} onDrag={onDrag} />
-  ) : (
-    <PlainToggle value={value} />
-  );
+export function Switch({ value, pressed = false, onDrag }: { value: boolean; pressed?: boolean; onDrag?: (next: boolean) => void }) {
+  return Platform.OS === 'web' && isGlass() ? <LiquidToggle value={value} pressed={pressed} onDrag={onDrag} /> : <PlainToggle value={value} />;
 }
 
 function PlainToggle({ value }: { value: boolean }) {
-  const web = Platform.OS === "web";
+  const web = Platform.OS === 'web';
   const [x] = useState(() => new Animated.Value(value ? 1 : 0));
   useEffect(() => {
     // Phones: Animated on the native thread. The web slides with a CSS transition instead, which the
@@ -65,7 +33,7 @@ function PlainToggle({ value }: { value: boolean }) {
   }, [value, x, web]);
   // The knob travels 18px toward the end: rightward in English, leftward in Persian.
   const travel = isRTL() ? -18 : 18;
-  const ease = "cubic-bezier(0.2, 0.7, 0.3, 1)";
+  const ease = 'cubic-bezier(0.2, 0.7, 0.3, 1)';
   const knobStyle = {
     width: 18,
     height: 18,
@@ -88,8 +56,7 @@ function PlainToggle({ value }: { value: boolean }) {
               transition: `background-color ${TOGGLE_MS}ms ease, box-shadow ${TOGGLE_MS}ms ease`,
             } as object)
           : null,
-      ]}
-    >
+      ]}>
       {web ? (
         <View
           style={[
@@ -134,8 +101,18 @@ const LENS_SCALE = 1.55;
 const LENS = { w: KNOB.w * LENS_SCALE, h: KNOB.h * LENS_SCALE };
 /** Let go while the knob still moves this fast (px per ms, over the last 80 ms) and it goes the way it was flicked. */
 const FLICK = { speed: 0.11, window: 80 };
-const node = (ref: { current: ViewInstance | null }) =>
-  ref.current as unknown as HTMLElement | null;
+const node = (ref: { current: ViewInstance | null }) => ref.current as unknown as HTMLElement | null;
+
+/**
+ * The knob's glass. A drop's shadow falls below it, but here only a 2px gap of track shows round the
+ * knob: a shadow that falls darkens just the gap under it and the knob looks as if it sits low. So
+ * the knob's shadow lies evenly all round it.
+ */
+function knobGlass(): object {
+  const glass = material('drop') as { boxShadow?: string };
+  if (!glass.boxShadow) return glass;
+  return { ...glass, boxShadow: glass.boxShadow.replace(/, 0 \d+px \d+px (rgba\([^)]*\))$/, ', 0 0 10px $1') };
+}
 
 type Drag = {
   id: number;
@@ -152,15 +129,7 @@ type Drag = {
  * The knob can be dragged or flicked across. Its springs write straight onto the nodes, frame by
  * frame, without a React render.
  */
-function LiquidToggle({
-  value,
-  pressed,
-  onDrag,
-}: {
-  value: boolean;
-  pressed: boolean;
-  onDrag?: (next: boolean) => void;
-}) {
+function LiquidToggle({ value, pressed, onDrag }: { value: boolean; pressed: boolean; onDrag?: (next: boolean) => void }) {
   const full = liquidFull();
   const rtl = isRTL();
   const track = useRef<ViewInstance>(null);
@@ -196,8 +165,7 @@ function LiquidToggle({
     s.pos.config = dragPos.current !== null ? SPRINGS.drag : SPRINGS.knob;
     s.pos.target = target;
     s.pos.step(dt);
-    const travelling =
-      dragPos.current === null && Math.abs(s.pos.value - target) > 0.08;
+    const travelling = dragPos.current === null && Math.abs(s.pos.value - target) > 0.08;
     s.press.target = live.current.pressed || held.current || travelling ? 1 : 0;
     s.press.step(dt);
     const done = s.pos.settled() && s.press.settled();
@@ -255,8 +223,7 @@ function LiquidToggle({
       const d = drag.current;
       if (!d || e.pointerId !== d.id) return;
       d.trail.push({ x: e.clientX, t: e.timeStamp });
-      while (d.trail.length > 2 && e.timeStamp - d.trail[0].t > FLICK.window)
-        d.trail.shift();
+      while (d.trail.length > 2 && e.timeStamp - d.trail[0].t > FLICK.window) d.trail.shift();
       const dx = (e.clientX - d.startX) * dir;
       if (!d.moved && Math.abs(dx) < 3) return;
       d.moved = true;
@@ -270,28 +237,23 @@ function LiquidToggle({
       held.current = false;
       const at = dragPos.current;
       dragPos.current = null;
-      if (d.moved && at !== null && e.type !== "pointercancel") {
+      if (d.moved && at !== null && e.type !== 'pointercancel') {
         const first = d.trail[0];
         const span = e.timeStamp - first.t;
-        const speed =
-          span > 0 && span <= FLICK.window * 2
-            ? ((e.clientX - first.x) * dir) / span
-            : 0;
-        live.current.onDrag?.(
-          Math.abs(speed) >= FLICK.speed ? speed > 0 : at > 0.5,
-        );
+        const speed = span > 0 && span <= FLICK.window * 2 ? ((e.clientX - first.x) * dir) / span : 0;
+        live.current.onDrag?.(Math.abs(speed) >= FLICK.speed ? speed > 0 : at > 0.5);
       }
       update();
     };
-    el.addEventListener("pointerdown", down);
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
+    el.addEventListener('pointerdown', down);
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', up);
+    el.addEventListener('pointercancel', up);
     return () => {
-      el.removeEventListener("pointerdown", down);
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", up);
+      el.removeEventListener('pointerdown', down);
+      el.removeEventListener('pointermove', move);
+      el.removeEventListener('pointerup', up);
+      el.removeEventListener('pointercancel', up);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rtl]);
@@ -307,14 +269,13 @@ function LiquidToggle({
           backgroundColor: colors.surfaceHighest,
         },
         glassControl(colors.surfaceHighest),
-        { touchAction: "none", cursor: "pointer" } as object,
-      ]}
-    >
+        { touchAction: 'none', cursor: 'pointer' } as object,
+      ]}>
       <View
         ref={fill}
         pointerEvents="none"
         style={{
-          position: "absolute",
+          position: 'absolute',
           left: 0,
           top: 0,
           right: 0,
@@ -328,14 +289,14 @@ function LiquidToggle({
         ref={knob}
         pointerEvents="none"
         style={{
-          position: "absolute",
+          position: 'absolute',
           left: 0,
           top: (TRACK_H - LENS.h) / 2,
           width: LENS.w,
           height: LENS.h,
           borderRadius: LENS.h / 2,
-          ...material("drop"),
-          ...({ willChange: "transform" } as object),
+          ...knobGlass(),
+          ...({ willChange: 'transform' } as object),
         }}
       />
     </View>
@@ -375,8 +336,8 @@ export function SwitchRow({
         onChange(!value);
       }}
       style={({ hovered }: any) => ({
-        flexDirection: "row",
-        alignItems: "center",
+        flexDirection: 'row',
+        alignItems: 'center',
         gap: 14,
         opacity: disabled ? 0.5 : 1,
         ...(framed
@@ -392,10 +353,9 @@ export function SwitchRow({
               marginHorizontal: -10,
               paddingVertical: 12,
               borderRadius: radius.md,
-              backgroundColor: hovered ? colors.surfaceHigh : "transparent",
+              backgroundColor: hovered ? colors.surfaceHigh : 'transparent',
             }),
-      })}
-    >
+      })}>
       {({ pressed }: { pressed: boolean }) => (
         <>
           <View style={{ flex: 1, gap: 2 }}>

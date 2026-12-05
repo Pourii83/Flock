@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { api } from '@/lib/api';
 import { isLocalUrl } from '@/lib/sealed-files';
@@ -7,6 +7,7 @@ import { getApiUrl } from '@/lib/config';
 import { t } from '@/lib/i18n';
 import { colors, radius } from '@/theme';
 import { T, Tooltip } from './ui';
+import { FlockLoader } from './loader';
 
 const SPEEDS = [1, 1.25, 1.5, 2] as const;
 
@@ -45,7 +46,7 @@ export function MediaVideo({ url, fit }: { url: string; fit: (w: number, h: numb
   const box = size ? fit(size.width, size.height) : null;
   return (
     <View style={{ alignItems: 'center', justifyContent: 'center', gap: 10 }}>
-      {(!src || !box) && <ActivityIndicator color={colors.amber} size="large" />}
+      {(!src || !box) && <FlockLoader color={colors.amber} />}
       {src && (
         <video
           ref={videoRef}

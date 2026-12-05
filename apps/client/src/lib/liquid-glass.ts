@@ -196,8 +196,11 @@ function makeFilter(key: string, kind: Kind, w: number, h: number, r: number) {
     holder.appendChild(svg);
     document.body.appendChild(holder);
   }
-  const { depth, bend, split } = bezel(kind, w, h);
+  const { depth, bend, split: wanted } = bezel(kind, w, h);
   const scale = bend * 2;
+  // The colours part by at most about a pixel either way: a wider split (it reached ~24px on a clear
+  // drop over the tab bar) paints red and green fringes around the glass and rainbow labels under it.
+  const split = wanted ? Math.min(wanted, 1.2 / scale) : 0;
   const map = displacementMap(w, h, r, depth, bend);
   const f = document.createElementNS(SVG_NS, 'filter');
   f.id = key;
@@ -214,7 +217,7 @@ function makeFilter(key: string, kind: Kind, w: number, h: number, r: number) {
   const image = `<feImage href="${map}" x="0" y="0" width="${w}" height="${h}" preserveAspectRatio="none" result="map"/>`;
   const shift = (s: number, result: string) =>
     `<feDisplacementMap in="SourceGraphic" in2="map" scale="${s.toFixed(2)}" xChannelSelector="R" yChannelSelector="G" result="${result}"/>`;
-  f.innerHTML = split
+  f.innerHTML = split > 0.004
     ? `${image}${shift(scale * (1 + split), 'dr')}${shift(scale, 'dg')}${shift(scale * (1 - split), 'db')}
        <feColorMatrix in="dr" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0" result="r"/>
        <feColorMatrix in="dg" type="matrix" values="0 0 0 0 0  0 1 0 0 0  0 0 0 0 0  0 0 0 1 0" result="g"/>

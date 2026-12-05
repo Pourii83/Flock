@@ -14,6 +14,7 @@ import { ensureDevice } from '@/lib/e2e';
 import { useAuth } from '@/state/auth';
 import { chatStore } from '@/state/chat-store';
 import { colors, material, radius } from '@/theme';
+import { FlockLoader } from '@/components/loader';
 
 /** New chat: pick one person for a direct chat, or start the New group flow. */
 export default function NewChatScreen() {
@@ -128,7 +129,7 @@ export default function NewChatScreen() {
               {t('Type at least {n} characters of a username to find someone.', { n: MIN_SEARCH })}
             </T>
           ) : people === null ? (
-            <ActivityIndicator color={colors.amberText} style={{ marginTop: 16 }} />
+            <FlockLoader color={colors.amberText} style={{ marginTop: 16 }} />
           ) : people.length === 0 ? (
             <T variant="body" color={colors.textMuted} style={{ textAlign: 'center', marginTop: 12 }}>
               {t('Nobody found with that name.')}

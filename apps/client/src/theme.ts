@@ -151,6 +151,8 @@ export const colors: Palette = { ...dark };
 export type ThemeStyle = 'classic' | 'glass' | 'telegram';
 const STYLE_KEY = 'flock.style';
 const SOLID_KEY = 'flock.glass.solid';
+/** The user chose see-through glass although the system asks for less transparency. */
+const IGNORE_SYSTEM_KEY = 'flock.glass.ignoreSystem';
 const GLASS_OPACITY_KEY = 'flock.glass.opacity';
 const GLASS_QUALITY_KEY = 'flock.glass.quality';
 export const DEFAULT_GLASS_OPACITY = 0.62;
@@ -163,6 +165,7 @@ export type GlassQuality = 'lite' | 'full';
 let look: ThemeStyle = 'classic';
 let userSolid = false;
 let systemSolid = false;
+let ignoreSystem = false;
 let glassOpacity = DEFAULT_GLASS_OPACITY;
 let glassQuality: GlassQuality = 'lite';
 const lookListeners = new Set<() => void>();
@@ -172,9 +175,12 @@ export const isTelegram = () => look === 'telegram';
 /** Themes whose desktop panes float as rounded sheets (Liquid Glass, Telegram Web). */
 export const floatsPanes = () => look === 'glass' || look === 'telegram';
 /** Liquid Glass with transparency turned down (by the user or the system). */
-export const glassIsSolid = () => userSolid || systemSolid;
+export const glassIsSolid = () => userSolid || (systemSolid && !ignoreSystem);
 export const getReduceTransparency = () => userSolid;
+/** The system asks for less transparency (whether or not the user overrode it in Flock). */
 export const systemReducesTransparency = () => systemSolid;
+/** Flock shows see-through glass anyway, by the user's choice. */
+export const overridesSystemTransparency = () => ignoreSystem;
 export const getGlassOpacity = () => glassOpacity;
 export const getGlassQuality = () => glassQuality;
 /** Full glass only on the web, and not when it is solid anyway. */
@@ -718,9 +724,22 @@ export async function setThemeStyle(next: ThemeStyle) {
 /** Liquid Glass: make every surface solid (for legibility), whatever the system says. */
 export async function setReduceTransparency(next: boolean) {
   userSolid = next;
+  // Asking for solid glass again also goes back to following the system.
+  if (next) ignoreSystem = false;
   applyTheme(mode);
   lookListeners.forEach((fn) => fn());
   await setItem(SOLID_KEY, next ? '1' : '0');
+  if (next) await setItem(IGNORE_SYSTEM_KEY, '0');
+}
+
+/** See-through glass although the system asks for less transparency (the user confirmed it). */
+export async function overrideSystemTransparency() {
+  ignoreSystem = true;
+  userSolid = false;
+  applyTheme(mode);
+  lookListeners.forEach((fn) => fn());
+  await setItem(IGNORE_SYSTEM_KEY, '1');
+  await setItem(SOLID_KEY, '0');
 }
 
 /** Liquid Glass: Lite (plain CSS, light on the GPU) or Full (refraction, moving light, springs). */
@@ -987,12 +1006,19 @@ export function applyTheme(next: ThemeMode) {
       /* Never drag images as browser ghost previews (avatars, chat photos, shared media). */
       img { -webkit-user-drag: none; user-drag: none; }
       /* Chat thread: the bar is not drawn, and while older messages sit above the viewport the top
-         edge fades out, so it reads as "there is more" instead of a hard cut. */
+         edge fades out, so it reads as "there is more" instead of a hard cut. Not on glass: a mask
+         makes Chromium paint the whole scrolled thread as one masked layer, and there the glass
+         bubbles above the newest ones lost their see-through look once the chat was scrolled up
+         (Flock Issues, Chrome and Brave). Glass floats its header over the thread anyway. */
       [data-chat-scroll] { scrollbar-width: none; -ms-overflow-style: none; }
       [data-chat-scroll]::-webkit-scrollbar { width: 0; height: 0; display: none; }
-      [data-chat-scroll][data-scrolled='1'] {
+      ${
+        glass
+          ? ''
+          : `[data-chat-scroll][data-scrolled='1'] {
         -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
         mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
+      }`
       }
       /* While a voice message records, nothing scrolls: not the page (the halo reaching past the edge used
          to let it slide sideways) and not the chat under the finger (user report). */
@@ -1093,6 +1119,7 @@ export async function loadTheme() {
   // PR #5 stored Flock as 'flock'.
   else if (savedStyle === 'flock') look = 'classic';
   userSolid = (await getItem(SOLID_KEY)) === '1';
+  ignoreSystem = (await getItem(IGNORE_SYSTEM_KEY)) === '1';
   const savedQuality = await getItem(GLASS_QUALITY_KEY);
   glassQuality = savedQuality === 'lite' || savedQuality === 'full' ? savedQuality : defaultGlassQuality();
   const savedOpacity = Number(await getItem(GLASS_OPACITY_KEY));

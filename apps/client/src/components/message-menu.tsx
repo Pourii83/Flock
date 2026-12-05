@@ -17,6 +17,7 @@ import { Avatar, ConversationAvatar } from './avatar';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
 import { EmojiPickerModal } from './emoji-picker';
 import { Button, Icon, IconButton, T, noOutline, persianFont } from './ui';
+import { FlockLoader } from './loader';
 
 /** Group/channel owners can delete other people's texts and files (the server checks the same). */
 export function canOwnerRemove(conversation: Conversation, message: Message) {
@@ -258,7 +259,7 @@ function MessageInfoDialog({ message, conversation, onClose }: { message: Messag
             <IconButton name="x" label={t('Close')} onPress={onClose} />
           </View>
           <ScrollView contentContainerStyle={{ paddingBottom: 12 }}>
-            {!info && !error && <ActivityIndicator color={colors.amberText} style={{ margin: 24 }} />}
+            {!info && !error && <FlockLoader color={colors.amberText} style={{ margin: 24 }} />}
             {!!error && (
               <T variant="bodySm" color={colors.danger} style={{ padding: 18 }}>
                 {error}

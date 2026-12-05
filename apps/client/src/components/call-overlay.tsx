@@ -2307,6 +2307,36 @@ function ScreenStage({
       ))}
     </ScrollView>
   );
+  /* The handle that hides or shows the people strip. On a wide screen it sits on the line between the
+      screen and the strip (the tester's sketch); with the strip hidden it waits at the window's edge;
+      on a phone it stays in the screen's corner above the strip. It stays while the controls auto-hide. */
+  const handle = (
+    <Tooltip
+      label={stripToggleLabel}
+      side="top"
+      style={{
+        position: 'absolute',
+        zIndex: 4,
+        ...(wide ? { end: fullWidth ? 8 : 10 + stripTile.width + 5 - 14, top: '50%', marginTop: -24 } : { bottom: 10, end: 12 }),
+      }}>
+      <Pressable
+        onPress={onToggleFullWidth}
+        accessibilityRole="button"
+        accessibilityLabel={stripToggleLabel}
+        hitSlop={8}
+        style={({ pressed, hovered }: any) => ({
+          ...(wide ? { width: 28, height: 48 } : { width: 44, height: 30 }),
+          borderRadius: radius.pill,
+          backgroundColor: pressed || hovered ? colors.surfaceHighest : colors.glass,
+          borderWidth: 1,
+          borderColor: colors.hairline,
+          alignItems: 'center',
+          justifyContent: 'center',
+        })}>
+        <Icon name={stripIcon} size={16} color="#fff" />
+      </Pressable>
+    </Tooltip>
+  );
   return (
     <Animated.View style={[{ flex: 1, minHeight: 0, flexDirection: wide && !fullWidth ? 'row' : 'column', paddingHorizontal: fullWidth ? 0 : 10, gap: fullWidth ? 0 : 10 }, padStyle]}>
       <View style={{ flex: 1, minWidth: 0, minHeight: 0, borderRadius: fullWidth ? 0 : radius.lg, overflow: 'hidden', backgroundColor: '#05070A', borderWidth: fullWidth ? 0 : 2, borderColor: ownerSpeaking ? colors.amber : colors.hairline }}>
@@ -2316,29 +2346,10 @@ function ScreenStage({
             {t('{name} is sharing', { name: ownerName })}
           </T>
         </View>
-        {/* Edge handle on the screen border: collapses or restores the participants strip even while controls auto-hide. */}
-        <Tooltip label={stripToggleLabel} side="top">
-          <Pressable
-            onPress={onToggleFullWidth}
-            accessibilityRole="button"
-            accessibilityLabel={stripToggleLabel}
-            hitSlop={8}
-            style={({ pressed, hovered }: any) => ({
-              position: 'absolute',
-              ...(wide ? { end: 8, top: '50%', marginTop: -22, width: 26, height: 44 } : { bottom: 10, end: 12, width: 42, height: 28 }),
-              borderRadius: radius.pill,
-              backgroundColor: pressed || hovered ? colors.surfaceHighest : colors.glass,
-              borderWidth: 1,
-              borderColor: colors.hairline,
-              alignItems: 'center',
-              justifyContent: 'center',
-              zIndex: 4,
-            })}>
-            <Icon name={stripIcon} size={16} color="#fff" />
-          </Pressable>
-        </Tooltip>
+        {!wide && handle}
       </View>
       {strip}
+      {wide && handle}
     </Animated.View>
   );
 }

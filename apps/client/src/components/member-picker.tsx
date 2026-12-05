@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, FlatList, Pressable, View } from 'react-native';
+import { FlatList, Pressable, View } from 'react-native';
 
 import { api } from '@/lib/api';
 import { t } from '@/lib/i18n';
@@ -7,6 +7,7 @@ import type { User } from '@/lib/types';
 import { colors, radius } from '@/theme';
 import { Avatar } from './avatar';
 import { Icon, SearchBar, T } from './ui';
+import { FlockLoader } from './loader';
 
 /** The server's directory search answers only queries at least this long. */
 export const MIN_SEARCH = 3;
@@ -141,7 +142,7 @@ export function MemberPicker({
         contentContainerStyle={{ gap: 4, paddingBottom: 12 }}
         ListEmptyComponent={
           people === null ? (
-            <ActivityIndicator color={colors.amberText} style={{ marginTop: 24 }} />
+            <FlockLoader color={colors.amberText} style={{ marginTop: 24 }} />
           ) : (
             <T variant="body" color={colors.textMuted} style={{ textAlign: 'center', marginTop: 24 }}>
               {query ? t('Nobody found with that name.') : t('Search by username to add someone new.')}

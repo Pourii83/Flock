@@ -2,9 +2,10 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Platform, View, useWindowDimensions } from 'react-native';
 
+import { confirm } from '@/lib/confirm';
 import { num, t } from '@/lib/i18n';
 import { markRemount } from '@/lib/settings-scroll';
-import { colors, getAccent, getGlassOpacity, getGlassQuality, getReduceTransparency, setGlassQuality, type GlassQuality, getThemeMode, getThemeStyle, radius, setGlassOpacity, setReduceTransparency, setThemeStyle, systemReducesTransparency, type ThemeStyle, wallpaper, wallpaperImage } from '@/theme';
+import { colors, getAccent, getGlassOpacity, getGlassQuality, getReduceTransparency, overridesSystemTransparency, overrideSystemTransparency, setGlassQuality, type GlassQuality, getThemeMode, getThemeStyle, radius, setGlassOpacity, setReduceTransparency, setThemeStyle, systemReducesTransparency, type ThemeStyle, wallpaper, wallpaperImage } from '@/theme';
 import { ChoiceCard, RadioList, Slider, SwitchRow } from './controls';
 import { Icon, T, type IconName } from './ui';
 
@@ -145,9 +146,10 @@ export function StylePicker() {
   const [value, setValue] = useState(getThemeStyle());
   const [solid, setSolid] = useState(getReduceTransparency());
   const [opacity, setOpacity] = useState(getGlassOpacity());
-  const [systemError, setSystemError] = useState(false);
   const compact = useWindowDimensions().width < 520;
-  const forced = systemReducesTransparency();
+  // The system asks for less transparency and the user hasn't chosen glass anyway.
+  const [overridden, setOverridden] = useState(overridesSystemTransparency());
+  const forced = systemReducesTransparency() && !overridden;
   const MIN_OPACITY = 0.25;
   const MAX_OPACITY = 0.9;
   const sliderVal = Math.max(0, Math.min(1, (opacity - MIN_OPACITY) / (MAX_OPACITY - MIN_OPACITY)));
@@ -223,28 +225,34 @@ export function StylePicker() {
             description={
               forced
                 ? t('Your device asks for less transparency, so glass is solid.')
-                : t('Solid glass instead of see-through, for easier reading.')
+                : overridden && !solid
+                  ? t('Your device asks for less transparency; Flock shows see-through glass anyway.')
+                  : t('Solid glass instead of see-through, for easier reading.')
             }
             value={solid || forced}
-            onChange={(next) => {
-              if (forced) {
-                setSystemError(true);
+            onChange={async (next) => {
+              if (forced && !next) {
+                // The system's setting wins unless the user says otherwise (Flock Issues): ask, instead
+                // of a red notice that only pointed at the OS settings.
+                const ok = await confirm(
+                  t('Transparency is off in your system'),
+                  t('Your system has transparency effects turned off (Windows: Transparency effects; macOS and iOS: Reduce transparency), so Flock shows solid glass. You can turn see-through glass on for Flock only; your system setting stays as it is.'),
+                  t('Use transparency in Flock'),
+                  t('Cancel'),
+                  'primary',
+                );
+                if (!ok) return;
+                setOverridden(true);
+                setSolid(false);
+                setTimeout(() => repaint(() => overrideSystemTransparency()), 230);
                 return;
               }
-              setSystemError(false);
+              if (next) setOverridden(false);
               // The knob slides first; then the app repaints and cross-fades into the new glass.
               setSolid(next);
               setTimeout(() => repaint(() => setReduceTransparency(next)), 230);
             }}
           />
-          {forced && systemError && (
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10, padding: 12, borderRadius: radius.lg, backgroundColor: colors.dangerTint, borderWidth: 1, borderColor: colors.danger }}>
-              <Icon name="alert-circle" size={16} color={colors.danger} />
-              <T variant="bodySm" color={colors.danger} style={{ flex: 1 }}>
-                {t('Cannot change transparency here because your system has transparency effects disabled (Windows Transparency effects / Reduce transparency). Turn transparency on in your OS settings to toggle this.')}
-              </T>
-            </View>
-          )}
           {!solid && !forced && (
             <View style={{ gap: 6, padding: 12, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.well }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>

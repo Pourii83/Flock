@@ -1,10 +1,11 @@
 import { getSwipeLoop } from '@/lib/chat-prefs';
+import { SLIDE_DISTANCE, SLIDE_SPRING, slideIn, slideOpacity, slideSide } from '@/lib/page-slide';
 import { compareConversations } from '@/lib/conversation-order';
 import { router } from 'expo-router';
 import { Children, cloneElement, isValidElement, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { ActivityIndicator, Animated, Easing, FlatList, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, FlatList, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ContextMenu, type ContextMenuItem } from '@/components/context-menu';
 import { ChangelogModal, UpdateBanner } from '@/components/update-banner';
@@ -24,6 +25,7 @@ import { VideoThumb } from './video-thumb';
 import { VoiceBar } from './voice-bar';
 import { MobileHeader } from './shell';
 import { t, num, isRTL } from '@/lib/i18n';
+import { FlockLoader } from './loader';
 
 type Filter = 'all' | 'unread' | 'people' | 'groups' | 'channels';
 /** The filters in tab order (a swipe steps through them). */
@@ -838,34 +840,40 @@ export function ChatList({
     </>
   );
 
-  // Phones: interactive sideways swipe over the list smoothly shifts out and slides in the adjacent filter.
+  // Phones: the list follows a sideways swipe; let go past the line (or with a flick) and the next
+  // filter's list takes its place at once, coming in from the side the finger came from and springing
+  // home with the finger's speed. One motion, and a swipe either way is the other's mirror (the old
+  // slide-out, swap, slide-in had the list re-render mid-motion and stutter). A tapped chip slides
+  // the same way (pickFilter).
   const [swipe] = useState(() => {
     let cur = { filter, width };
+    const back = (velocity = 0) => {
+      swipeX.stopAnimation();
+      Animated.spring(swipeX, { toValue: 0, velocity, ...SLIDE_SPRING, useNativeDriver: false }).start();
+    };
     const responder = PanResponder.create({
       // Only a clearly sideways move: vertical scrolling and taps stay with the list.
-      onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dx) > 20 && Math.abs(g.dx) > Math.abs(g.dy) * 1.8,
+      onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
+      onPanResponderGrant: () => swipeX.stopAnimation(),
       onPanResponderMove: (_e, g) => {
+        // Counted from where the swipe was claimed, so the list doesn't jump by the claim distance.
+        const dx = g.dx - Math.sign(g.dx) * 14;
         const canStep = nextFilter(cur.filter, g.dx) !== cur.filter;
-        swipeX.setValue(canStep ? g.dx : g.dx * 0.22);
+        swipeX.setValue(canStep ? dx : dx * 0.22);
       },
       onPanResponderRelease: (_e, g) => {
         const target = nextFilter(cur.filter, g.dx);
-        const committed = (Math.abs(g.dx) > 56 || Math.abs(g.vx) > 0.5) && target !== cur.filter;
-        if (!committed) {
-          Animated.spring(swipeX, { toValue: 0, useNativeDriver: false, tension: 190, friction: 22 }).start();
-          return;
-        }
         const w = Math.max(240, cur.width);
-        const exitX = g.dx > 0 ? w * 0.45 : -w * 0.45;
-        Animated.timing(swipeX, { toValue: exitX, duration: 105, easing: Easing.in(Easing.cubic), useNativeDriver: false }).start(() => {
-          setFilter(target);
-          swipeX.setValue(g.dx > 0 ? -w * 0.28 : w * 0.28);
-          Animated.timing(swipeX, { toValue: 0, duration: 170, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
-        });
+        const committed = (Math.abs(g.dx) > w * 0.18 || (Math.abs(g.vx) > 0.35 && Math.sign(g.vx) === Math.sign(g.dx))) && target !== cur.filter;
+        if (!committed) return back(g.vx);
+        cur = { ...cur, filter: target };
+        setFilter(target);
+        // The new list starts as far out on the other side as the old one had come, at least a slide's
+        // distance, and keeps the flick's speed on its way home.
+        const from = -Math.sign(g.dx) * Math.max(w * SLIDE_DISTANCE, w * 0.5 - Math.abs(g.dx) * 0.5);
+        slideIn(swipeX, from, g.vx);
       },
-      onPanResponderTerminate: () => {
-        Animated.spring(swipeX, { toValue: 0, useNativeDriver: false, tension: 190, friction: 22 }).start();
-      },
+      onPanResponderTerminate: () => back(),
       onPanResponderTerminationRequest: () => false,
     });
     return {
@@ -879,13 +887,20 @@ export function ChatList({
     swipe.setLatest({ filter, width });
   }, [swipe, filter, width]);
 
+  // A tapped filter: on phones its list slides in like a swiped one, from the side its chip lies on.
+  const pickFilter = (next: Filter) => {
+    if (next === filter) return;
+    setFilter(next);
+    if (!desktop) slideIn(swipeX, slideSide(FILTERS.indexOf(next) > FILTERS.indexOf(filter)) * Math.max(240, width) * SLIDE_DISTANCE);
+  };
+
   const chips = (
     <ChipRow desktop={desktop} activeIndex={FILTERS.indexOf(filter)}>
-      <Chip label={t('All')} count={all.length} active={filter === 'all'} onPress={() => setFilter('all')} />
-      <Chip label={t('Unread')} dot={unreadCount > 0} active={filter === 'unread'} onPress={() => setFilter('unread')} />
-      <Chip label={t('People')} count={peopleCount} active={filter === 'people'} onPress={() => setFilter('people')} />
-      <Chip label={t('Groups')} count={groupCount} active={filter === 'groups'} onPress={() => setFilter('groups')} />
-      <Chip label={t('Channels')} count={channelCount} active={filter === 'channels'} onPress={() => setFilter('channels')} />
+      <Chip label={t('All')} count={all.length} active={filter === 'all'} onPress={() => pickFilter('all')} />
+      <Chip label={t('Unread')} dot={unreadCount > 0} active={filter === 'unread'} onPress={() => pickFilter('unread')} />
+      <Chip label={t('People')} count={peopleCount} active={filter === 'people'} onPress={() => pickFilter('people')} />
+      <Chip label={t('Groups')} count={groupCount} active={filter === 'groups'} onPress={() => pickFilter('groups')} />
+      <Chip label={t('Channels')} count={channelCount} active={filter === 'channels'} onPress={() => pickFilter('channels')} />
     </ChipRow>
   );
 
@@ -949,10 +964,7 @@ export function ChatList({
     </View>
   );
 
-  const swipeWidth = Math.max(240, width);
-  const swipeOpacity = desktop
-    ? 1
-    : swipeX.interpolate({ inputRange: [-swipeWidth * 0.5, 0, swipeWidth * 0.5], outputRange: [0.45, 1, 0.45], extrapolate: 'clamp' });
+  const swipeOpacity = desktop ? 1 : slideOpacity(swipeX, Math.max(240, width));
 
   return (
     <View style={{ flex: 1 }}>
@@ -994,7 +1006,7 @@ export function ChatList({
             )}
             ListEmptyComponent={
               !loaded ? (
-                <ActivityIndicator color={colors.amberText} style={{ marginTop: 40 }} />
+                <FlockLoader color={colors.amberText} style={{ marginTop: 40 }} />
               ) : (
                 <View style={{ alignItems: 'center', gap: 12, paddingVertical: 48, paddingHorizontal: 24 }}>
                   <Icon name={query ? 'search' : 'message-circle'} size={32} color={colors.textDim} />

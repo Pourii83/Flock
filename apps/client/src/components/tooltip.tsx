@@ -7,7 +7,7 @@ export function Tooltip({
 }: {
   label: string;
   children: ReactNode;
-  side?: 'top' | 'bottom';
+  side?: 'top' | 'bottom' | 'end';
   delay?: number;
   style?: StyleProp<ViewStyle>;
 }) {

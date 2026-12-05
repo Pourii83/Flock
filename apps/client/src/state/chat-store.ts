@@ -395,6 +395,10 @@ class ChatStore {
       this.updateMessage(m);
       return;
     }
+    // Older than everything loaded while there is more history: it would sit alone above a hole, and
+    // the next page would be fetched from it, so the messages in between never showed (a pinned
+    // message far back did this: scrolling up skipped whole days). Paging brings it in in order.
+    if (list.length && m.createdAt < list[0]!.createdAt && this.state.hasMore[m.conversationId]) return;
     const at = list.findIndex((existing) => existing.createdAt > m.createdAt);
     const next = at < 0 ? [...list, m] : [...list.slice(0, at), m, ...list.slice(at)];
     this.set((s) => ({ messages: { ...s.messages, [m.conversationId]: next } }));

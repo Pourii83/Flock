@@ -2,7 +2,7 @@ import * as Clipboard from 'expo-clipboard';
 import * as ExpoCrypto from 'expo-crypto';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
 
 import { Segmented, SwitchRow } from '@/components/controls';
 import { ModalFrame } from '@/components/modal-frame';
@@ -12,6 +12,7 @@ import { DEFAULT_REPO, setBranding } from '@/lib/brand';
 import { num, t } from '@/lib/i18n';
 import { useAuth } from '@/state/auth';
 import { colors, radius } from '@/theme';
+import { FlockLoader } from '@/components/loader';
 
 /** The panel's numbers refresh on their own this often (paused while the tab is in the background). */
 const REFRESH_MS = 3_000;
@@ -115,7 +116,7 @@ function Dashboard({ twoColumns }: { twoColumns: boolean }) {
     return () => clearInterval(id);
   }, []);
 
-  if (!usage) return error ? <T color={colors.danger}>{error}</T> : <ActivityIndicator color={colors.amber} />;
+  if (!usage) return error ? <T color={colors.danger}>{error}</T> : <FlockLoader color={colors.amber} />;
   const c = usage.counts;
   const ago = Math.max(0, Math.round((now - updatedAt) / 1000));
   const stale = !!error || ago > (REFRESH_MS / 1000) * 3;

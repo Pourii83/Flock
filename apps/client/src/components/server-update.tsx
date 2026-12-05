@@ -9,6 +9,7 @@ import { t } from '@/lib/i18n';
 import { useAuth } from '@/state/auth';
 import { colors, material, radius } from '@/theme';
 import { Icon, T, Tooltip } from './ui';
+import { FlockLoader } from './loader';
 
 const POLL_MS = 10 * 60 * 1000;
 const pollMs = 3000;
@@ -155,7 +156,7 @@ export function ServerUpdateButton({ variant }: { variant: 'rail' | 'header' }) 
 
             {phase === 'updating' ? (
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 10 }}>
-                <ActivityIndicator color={colors.amberText} />
+                <FlockLoader size={30} color={colors.amberText} style={{ alignSelf: 'auto' }} />
                 <T variant="body" color={colors.textMuted} style={{ flex: 1 }}>
                   {t('Updating the server to v{version}. It restarts in a moment.', { version: latest })}
                 </T>

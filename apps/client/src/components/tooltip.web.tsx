@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from '
 import { createPortal as portal } from 'react-dom';
 import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { isRTL } from '@/lib/i18n';
 import { colors, fonts, material, radius } from '@/theme';
 
 export function Tooltip({
@@ -18,8 +19,11 @@ export function Tooltip({
 }: {
   label: string;
   children: ReactNode;
-  /** Where the label appears relative to the control. */
-  side?: 'top' | 'bottom';
+  /**
+   * Where the label appears relative to the control: above, below, or beside it on its end side
+   * (right in English, left in Persian), for the side rail.
+   */
+  side?: 'top' | 'bottom' | 'end';
   delay?: number;
   style?: StyleProp<ViewStyle>;
 }) {
@@ -27,7 +31,7 @@ export function Tooltip({
   const [open, setOpen] = useState(false);
   const anchor = useRef<ComponentRef<typeof View>>(null);
   const createPortal = portal as (node: ReactNode, container: Element) => ReactNode;
-  const [rect, setRect] = useState<{ x: number; top: number; bottom: number; side: 'top' | 'bottom' } | null>(null);
+  const [rect, setRect] = useState<{ left: number; right: number; top: number; bottom: number; side: 'top' | 'bottom' | 'end' } | null>(null);
 
   const clear = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -44,8 +48,8 @@ export function Tooltip({
       // so the label is never cut off.
       const above = box.top >= ROOM;
       const below = window.innerHeight - box.bottom >= ROOM;
-      const placed = side === 'top' ? (above || !below ? 'top' : 'bottom') : below || !above ? 'bottom' : 'top';
-      setRect({ x: box.left + box.width / 2, top: box.top, bottom: box.bottom, side: placed });
+      const placed = side === 'end' ? 'end' : side === 'top' ? (above || !below ? 'top' : 'bottom') : below || !above ? 'bottom' : 'top';
+      setRect({ left: box.left, right: box.right, top: box.top, bottom: box.bottom, side: placed });
       setOpen(true);
     }, delay);
   };
@@ -69,20 +73,12 @@ export function Tooltip({
       {...({ onMouseEnter: show, onMouseLeave: hide, onPointerDown: hide } as object)}>
       {children}
       {open && !!label && !!rect && typeof document !== 'undefined' && createPortal(
-        <View
-          pointerEvents="none"
-          style={{
-            position: 'fixed' as 'absolute',
-            // A fixed-width row centered on the control, kept inside the window.
-            left: Math.max(4, Math.min(rect.x - 130, window.innerWidth - 264)),
-            width: 260,
-            alignItems: rect.x - 130 < 4 ? 'flex-start' : rect.x + 130 > window.innerWidth - 4 ? 'flex-end' : 'center',
-            zIndex: 100000,
-            ...(rect.side === 'top' ? { bottom: window.innerHeight - rect.top + 6 } : { top: rect.bottom + 6 }),
-          }}>
+        // Placed by a plain element in window coordinates: react-native-web swaps left and right in
+        // Persian, which sent the label to the far side of the window (Flock Issues).
+        <div style={place(rect)}>
           <View
             style={{
-              maxWidth: 260,
+              maxWidth: WIDTH,
               backgroundColor: colors.panel,
               ...material('float'),
               borderWidth: 1,
@@ -96,7 +92,7 @@ export function Tooltip({
               {label}
             </Text>
           </View>
-        </View>,
+        </div>,
         document.body,
       )}
     </View>
@@ -115,6 +111,36 @@ function canHover() {
 
 /** Space a two-line label needs beside its control (bubble height + gap). */
 const ROOM = 52;
+/** The widest a label gets. */
+const WIDTH = 260;
+const GAP = 6;
+
+/**
+ * The label's box in window coordinates. Above or below: a row as wide as the widest label, centred
+ * on the control and kept inside the window. Beside: a row starting just past the control's end edge,
+ * vertically centred on it.
+ */
+function place(r: { left: number; right: number; top: number; bottom: number; side: 'top' | 'bottom' | 'end' }): Record<string, string | number> {
+  const base = { position: 'fixed', zIndex: 100000, pointerEvents: 'none', display: 'flex', width: WIDTH, direction: 'ltr' };
+  if (r.side === 'end') {
+    const toLeft = isRTL();
+    return {
+      ...base,
+      top: (r.top + r.bottom) / 2,
+      transform: 'translateY(-50%)',
+      left: toLeft ? Math.max(4, r.left - GAP - WIDTH) : Math.min(r.right + GAP, window.innerWidth - WIDTH - 4),
+      justifyContent: toLeft ? 'flex-end' : 'flex-start',
+    };
+  }
+  const x = (r.left + r.right) / 2;
+  const left = Math.max(4, Math.min(x - WIDTH / 2, window.innerWidth - WIDTH - 4));
+  return {
+    ...base,
+    left,
+    justifyContent: x - WIDTH / 2 < 4 ? 'flex-start' : x + WIDTH / 2 > window.innerWidth - 4 ? 'flex-end' : 'center',
+    ...(r.side === 'top' ? { bottom: window.innerHeight - r.top + GAP } : { top: r.bottom + GAP }),
+  };
+}
 
 const styles = {
   shadow: { shadowColor: '#000', shadowOpacity: 0.35, shadowRadius: 12, shadowOffset: { width: 0, height: 6 }, elevation: 8 },

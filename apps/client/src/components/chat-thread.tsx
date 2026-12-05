@@ -57,6 +57,7 @@ import { Button, contentDirection, Icon, IconButton, PushPin, SearchBar, Tooltip
 import { VoiceBar } from './voice-bar';
 import { t, num, isRTL } from '@/lib/i18n';
 import Svg, { Path } from 'react-native-svg';
+import { FlockLoader } from './loader';
 
 type Row =
   | { type: 'message'; message: Message; first: boolean; last: boolean }
@@ -91,6 +92,12 @@ function buildRows(messages: Message[]): Row[] {
  * another chat and back returns to the same place instead of jumping to the bottom (user request).
  */
 const savedScroll = new Map<string, number>();
+
+/** Web: notes carry their message's id like bubbles do, so a jump can find them on the page. */
+const noteId = (id: string) => (Platform.OS === 'web' ? ({ dataSet: { messageId: id } } as object) : {});
+
+/** A browser on an Android phone (Chrome, Brave…), where the page's spellcheck popup hides the keyboard. */
+const ANDROID_BROWSER = Platform.OS === 'web' && typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
 
 /** The desktop app's bridge (Electron preload); absent in a browser and on phones. */
 function desktopBridge() {
@@ -138,6 +145,10 @@ export function ChatThread({
   // Telegram Web floats its composer over the wallpaper too.
   const floatDock = (isGlass() || isTelegram()) && Platform.OS === 'web';
   const floatHeader = flat && !desktop;
+  // Liquid Glass (web): the pinned message and the search float over the thread too, so the messages
+  // pass behind them instead of stopping at a filled band under the header (Flock Issues).
+  const floatTop = isGlass() && Platform.OS === 'web' && !flat;
+  const [pinnedHeight, setPinnedHeight] = useState(0);
   const [dockHeight, setDockHeight] = useState(0);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [privacyShield, setPrivacyShield] = useState(false);
@@ -146,6 +157,8 @@ export function ChatThread({
   const [highlightQuote, setHighlightQuote] = useState<string | null>(null);
   // A jump waits for the list to render the message it just paged in (it used to take two taps).
   const [pendingJump, setPendingJump] = useState<string | null>(null);
+  // Web: while a jump walks through history the list draws its rows in big batches, not ten at a time.
+  const [racing, setRacing] = useState(false);
   const [actionError, setActionError] = useState('');
   const [loadError, setLoadError] = useState(false);
   // Mobile multi-select: long-press a bubble to select it, then use the bar that replaces the header.
@@ -157,7 +170,12 @@ export function ChatThread({
   const scrollOffset = useRef(0);
   const jumpOrigin = useRef<number | null>(null);
   const restoredScroll = useRef(false);
-  const timers = useRef<{ highlight?: ReturnType<typeof setTimeout>; error?: ReturnType<typeof setTimeout>; settle?: ReturnType<typeof setTimeout>[] }>({});
+  const timers = useRef<{
+    highlight?: ReturnType<typeof setTimeout>;
+    error?: ReturnType<typeof setTimeout>;
+    settle?: ReturnType<typeof setTimeout>[];
+    walk?: ReturnType<typeof setTimeout>;
+  }>({});
 
   // Parents key this component by conversationId, so local state resets on switch.
   useEffect(() => {
@@ -273,11 +291,16 @@ export function ChatThread({
   // handle middle-click drag here so pulling up scrolls up and pulling down scrolls down naturally.
   useEffect(() => {
     if (Platform.OS !== 'web' || !desktop || typeof window === 'undefined' || typeof document === 'undefined') return;
-    let active: { scroller: HTMLElement; originY: number; curY: number; moved: boolean; raf: number } | null = null;
+    let active: { scroller: HTMLElement; originY: number; curY: number; moved: boolean; raf: number; layer: HTMLDivElement } | null = null;
+    // While it scrolls, a layer over the whole window carries the scroll cursor (on body alone, the
+    // bubbles' and links' own cursors won over it) and the round mark where the press began, like the
+    // browser's own middle-click scrolling.
+    const MARK =
+      '<svg width="28" height="28" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg"><circle cx="14" cy="14" r="12.5" fill="rgba(255,255,255,0.92)" stroke="rgba(0,0,0,0.55)"/><path d="M14 5l4 5h-8zM14 23l-4-5h8z" fill="#222"/><circle cx="14" cy="14" r="1.6" fill="#222"/></svg>';
     const stop = () => {
       if (!active) return;
       cancelAnimationFrame(active.raf);
-      document.body.style.cursor = '';
+      active.layer.remove();
       active = null;
     };
     const tick = () => {
@@ -286,6 +309,7 @@ export function ChatThread({
       if (Math.abs(dy) > 8) {
         active.scroller.scrollTop -= dy * 0.22;
       }
+      active.layer.style.cursor = dy > 8 ? 's-resize' : dy < -8 ? 'n-resize' : 'ns-resize';
       active.raf = requestAnimationFrame(tick);
     };
     const onMouseDown = (e: MouseEvent) => {
@@ -298,8 +322,15 @@ export function ChatThread({
       const scroller = (e.target as HTMLElement | null)?.closest?.('[data-chat-scroll]') as HTMLElement | null;
       if (!scroller) return;
       e.preventDefault();
-      document.body.style.cursor = 'ns-resize';
-      active = { scroller, originY: e.clientY, curY: e.clientY, moved: false, raf: 0 };
+      const layer = document.createElement('div');
+      layer.setAttribute('aria-hidden', 'true');
+      layer.style.cssText = 'position:fixed;inset:0;z-index:2147483647;cursor:ns-resize;background:transparent';
+      const mark = document.createElement('div');
+      mark.style.cssText = `position:absolute;left:${e.clientX - 14}px;top:${e.clientY - 14}px;width:28px;height:28px;pointer-events:none`;
+      mark.innerHTML = MARK;
+      layer.appendChild(mark);
+      document.body.appendChild(layer);
+      active = { scroller, originY: e.clientY, curY: e.clientY, moved: false, raf: 0, layer };
       active.raf = requestAnimationFrame(tick);
     };
     const onMouseMove = (e: MouseEvent) => {
@@ -452,10 +483,6 @@ export function ChatThread({
     setHighlightId(messageId);
     setHighlightQuote(quote ?? null);
     clearTimeout(timers.current.highlight);
-    timers.current.highlight = setTimeout(() => {
-      setHighlightId(null);
-      setHighlightQuote(null);
-    }, 3200);
     setPendingJump(messageId);
   };
 
@@ -478,22 +505,86 @@ export function ChatThread({
   // the list on a later render, and scrolling before that missed (user report).
   useEffect(() => {
     if (!pendingJump) return;
-    const index = rows.findIndex((row) => row.type === 'message' && row.message.id === pendingJump);
+    // Any row that holds the message: the first one of a day is often a note ("… created the group",
+    // a call), and looking only at chat bubbles left such a jump waiting for ever, so "Jump to start
+    // of …" stopped going further up (Flock Issues).
+    const index = rows.findIndex((row) => row.type !== 'day' && row.message.id === pendingJump);
     if (index < 0) return;
     const target = pendingJump;
+    const web = Platform.OS === 'web' && typeof document !== 'undefined';
+    const onPage = () => (web ? (document.querySelector(`[data-message-id="${target}"]`) as HTMLElement | null) : null);
+    const indexOf = (id: string | undefined) => rowsRef.current.findIndex((row) => row.type !== 'day' && row.message.id === id);
+    // Web: the list's own aim uses estimated heights and lands short when hundreds of rows lie in
+    // between, and the target isn't drawn there, so aiming again lands in the same place. Step
+    // toward it a few screens at a time until it is drawn, then glide it to the middle.
+    // One walk at a time, on its own timer: the list reports a scroll it is told to make as the start
+    // of a drag, which cancels the settle timers.
+    let walking = false;
+    // The glow starts once the message is reached (paging and walking far history can take a
+    // while), lasts long enough for the eye to find it, then fades.
+    let glowing = false;
+    const glow = () => {
+      if (glowing) return;
+      glowing = true;
+      clearTimeout(timers.current.highlight);
+      timers.current.highlight = setTimeout(() => {
+        setHighlightId(null);
+        setHighlightQuote(null);
+      }, 2600);
+    };
+    // Centre a drawn row: glide when it is near, land at once when it is screens away (a long smooth
+    // scroll through rows still being drawn gets cut short), then check it stayed and correct.
+    const land = (el: HTMLElement, checks: number) => {
+      const box = el.getBoundingClientRect();
+      const off = box.top + box.height / 2 - window.innerHeight / 2;
+      if (Math.abs(off) > 40) el.scrollIntoView({ block: 'center', behavior: Math.abs(off) > window.innerHeight * 1.5 ? 'auto' : 'smooth' });
+      glow();
+      if (checks > 0) timers.current.walk = setTimeout(() => (onPage() ? land(onPage()!, checks - 1) : undefined), 450);
+    };
+    const walk = (left: number) => {
+      walking = false;
+      clearTimeout(timers.current.walk);
+      setRacing(false);
+      const drawn = onPage();
+      if (drawn) return land(drawn, 3);
+      const node = (listRef.current as unknown as { getScrollableNode?: () => HTMLElement } | null)?.getScrollableNode?.();
+      const at = indexOf(target);
+      // Given up (or nothing to walk): the glow must still fade.
+      if (!node || at < 0 || left <= 0) return glow();
+      const shown = Array.from(node.querySelectorAll<HTMLElement>('[data-message-id]'))
+        .map((el) => indexOf(el.dataset.messageId))
+        .filter((i) => i >= 0);
+      if (!shown.length) return glow();
+      // The list is inverted: older rows (higher indexes) lie further down its scroll. It draws the
+      // next rows only when it hears a scroll, so at the end of what it has drawn a step that can't
+      // move nudges back a pixel instead, and the next step goes on.
+      const way = at > Math.max(...shown) ? 1 : -1;
+      const before = node.scrollTop;
+      node.scrollTop = before + way * node.clientHeight * 3;
+      if (Math.abs(node.scrollTop - before) < 1) node.scrollTop = before - way;
+      walking = true;
+      setRacing(true);
+      timers.current.walk = setTimeout(() => walk(left - 1), 70);
+    };
     const scrollTo = (animated: boolean) => {
-      const at = rowsRef.current.findIndex((row) => row.type === 'message' && row.message.id === target);
+      const at = indexOf(target);
       if (at < 0) return;
+      // Once the row is drawn its real place is known: go straight there.
+      const drawn = onPage();
+      if (drawn) {
+        if (!walking) land(drawn, 2);
+        return;
+      }
+      if (!web) glow();
+      if (walking) return;
       try {
-        listRef.current?.scrollToIndex({ index: at, viewPosition: 0.5, animated });
+        listRef.current?.scrollToIndex({ index: at, viewPosition: 0.5, animated: web ? false : animated });
       } catch {
         // Variable-height rows can't always be located; onScrollToIndexFailed takes it from here.
       }
-      if (Platform.OS === 'web' && typeof document !== 'undefined') {
-        requestAnimationFrame(() => {
-          const el = document.querySelector(`[data-message-id="${target}"]`) as HTMLElement | null;
-          el?.scrollIntoView({ block: 'center', behavior: animated ? 'smooth' : 'auto' });
-        });
+      if (web) {
+        walking = true;
+        requestAnimationFrame(() => walk(120));
       }
     };
     const id = setTimeout(() => {
@@ -501,14 +592,20 @@ export function ChatThread({
       scrollRetry.current = 0;
       scrollTo(true);
       // A far jump lands on estimated row heights; once the rows around the target are drawn their real
-      // heights are known, so aim again (twice) to settle exactly on it (user report: replies and quotes
+      // heights are known, so aim again to settle exactly on it (user report: replies and quotes
       // sometimes stopped short). A drag by the user cancels this.
       timers.current.settle?.forEach(clearTimeout);
-      timers.current.settle = [setTimeout(() => scrollTo(true), 450), setTimeout(() => scrollTo(true), 950)];
+      timers.current.settle = [450, 950, 1500, 2100].map((ms) => setTimeout(() => scrollTo(true), ms));
     }, 0);
     return () => clearTimeout(id);
   }, [pendingJump, rows]);
-  useEffect(() => () => timers.current.settle?.forEach(clearTimeout), []);
+  useEffect(
+    () => () => {
+      timers.current.settle?.forEach(clearTimeout);
+      clearTimeout(timers.current.walk);
+    },
+    [],
+  );
   // Back into a chat that was left scrolled up: return to that spot, not to the newest message. The
   // list keeps growing as rows lay out, so aim again a few times; a drag cancels it.
   useEffect(() => {
@@ -550,7 +647,7 @@ export function ChatThread({
   if (!conversation) {
     return (
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-        <ActivityIndicator color={colors.amberText} />
+        <FlockLoader color={colors.amberText} />
       </View>
     );
   }
@@ -573,6 +670,16 @@ export function ChatThread({
       onUnpin={unpin}
     />
   ) : null;
+
+  const floating = floatTop && (!!pinnedBannerNode || searchOpen);
+  // Room the thread keeps under the floating pinned message and search field (8 above its 48), not
+  // under the results, which drop down over the messages.
+  const overlayRoom = floating ? (pinnedBannerNode ? pinnedHeight : 0) + (searchOpen ? 56 : 0) : 0;
+  const closeSearch = () => setSearchOpen(false);
+  const pickResult = (message: Message) => {
+    setSearchOpen(false);
+    void jumpTo(message.id);
+  };
 
   const topChrome = (
     <>
@@ -606,7 +713,7 @@ export function ChatThread({
         />
       )}
       <VoiceBar />
-      {!flat && pinnedBannerNode}
+      {!flat && !floatTop && pinnedBannerNode}
       <JoinCallBanner conversation={conversation} desktop={desktop} />
       {!!conversation.secret && <SecretBanner conversation={conversation} desktop={desktop} />}
     </>
@@ -627,16 +734,7 @@ export function ChatThread({
       ) : (
         topChrome
       )}
-      {searchOpen && (
-        <SearchPanel
-          conversationId={conversationId}
-          onClose={() => setSearchOpen(false)}
-          onSelect={(message) => {
-            setSearchOpen(false);
-            void jumpTo(message.id);
-          }}
-        />
-      )}
+      {searchOpen && !floatTop && <SearchPanel conversationId={conversationId} onClose={closeSearch} onSelect={pickResult} />}
       {!!actionError && (
         <View style={{ paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.dangerTint, borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }}>
           <T variant="bodySm" color={colors.danger}>
@@ -659,7 +757,7 @@ export function ChatThread({
         </View>
       ) : !loadedMessages ? (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-          <ActivityIndicator color={colors.amberText} />
+          <FlockLoader color={colors.amberText} />
         </View>
       ) : (
         <FlatList
@@ -683,12 +781,14 @@ export function ChatThread({
             noteScroll();
           }}
           onScrollBeginDrag={() => timers.current.settle?.forEach(clearTimeout)}
+          maxToRenderPerBatch={racing ? 120 : 10}
           scrollEventThrottle={100}
           onEndReachedThreshold={0.3}
           onScrollToIndexFailed={(info) => {
             // Variable-height rows that haven't been laid out yet: jump near the target by the average
-            // row height (which renders it), then scroll to it exactly. A few tries at most.
-            if (scrollRetry.current >= 6) return;
+            // row height (which renders it), then scroll to it exactly. A few tries at most. The web
+            // walks to it instead (the jump effect); aiming here as well pulled each step back.
+            if (Platform.OS === 'web' || scrollRetry.current >= 6) return;
             scrollRetry.current += 1;
             listRef.current?.scrollToOffset({ offset: Math.max(0, info.averageItemLength * info.index), animated: false });
             setTimeout(() => listRef.current?.scrollToIndex({ index: info.index, viewPosition: 0.5, animated: true }), 120);
@@ -696,7 +796,7 @@ export function ChatThread({
           contentContainerStyle={{
             paddingHorizontal: desktop ? 32 : 14,
             paddingTop: 16 + (floatDock ? dockHeight : 0),
-            paddingBottom: 16 + (floatHeader ? headerHeight : 0),
+            paddingBottom: 16 + (floatHeader ? headerHeight : 0) + overlayRoom,
             maxWidth: desktop ? (isTelegram() ? TG_COLUMN : 900) : undefined,
             width: '100%',
             alignSelf: 'center',
@@ -740,11 +840,21 @@ export function ChatThread({
           }
         />
       )}
+      {floating && (
+        <View pointerEvents="box-none" style={{ position: 'absolute', top: listTop, start: 0, end: 0, zIndex: 7 }}>
+          {!!pinnedBannerNode && (
+            <View pointerEvents="box-none" onLayout={(e) => setPinnedHeight(e.nativeEvent.layout.height)}>
+              {pinnedBannerNode}
+            </View>
+          )}
+          {searchOpen && <SearchPanel floating conversationId={conversationId} onClose={closeSearch} onSelect={pickResult} />}
+        </View>
+      )}
       {loadedMessages && (
         <FloatingDayPill
           visible={scrolledUp && !!floatingDay && (scrolling || dayHovered)}
           label={floatingDay?.label ?? ''}
-          top={(floatHeader ? headerHeight : listTop) + 10}
+          top={(floatHeader ? headerHeight : listTop) + overlayRoom + 10}
           onHoverChange={setDayHovered}
           onPress={() => floatingDay && void jumpToDay(floatingDay.createdAt, floatingDay.firstMessageId)}
         />
@@ -943,7 +1053,7 @@ function FloatingDayPill({
         opacity: shown,
         transform: [{ translateY: shown.interpolate({ inputRange: [0, 1], outputRange: [-6, 0] }) }],
       }}>
-      <Tooltip label={t('Jump to start of {day}', { day: lastLabel })} style={{ alignSelf: 'center' }}>
+      <Tooltip label={t('Jump to start of {day}', { day: lastLabel })} side="bottom" style={{ alignSelf: 'center' }}>
         <Pressable
           onPress={onPress}
           onHoverIn={() => onHoverChange(true)}
@@ -1278,10 +1388,13 @@ function PinnedBanner({
 /** In-conversation message search with debounced server queries and a results list. */
 function SearchPanel({
   conversationId,
+  floating,
   onClose,
   onSelect,
 }: {
   conversationId: string;
+  /** Liquid Glass: a glass field floating over the thread, as wide as the pinned message above it. */
+  floating?: boolean;
   onClose: () => void;
   onSelect: (message: Message) => void;
 }) {
@@ -1339,25 +1452,40 @@ function SearchPanel({
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
+  // The field is a bar of its own, the X inside it: floating glass over the thread in Liquid Glass,
+  // otherwise a full-width strip under the header like the pinned message (Flock Issues).
+  const glassBox = {
+    backgroundColor: colors.panel,
+    ...material('float'),
+    borderRadius: radius.xl,
+    borderWidth: 1,
+    borderColor: colors.border,
+  };
+  const found = !!error || (searched && !loading) || results.length > 0;
   return (
     <View
-      style={{
-        paddingHorizontal: 16,
-        paddingVertical: 10,
-        gap: 8,
-        backgroundColor: colors.canvas,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.surfaceHigh,
-      }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <SearchBar value={query} onChangeText={changeQuery} placeholder={t('Search in this conversation')} autoFocus onEscape={onClose} />
-        </View>
-        {loading && <ActivityIndicator color={colors.amberText} size="small" />}
-        <Tooltip label={t('Close search')}>
-          <IconButton name="x" label={t('Close search')} onPress={onClose} />
-        </Tooltip>
-      </View>
+      pointerEvents="box-none"
+      style={
+        floating
+          ? { paddingHorizontal: 16, paddingTop: 8, gap: 8 }
+          : { backgroundColor: colors.canvas, borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }
+      }>
+      <SearchBar
+        value={query}
+        onChangeText={changeQuery}
+        placeholder={t('Search in this conversation')}
+        autoFocus
+        onEscape={onClose}
+        onClose={onClose}
+        right={loading ? <ActivityIndicator color={colors.amberText} size="small" /> : undefined}
+        style={
+          floating
+            ? { ...glassBox, height: 48, paddingHorizontal: 16 }
+            : { height: 48, paddingHorizontal: 16, borderRadius: 0, borderWidth: 0, backgroundColor: colors.panel }
+        }
+      />
+      {found && (
+      <View style={floating ? { ...glassBox, padding: 8, gap: 8 } : { paddingHorizontal: 16, paddingVertical: 10, gap: 8, borderTopWidth: 1, borderTopColor: colors.surfaceHigh }}>
       {!!error && (
         <T variant="bodySm" color={colors.danger}>
           {error}
@@ -1405,6 +1533,8 @@ function SearchPanel({
             </Pressable>
           )}
         />
+      )}
+      </View>
       )}
     </View>
   );
@@ -1791,7 +1921,7 @@ function SystemNote({
   );
   if (pinRef === null)
     return (
-      <View style={{ alignItems: 'center', marginVertical: 8, paddingHorizontal: 24 }}>
+      <View {...noteId(message.id)} style={{ alignItems: 'center', marginVertical: 8, paddingHorizontal: 24 }}>
         <View style={{ backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 6, ...material('lens') }}>{text}</View>
       </View>
     );
@@ -1802,7 +1932,7 @@ function SystemNote({
   };
   const openAtTouch = (event: any) => onOpenMenu({ x: event?.nativeEvent?.pageX ?? 24, y: event?.nativeEvent?.pageY ?? 120 });
   return (
-    <View style={{ alignItems: 'center', marginVertical: 8, paddingHorizontal: 24 }}>
+    <View {...noteId(message.id)} style={{ alignItems: 'center', marginVertical: 8, paddingHorizontal: 24 }}>
       {/* The tooltip's box starts at the leading edge by default; a pin note sits in the middle like a call (user report). */}
       <Tooltip label={t('Show the pinned message')} style={{ alignSelf: 'center' }}>
         <Pressable
@@ -1858,7 +1988,7 @@ function CallNote({
   const openAtTouch = (event: any) =>
     onOpenMenu({ x: event?.nativeEvent?.pageX ?? 24, y: event?.nativeEvent?.pageY ?? 120 });
   return (
-    <View style={{ alignItems: 'center', marginVertical: 8, paddingHorizontal: 24 }}>
+    <View {...noteId(message.id)} style={{ alignItems: 'center', marginVertical: 8, paddingHorizontal: 24 }}>
       <Pressable
         onLongPress={openAtTouch}
         delayLongPress={350}
@@ -2188,9 +2318,18 @@ function Bubble({
         marginHorizontal: desktop ? -32 : -14,
         paddingHorizontal: desktop ? 32 : 14,
         paddingBottom: selectionMode ? 3 : 0,
-        backgroundColor: selected ? colors.amberTint : selectionMode && hovered ? colors.surface : 'transparent',
+        // A message a reply, pin or search jumped to glows in the selection's tint across its row for
+        // a moment, then fades (Flock Issues).
+        backgroundColor: selected || highlighted ? colors.amberTint : selectionMode && hovered ? colors.surface : 'transparent',
         // No browser focus frame around a clicked row.
-        ...(web ? ({ outlineStyle: 'none' } as object) : {}),
+        ...(web
+          ? ({
+              outlineStyle: 'none',
+              transitionProperty: 'background-color',
+              transitionDuration: highlighted ? '220ms' : selected || selectionMode ? '0ms' : '1100ms',
+              transitionTimingFunction: 'ease-out',
+            } as object)
+          : {}),
       }}>
       {selectionMode && (
         // Bottom-aligned tick beside the message so tall messages keep selection ticks reachable.
@@ -2276,9 +2415,9 @@ function Bubble({
                   // recolors the edge, so the bubble never shifts. Telegram's bubbles have no edge: a
                   // soft shadow lifts them off the wallpaper instead, as its client draws them.
                   borderWidth: telegram ? 0 : 1.5,
-                  borderColor: highlighted || menuOpen ? colors.amber : mine || telegram ? 'transparent' : colors.border,
+                  borderColor: menuOpen ? colors.amber : mine || telegram ? 'transparent' : colors.border,
                   ...(telegram ? { shadowColor: '#000000', shadowOpacity: 0.12, shadowRadius: 1.5, shadowOffset: { width: 0, height: 1 } } : null),
-                  ...(telegram && (highlighted || menuOpen) ? { borderWidth: 0 } : null),
+                  ...(telegram && menuOpen ? { borderWidth: 0 } : null),
                 },
                 web && (hovered || menuOpen) && ({ filter: 'brightness(1.06)' } as object),
               ]}>
@@ -3674,6 +3813,10 @@ function Composer({
               placeholder={hasStaged ? t('Add a caption…') : placeholder}
               placeholderTextColor={colors.textMuted}
               {...emptyInputDirection(text)}
+              // Android browsers: tapping an underlined word opens Chrome's own suggestion popup,
+              // which hides the keyboard while it is open (Flock Issues). Without the browser's
+              // spellcheck the keyboard's own suggestion bar offers the corrections and stays up.
+              spellCheck={!ANDROID_BROWSER}
               multiline
               numberOfLines={1}
               onContentSizeChange={(event) => {

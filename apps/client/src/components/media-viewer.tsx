@@ -15,6 +15,7 @@ import { ContextMenu, type ContextMenuItem } from './context-menu';
 import { LinkedText } from './linked-text';
 import { MediaVideo } from './media-video';
 import { contentDirection, Icon, IconButton, T, Tooltip } from './ui';
+import { FlockLoader } from './loader';
 
 export type ViewerMedia = { url: string; name: string; mimeType: string };
 
@@ -311,7 +312,7 @@ export function MediaViewer({
         <View pointerEvents="box-none" style={{ flex: 1, zIndex: 2, alignItems: 'center', justifyContent: 'center', paddingTop: insets.top + BAR, paddingBottom: insets.bottom + 16 }}>
           {active && (
             <Animated.View style={{ opacity: pop, transform: [{ scale }], alignItems: 'center', justifyContent: 'center' }}>
-              {isImage && !box && <ActivityIndicator color={colors.amber} size="large" style={{ position: 'absolute' }} />}
+              {isImage && !box && <FlockLoader color={colors.amber} style={{ position: 'absolute' }} />}
               <Pressable
                 onPress={(e) => {
                   e.stopPropagation();
@@ -370,7 +371,7 @@ export function MediaViewer({
                     </View>
                     <ScrollView contentContainerStyle={{ padding: 18 }}>
                       {textLoading ? (
-                        <ActivityIndicator color={colors.amber} style={{ marginVertical: 24 }} />
+                        <FlockLoader color={colors.amber} style={{ marginVertical: 24 }} />
                       ) : isMarkdown ? (
                         <MarkdownPreview text={textBody} />
                       ) : (

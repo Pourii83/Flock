@@ -1,12 +1,16 @@
 import { Tabs } from 'expo-router/tabs';
 
+import { useWindowDimensions } from 'react-native';
+
 import { BottomTabBar, RailTabBar } from '@/components/tab-bars';
 import { useIsWide } from '@/hooks/use-layout';
+import { tabSlide } from '@/lib/page-slide';
 import { pageStyle } from '@/theme';
 import { t } from '@/lib/i18n';
 
 export default function TabsLayout() {
   const wide = useIsWide();
+  const { width } = useWindowDimensions();
   return (
     <Tabs
       tabBar={(props) => (wide ? <RailTabBar {...props} /> : <BottomTabBar {...props} />)}
@@ -14,6 +18,8 @@ export default function TabsLayout() {
         headerShown: false,
         tabBarPosition: wide ? 'left' : 'bottom',
         sceneStyle: pageStyle(),
+        // Phones: the pages slide like the chat filters do (one spring, the mirror going back).
+        ...(wide ? {} : { animation: 'shift' as const, ...tabSlide(width) }),
       }}>
       <Tabs.Screen name="index" options={{ title: t('Chats') }} />
       <Tabs.Screen name="calls" options={{ title: t('Calls') }} />

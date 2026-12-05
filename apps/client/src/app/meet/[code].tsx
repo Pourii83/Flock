@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, View } from 'react-native';
+import { Platform, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { JoinAudio, joinAudioSupported } from '@/components/join-audio';
@@ -13,6 +13,7 @@ import { useAuth } from '@/state/auth';
 import { savedStartMuted, savedStartSpeakerMuted, useCalls } from '@/state/calls';
 import { chatStore } from '@/state/chat-store';
 import { colors, radius } from '@/theme';
+import { FlockLoader } from '@/components/loader';
 
 /** Resolves once the store's socket is connected (or gives up after a few seconds). */
 function connectedSoon(timeoutMs = 8000) {
@@ -198,7 +199,7 @@ export default function MeetScreen() {
           <View style={{ alignItems: 'center', gap: 12 }}>
             <FlockTile size={56} glow />
             {!room && !loadError ? (
-              <ActivityIndicator color={colors.amber} />
+              <FlockLoader color={colors.amber} />
             ) : (
               <>
                 <T variant="headline" style={{ textAlign: 'center' }}>

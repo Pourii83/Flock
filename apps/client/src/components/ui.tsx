@@ -22,7 +22,9 @@ import { isRTL, num, t } from '@/lib/i18n';
 import { colors, fonts, glassControl, isGlass, isTelegram, material, radius, type, type TypeVariant } from '@/theme';
 
 // App-styled hover tooltip (web/desktop); platform files: tooltip.web.tsx / tooltip.tsx.
-export { Tooltip } from './tooltip';
+import { Tooltip } from './tooltip';
+
+export { Tooltip };
 
 // Web-only: hide the browser focus ring on inputs (we draw our own).
 export const noOutline = { outlineStyle: 'none' } as unknown as TextStyle;
@@ -358,6 +360,8 @@ export function SearchBar({
   style,
   autoFocus,
   onEscape,
+  onClose,
+  closeLabel,
 }: {
   value: string;
   onChangeText: (t: string) => void;
@@ -367,6 +371,9 @@ export function SearchBar({
   style?: StyleProp<ViewStyle>;
   autoFocus?: boolean;
   onEscape?: () => void;
+  /** A field that closes its panel: the X sits inside the field, always shown, and closes it. */
+  onClose?: () => void;
+  closeLabel?: string;
 }) {
   return (
     <View
@@ -402,7 +409,7 @@ export function SearchBar({
           persianFont(value || placeholder, [{ fontFamily: fonts.regular }]),
         ]}
       />
-      {!!value && (
+      {!!value && !onClose && (
         <Pressable onPress={() => onChangeText('')} accessibilityLabel={t('Clear search')} hitSlop={8}>
           <Icon name="x" size={16} color={colors.textMuted} />
         </Pressable>
@@ -415,6 +422,18 @@ export function SearchBar({
         </View>
       )}
       {right}
+      {onClose && (
+        <Tooltip label={closeLabel ?? t('Close search')} style={{ alignSelf: 'center' }}>
+          <Pressable
+            onPress={onClose}
+            accessibilityRole="button"
+            accessibilityLabel={closeLabel ?? t('Close search')}
+            hitSlop={8}
+            style={({ hovered }: any) => ({ width: 28, height: 28, marginEnd: -6, borderRadius: radius.md, alignItems: 'center', justifyContent: 'center', backgroundColor: hovered ? colors.surfaceHigh : 'transparent' })}>
+            <Icon name="x" size={16} color={colors.textMuted} />
+          </Pressable>
+        </Tooltip>
+      )}
     </View>
   );
 }

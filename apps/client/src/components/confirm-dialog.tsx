@@ -60,7 +60,7 @@ export function ConfirmDialogHost() {
             </T>
             <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
               <Button title={req.cancelLabel} variant="ghost" size="sm" onPress={() => resolveConfirm(false)} />
-              <Button title={req.okLabel} variant="danger" size="sm" onPress={() => resolveConfirm(true)} />
+              <Button title={req.okLabel} variant={req.tone} size="sm" onPress={() => resolveConfirm(true)} />
             </View>
           </View>
         </Pressable>

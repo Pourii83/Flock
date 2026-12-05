@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ConversationAvatar } from '@/components/avatar';
@@ -15,6 +15,7 @@ import type { Conversation } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { chatStore } from '@/state/chat-store';
 import { colors, radius } from '@/theme';
+import { FlockLoader } from '@/components/loader';
 
 /** Invite link landing page: shows the group or channel and lets a signed-in person join it. */
 export default function JoinScreen() {
@@ -101,7 +102,7 @@ export default function JoinScreen() {
               <Button title={t('Open chat')} variant="ghost" onPress={() => router.replace('/')} />
             </>
           ) : !info || !preview ? (
-            <ActivityIndicator color={colors.amber} />
+            <FlockLoader color={colors.amber} />
           ) : (
             <>
               <T variant="label" color={colors.textMuted}>

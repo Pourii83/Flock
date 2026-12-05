@@ -52,6 +52,12 @@ const STATUS_LABEL: Record<Exclude<NetworkStatus, 'online'>, string> = {
   connecting: 'Connecting',
   offline: 'Waiting for network',
 };
+/** The phone header's shorter words: the long one did not fit beside the buttons and was cut off with
+ * "…", which read as a second set of dots next to the moving ones. */
+const SHORT_STATUS_LABEL: Record<Exclude<NetworkStatus, 'online'>, string> = {
+  connecting: 'Connecting',
+  offline: 'No network',
+};
 
 function StatusDot({ status }: { status: NetworkStatus }) {
   const color = status === 'online' ? colors.online : status === 'connecting' ? colors.warning : colors.danger;
@@ -97,7 +103,7 @@ export function MobileHeader({ title: pageTitle, pill, pillColor, actions }: { t
   const aboutLabel = t('About {name}', { name: t('Flock') });
   // Like Telegram: while the app is not live, the page title says what it is waiting for.
   const status = useNetworkStatus();
-  const title = status !== 'online' ? t(STATUS_LABEL[status]) : pageTitle;
+  const title = status !== 'online' ? t(SHORT_STATUS_LABEL[status]) : pageTitle;
   return (
     <View
       style={{

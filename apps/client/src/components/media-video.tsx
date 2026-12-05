@@ -1,12 +1,13 @@
 import { useEvent } from 'expo';
 import { useVideoPlayer, VideoView } from 'expo-video';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { attachmentSource } from '@/lib/attachments';
 import { t } from '@/lib/i18n';
 import { colors, radius } from '@/theme';
 import { T } from './ui';
+import { FlockLoader } from './loader';
 
 const SPEEDS = [1, 1.25, 1.5, 2] as const;
 
@@ -29,7 +30,7 @@ export function MediaVideo({ url, fit }: { url: string; fit: (w: number, h: numb
     <View style={{ alignItems: 'center', justifyContent: 'center', gap: 10 }}>
       <View style={{ width: box.width, height: box.height, alignItems: 'center', justifyContent: 'center' }}>
         <VideoView player={player} nativeControls contentFit="contain" style={{ width: box.width, height: box.height, backgroundColor: '#000' }} />
-        {status === 'loading' && <ActivityIndicator color={colors.amber} size="large" style={{ position: 'absolute' }} />}
+        {status === 'loading' && <FlockLoader color={colors.amber} style={{ position: 'absolute' }} />}
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: 'rgba(255,255,255,0.1)', borderRadius: radius.pill, padding: 4 }}>
         {SPEEDS.map((s) => {

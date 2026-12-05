@@ -2,7 +2,7 @@
 // conversation. Read-only views of messages that already exist; nothing here sends or changes data.
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Linking, Platform, Pressable, View } from 'react-native';
+import { Linking, Platform, Pressable, View } from 'react-native';
 
 import { router } from 'expo-router';
 
@@ -18,6 +18,7 @@ import { isPreviewableText, MediaViewer, type ViewerMedia } from './media-viewer
 import { TabItem } from './controls';
 import { Icon, IconButton, T, Tooltip, type IconName } from './ui';
 import { VideoThumb } from './video-thumb';
+import { FlockLoader } from './loader';
 
 const TABS: { kind: SharedKind; label: string }[] = [
   { kind: 'media', label: 'Media' },
@@ -122,7 +123,7 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
       </View>
 
       {loading && !list.length ? (
-        <ActivityIndicator color={colors.amber} style={{ paddingVertical: 16 }} />
+        <FlockLoader color={colors.amber} style={{ paddingVertical: 16 }} />
       ) : !list.length ? (
         <T variant="bodySm" color={colors.textDim} style={{ paddingVertical: 8 }}>
           {t('Nothing shared here yet')}
