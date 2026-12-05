@@ -473,12 +473,19 @@ export function Chip({
   onPress,
   count,
   dot,
+  slid,
+  onPressIn,
+  onPressOut,
 }: {
   label: string;
   active?: boolean;
   onPress?: () => void;
   count?: number;
   dot?: boolean;
+  /** The row slides one highlight under the chosen chip (ChipRow in Liquid Glass): the chip paints none. */
+  slid?: boolean;
+  onPressIn?: () => void;
+  onPressOut?: () => void;
 }) {
   const glass = isGlass();
   const telegram = isTelegram();
@@ -486,8 +493,15 @@ export function Chip({
   const onFill = active && !capsule;
   return (
     <Pressable
+      accessibilityRole="tab"
+      accessibilityState={{ selected: !!active }}
       onPress={onPress}
+      onPressIn={onPressIn}
+      onPressOut={onPressOut}
+      {...({ dataSet: active && slid ? { lqChosen: 'true' } : {} } as object)}
       style={({ hovered }: any) => ({
+        // What the chosen chip's colours turn to while clear glass travels over it.
+        ...(slid ? ({ '--lq-rest': colors.textMuted } as object) : {}),
         height: CHIP_HEIGHT,
         paddingHorizontal: 14,
         borderRadius: radius.pill,
@@ -496,7 +510,9 @@ export function Chip({
         gap: 6,
         backgroundColor: capsule
           ? active
-            ? glass
+            ? slid
+              ? 'transparent'
+              : glass
               ? colors.surfaceHighest
               : colors.amberTint
             : hovered
@@ -507,7 +523,7 @@ export function Chip({
             : hovered
               ? colors.surfaceHigh
               : colors.surface,
-        ...(glass && active ? material('inset') : {}),
+        ...(glass && active && !slid ? material('inset') : {}),
       })}>
       <T variant="label" color={onFill ? colors.onAmber : active ? colors.amberText : colors.textMuted}>
         {label}

@@ -28,7 +28,17 @@ const node = (ref: { current: ViewInstance | null }) => ref.current as unknown a
  * While it is open, the row carries `data-lq-travel`, and the chosen item's colours (marked
  * `data-lq-chosen`) fall back to `--lq-rest`, so its label reads under the clear glass.
  */
-export function useSlidingHighlight(index: number, { lens }: { lens: boolean }) {
+export function useSlidingHighlight(
+  index: number,
+  {
+    lens,
+    tall = TRAVEL_H,
+  }: {
+    lens: boolean;
+    /** How much taller it swells while travelling; less where the row clips it (a scrolling row). */
+    tall?: number;
+  },
+) {
   const web = Platform.OS === 'web';
   const rects = useRef<Rect[]>([]);
   const pill = useRef<ViewInstance>(null);
@@ -36,6 +46,9 @@ export function useSlidingHighlight(index: number, { lens }: { lens: boolean }) 
   const [held, setHeld] = useState<number | null>(null);
   const letGo = useRef<ReturnType<typeof setTimeout> | null>(null);
   const springs = useRef<{ x: Spring; w: Spring; open: Spring } | null>(null);
+  // Once it has arrived it stays arrived until the next move: the slide's small overshoot must not
+  // carry it back past the line and open the glass a second time.
+  const arrived = useRef(true);
   // Android: no frame loop, just the chosen item's box, kept in state.
   const [still, setStill] = useState<Rect | null>(null);
 
@@ -51,7 +64,7 @@ export function useSlidingHighlight(index: number, { lens }: { lens: boolean }) 
     const bulge = clamp(open, -0.12, 1.15) * (lens ? 1 : 0.4);
     const w = Math.max(1, s.w.value);
     const sx = (w / r.w) * (1 + TRAVEL_W * bulge);
-    const sy = 1 + TRAVEL_H * bulge;
+    const sy = 1 + tall * bulge;
     const left = s.x.value + w / 2 - r.w / 2;
     const transform = `translate3d(${left.toFixed(2)}px, ${r.y.toFixed(2)}px, 0) scale(${sx.toFixed(4)}, ${sy.toFixed(4)})`;
     const l = node(drop);
@@ -75,7 +88,8 @@ export function useSlidingHighlight(index: number, { lens }: { lens: boolean }) 
     if (!s || !r || !node(pill)?.isConnected) return false;
     s.x.step(dt);
     s.w.step(dt);
-    const travelling = held === null && Math.abs(s.x.value - r.x) > r.w * ARRIVED;
+    if (Math.abs(s.x.value - r.x) <= r.w * ARRIVED) arrived.current = true;
+    const travelling = held === null && !arrived.current;
     s.open.target = held !== null || travelling ? 1 : 0;
     s.open.step(dt);
     const done = s.x.settled(100) && s.w.settled(100) && s.open.settled();
@@ -96,6 +110,7 @@ export function useSlidingHighlight(index: number, { lens }: { lens: boolean }) 
     }
     if (!springs.current) springs.current = { x: new Spring(r.x, SPRINGS.slide), w: new Spring(r.w, SPRINGS.slide), open: new Spring(0, SPRINGS.press) };
     const s = springs.current;
+    if (Math.abs(s.x.value - r.x) > r.w * ARRIVED) arrived.current = false;
     s.x.target = r.x;
     s.w.target = r.w;
     if (jump || prefersReducedMotion()) {

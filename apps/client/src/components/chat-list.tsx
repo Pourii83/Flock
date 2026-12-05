@@ -1,7 +1,7 @@
 import { getSwipeLoop } from '@/lib/chat-prefs';
 import { compareConversations } from '@/lib/conversation-order';
 import { router } from 'expo-router';
-import { Children, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { Children, cloneElement, isValidElement, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
 import { ActivityIndicator, Animated, Easing, FlatList, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
@@ -15,9 +15,10 @@ import { plainPreview, systemText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { clear, colors, fonts, isGlass, isTelegram, material, radius, tabBarRoom } from '@/theme';
+import { clear, colors, fonts, isGlass, isTelegram, liquidFull, material, radius, tabBarRoom } from '@/theme';
 import { ConversationAvatar, MegaphoneIcon, isSavedConversation } from './avatar';
 import { TabItem } from './controls';
+import { useSlidingHighlight } from './controls/sliding';
 import { Button, Chip, CHIP_HEIGHT, Icon, IconButton, PushPin, SearchBar, T, Tooltip, UnreadBadge } from './ui';
 import { VideoThumb } from './video-thumb';
 import { VoiceBar } from './voice-bar';
@@ -643,6 +644,13 @@ function ChipRow({
   // with no accent cue lines or horizontal scrollbar underneath (drag/wheel/swipe moves it).
   const glass = isGlass();
   const capsule = (glass || isTelegram()) && activeIndex !== undefined;
+  // Liquid Glass on the web: one highlight slides under the chosen chip, inside the scrolling content
+  // so it scrolls with the chips (the tab bar's, useSlidingHighlight). It may swell only into the 4px
+  // the content keeps above and below the chips: the scroll box clips the rest.
+  const slide = capsule && glass && Platform.OS === 'web';
+  const lens = slide && liquidFull();
+  const { pill, drop, itemLayout, pressIn, pressOut } = useSlidingHighlight(activeIndex ?? 0, { lens, tall: 8 / CHIP_HEIGHT - 0.02 });
+  const highlight = { position: 'absolute', left: 0, top: 0, borderRadius: radius.pill, willChange: 'transform, width, opacity' } as const;
   return (
     <View
       style={[
@@ -653,7 +661,7 @@ function ChipRow({
             borderWidth: 1,
             borderColor: colors.border,
             backgroundColor: glass ? colors.barDeep : colors.bar,
-            padding: 4,
+            ...(slide ? { paddingHorizontal: 4 } : { padding: 4 }),
             overflow: 'hidden',
           },
           glass
@@ -678,7 +686,8 @@ function ChipRow({
           setBox((b) => (b.x === x ? b : { ...b, x }));
         }}
         scrollEventThrottle={16}
-        contentContainerStyle={[{ gap: capsule ? 2 : 8 }, contentStyle]}>
+        contentContainerStyle={[{ gap: capsule ? 2 : 8 }, slide ? { paddingVertical: 4 } : null, contentStyle]}>
+        {slide && <View ref={pill} pointerEvents="none" style={[highlight as object, { backgroundColor: colors.surfaceHighest, ...material('inset') }]} />}
         {activeIndex === undefined
           ? children
           : Children.map(children, (child, index) => (
@@ -688,10 +697,20 @@ function ChipRow({
                 }}
                 onLayout={(e) => {
                   itemX.current[index] = e.nativeEvent.layout.x;
+                  if (slide) itemLayout(index)(e);
                 }}>
-                {child}
+                {slide && isValidElement(child)
+                  ? cloneElement(child as React.ReactElement<{ slid?: boolean; onPressIn?: () => void; onPressOut?: () => void }>, {
+                      slid: true,
+                      ...(lens ? { onPressIn: () => pressIn(index), onPressOut: pressOut } : {}),
+                    })
+                  : child}
               </View>
             ))}
+        {lens && (
+          // Above the chips, so its rim bends their labels.
+          <View ref={drop} pointerEvents="none" style={[highlight as object, { opacity: 0, backgroundColor: 'rgba(255, 255, 255, 0.04)', ...material('drop') }]} />
+        )}
       </ScrollView>
       {moreAtStart && !capsule && fade('start')}
       {moreAtEnd && !capsule && fade('end')}

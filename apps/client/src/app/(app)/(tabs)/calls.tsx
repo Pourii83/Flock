@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { Avatar } from '@/components/avatar';
 import { EmptyStage } from '@/components/empty-state';
 import { MobileHeader } from '@/components/shell';
-import { ChoiceChip } from '@/components/controls';
+import { ChoiceChip, Segmented } from '@/components/controls';
 import { Button, Field, Icon, IconButton, SectionLabel, T, Tooltip } from '@/components/ui';
 import { useIsWide } from '@/hooks/use-layout';
 import { api } from '@/lib/api';
@@ -59,49 +59,37 @@ function useCallLog() {
   return { calls, refreshing, refresh, hide };
 }
 
-function Segmented({ value, onChange, total, missed }: { value: 'all' | 'missed'; onChange: (v: 'all' | 'missed') => void; total: number; missed: number }) {
-  const seg = (key: 'all' | 'missed', label: string, badge: React.ReactNode) => (
-    <Pressable
-      onPress={() => onChange(key)}
-      style={{
-        flex: 1,
-        height: 48,
-        borderRadius: 12,
-        flexDirection: 'row',
-        gap: 8,
-        alignItems: 'center',
-        justifyContent: 'center',
-        backgroundColor: value === key ? colors.surfaceHigh : 'transparent',
-      }}>
-      <T variant="labelLg" style={{ fontSize: 16 }}>
-        {label}
-      </T>
-      {badge}
-    </Pressable>
-  );
+/** All calls or only the missed ones, with how many of each are new. */
+function CallFilter({ value, onChange, total, missed }: { value: 'all' | 'missed'; onChange: (v: 'all' | 'missed') => void; total: number; missed: number }) {
   return (
-    <View style={{ flexDirection: 'row', backgroundColor: colors.surface, borderRadius: radius.lg, padding: 5 }}>
-      {seg(
-        'all',
-        t('All Calls'),
-        total > 0 && (
-          <T variant="labelLg" color={colors.textMuted}>
-            {total}
-          </T>
-        ),
-      )}
-      {seg(
-        'missed',
-        t('Missed'),
-        missed > 0 && (
-          <View style={{ minWidth: 22, height: 22, borderRadius: 11, backgroundColor: colors.dangerDeep, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }}>
-            <T variant="label" color="#FFDAD6">
-              {missed}
+    <Segmented
+      tone="neutral"
+      label={t('Recent activity')}
+      value={value}
+      onChange={onChange}
+      options={[
+        {
+          value: 'all',
+          label: t('All Calls'),
+          trailing: total > 0 && (
+            <T variant="labelLg" color={colors.textMuted} style={{ fontVariant: ['tabular-nums'] }}>
+              {num(total)}
             </T>
-          </View>
-        ),
-      )}
-    </View>
+          ),
+        },
+        {
+          value: 'missed',
+          label: t('Missed'),
+          trailing: missed > 0 && (
+            <View style={{ minWidth: 22, height: 22, borderRadius: 11, backgroundColor: colors.dangerDeep, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 6 }}>
+              <T variant="label" color="#FFDAD6">
+                {num(missed)}
+              </T>
+            </View>
+          ),
+        },
+      ]}
+    />
   );
 }
 
@@ -600,7 +588,7 @@ function CallsList() {
             {t('Recent activity')}
           </SectionLabel>
           {/* The two views belong to the history under this heading, not to the page above it. */}
-          <Segmented value={filter} onChange={setFilter} total={unseenAll} missed={unseenMissed} />
+          <CallFilter value={filter} onChange={setFilter} total={unseenAll} missed={unseenMissed} />
           {selecting && (
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8, padding: 8, borderRadius: radius.lg, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.surfaceHigh }}>
               <Pressable

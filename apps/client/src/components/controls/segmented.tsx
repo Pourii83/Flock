@@ -5,12 +5,21 @@ import { colors, isGlass, liquidFull, material, radius } from '@/theme';
 import { Icon, T, type IconName } from '../ui';
 import { useSlidingHighlight } from './sliding';
 
-export type SegmentOption<V extends string> = { value: V; label: string; icon?: IconName; labelStyle?: TextStyle };
+export type SegmentOption<V extends string> = {
+  value: V;
+  label: string;
+  icon?: IconName;
+  labelStyle?: TextStyle;
+  /** Beside the label: a count or a badge, in its own colours. */
+  trailing?: ReactNode;
+};
 
 /**
  * A row of mutually exclusive choices in one capsule (language, noise cancellation, upload size):
  * one accent pill slides to the chosen segment. In Liquid Glass Full a clear lens rides with it and
  * opens over a held segment. `fit` sizes the capsule to its content instead of filling the row.
+ * `tone="neutral"` lifts the chosen segment in a raised surface instead of the accent (a view
+ * filter, like the chat filters and the tab bar, rather than a setting).
  */
 export function Segmented<V extends string>({
   options,
@@ -20,6 +29,7 @@ export function Segmented<V extends string>({
   fit,
   size = 'md',
   label,
+  tone = 'accent',
 }: {
   options: SegmentOption<V>[];
   value: V;
@@ -29,7 +39,11 @@ export function Segmented<V extends string>({
   fit?: boolean;
   size?: 'sm' | 'md';
   label?: string;
+  tone?: 'accent' | 'neutral';
 }) {
+  const accent = tone === 'accent';
+  const chosenText = accent ? colors.onAmber : colors.text;
+  const restText = accent ? colors.text : colors.textMuted;
   const glass = isGlass();
   const lens = glass && Platform.OS === 'web' && liquidFull();
   // A value none of the segments stands for (a custom size typed elsewhere) lights none of them.
@@ -38,10 +52,11 @@ export function Segmented<V extends string>({
   const web = Platform.OS === 'web';
   const highlight = {
     position: 'absolute',
-    left: 0,
-    top: 0,
+    // Items measure from the capsule's outer edge, the highlight from inside its 1px border.
+    left: -1,
+    top: -1,
     borderRadius: radius.pill,
-    ...(web ? { willChange: 'transform, width' } : still ? { left: still.x, top: still.y, width: still.w, height: still.h } : { opacity: 0 }),
+    ...(web ? { willChange: 'transform, width' } : still ? { left: still.x - 1, top: still.y - 1, width: still.w, height: still.h } : { opacity: 0 }),
   } as const;
   return (
     <View
@@ -61,7 +76,11 @@ export function Segmented<V extends string>({
       <View
         ref={pill}
         pointerEvents="none"
-        style={[highlight as object, { backgroundColor: colors.amber, ...material('tint') }, chosen < 0 ? { display: 'none' } : null]}
+        style={[
+          highlight as object,
+          accent ? { backgroundColor: colors.amber, ...material('tint') } : { backgroundColor: colors.surfaceHighest, ...material('inset') },
+          chosen < 0 ? { display: 'none' } : null,
+        ]}
       />
       {leading}
       {options.map((o, i) => {
@@ -81,7 +100,7 @@ export function Segmented<V extends string>({
             {...({ dataSet: active ? { lqChosen: 'true' } : {} } as object)}
             style={({ hovered }: any) => ({
               // What the chosen label turns to while clear glass travels over it.
-              ...({ '--lq-rest': colors.text } as object),
+              ...({ '--lq-rest': restText } as object),
               // Equal parts whatever the label length: the chosen one must not grow.
               ...(fit ? {} : { flex: 1, flexBasis: 0, minWidth: 0 }),
               flexDirection: 'row',
@@ -94,14 +113,15 @@ export function Segmented<V extends string>({
               backgroundColor: hovered && !active ? colors.surfaceHigh : 'transparent',
               ...(web ? ({ transition: 'background-color 160ms ease' } as object) : {}),
             })}>
-            {o.icon && <Icon name={o.icon} size={15} color={active ? colors.onAmber : colors.textMuted} />}
+            {o.icon && <Icon name={o.icon} size={15} color={active ? chosenText : colors.textMuted} />}
             <T
               variant="labelLg"
-              color={active ? colors.onAmber : colors.text}
+              color={active ? chosenText : restText}
               numberOfLines={2}
               style={[{ textAlign: 'center', fontSize: 14, lineHeight: 19 }, web ? ({ transition: 'color 200ms ease' } as object) : null, o.labelStyle]}>
               {o.label}
             </T>
+            {o.trailing}
           </Pressable>
         );
       })}
