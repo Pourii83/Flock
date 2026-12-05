@@ -13,6 +13,17 @@ const ARRIVED = 0.06;
 
 const node = (ref: { current: ViewInstance | null }) => ref.current as unknown as HTMLElement | null;
 
+/** Where an element sits in the page, the way react-native-web's onLayout measures it (offsets, so a press's scale doesn't count). */
+function offsetRect(el: HTMLElement) {
+  let x = el.offsetLeft;
+  let y = el.offsetTop;
+  for (let p = el.offsetParent as HTMLElement | null; p; p = p.offsetParent as HTMLElement | null) {
+    x += p.offsetLeft + p.clientLeft - p.scrollLeft;
+    y += p.offsetTop + p.clientTop - p.scrollTop;
+  }
+  return { x, y };
+}
+
 /**
  * One highlight that slides between the items of a row (a segmented control, the phone tab bar)
  * instead of each item painting its own, moving the way the Liquid Glass kit's lens does.
@@ -41,6 +52,8 @@ export function useSlidingHighlight(
 ) {
   const web = Platform.OS === 'web';
   const rects = useRef<Rect[]>([]);
+  // The web: each item's node, so a change anywhere in the row can measure them all again.
+  const items = useRef<(HTMLElement | undefined)[]>([]);
   const pill = useRef<ViewInstance>(null);
   const drop = useRef<ViewInstance>(null);
   const [held, setHeld] = useState<number | null>(null);
@@ -135,6 +148,41 @@ export function useSlidingHighlight(
     },
     [],
   );
+
+  // onLayout on the web only fires when an item's size changes. An item can move without that: in
+  // Persian the row runs from the right, so when a later item widens (an unread dot, a count) or the
+  // row itself changes width, the earlier ones shift and the highlight would stay where they were.
+  // So any change measures every item again, and the row is watched too.
+  const remeasure = () => {
+    let moved = false;
+    items.current.forEach((el, i) => {
+      const parent = el?.parentElement;
+      if (!el || !parent || !el.isConnected) return;
+      const a = offsetRect(el);
+      const b = offsetRect(parent);
+      const next = { x: a.x - b.x, y: a.y - b.y, w: el.offsetWidth, h: el.offsetHeight };
+      const old = rects.current[i];
+      if (old && old.x === next.x && old.y === next.y && old.w === next.w && old.h === next.h) return;
+      rects.current[i] = next;
+      if (i === (held ?? index)) moved = true;
+    });
+    // The item moved under it, nothing was chosen: it follows at once instead of sliding.
+    if (moved && placed.current) go(true);
+  };
+  const remeasureRef = useRef(remeasure);
+  useLayoutEffect(() => {
+    remeasureRef.current = remeasure;
+  });
+  // The row is watched from the first item measured (the highlight may mount after this hook's first effects).
+  const watch = useRef<{ row: HTMLElement; observer: ResizeObserver } | null>(null);
+  const watchRow = (row: HTMLElement | null | undefined) => {
+    if (!row || watch.current?.row === row || typeof ResizeObserver === 'undefined') return;
+    watch.current?.observer.disconnect();
+    const observer = new ResizeObserver(() => remeasureRef.current());
+    observer.observe(row);
+    watch.current = { row, observer };
+  };
+  useEffect(() => () => watch.current?.observer.disconnect(), []);
   useEffect(() => {
     if (held === null) return;
     // A press that turned into a scroll or left the row never gets its release.
@@ -150,6 +198,12 @@ export function useSlidingHighlight(
     itemLayout: (i: number) => (e: LayoutChangeEvent) => {
       const { x, y, width, height } = e.nativeEvent.layout;
       rects.current[i] = { x, y, w: width, h: height };
+      if (web) {
+        const el = (e.nativeEvent as unknown as { target?: HTMLElement }).target;
+        items.current[i] = el;
+        watchRow(el?.parentElement);
+        remeasure();
+      }
       if (i !== (held ?? index)) return;
       go(!placed.current);
       placed.current = true;
