@@ -358,6 +358,7 @@ function PeopleList({ wide }: { wide: boolean }) {
         extraData={`${openId}:${compact}`}
         keyExtractor={(item) => (typeof item === "string" ? item : item.id)}
         contentContainerStyle={{
+          ...(sections.length === 0 ? { flexGrow: 1 } : {}),
           padding: LIST_PADDING,
           gap: 2,
           paddingBottom: 24 + tabBarRoom(),
@@ -389,7 +390,9 @@ function PeopleList({ wide }: { wide: boolean }) {
         }
         ListEmptyComponent={
           people === null ? (
-            <FlockLoader color={colors.amberText} />
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+              <FlockLoader color={colors.amberText} />
+            </View>
           ) : (
             <T
               variant="body"

@@ -8,7 +8,9 @@ import { getItem, setItem } from './storage';
 const SWIPE_LOOP_KEY = 'flock.swipeLoop';
 const AUTO_DOWNLOAD_PHOTOS_KEY = 'flock.autoDownload.photos';
 const AUTO_DOWNLOAD_VIDEOS_KEY = 'flock.autoDownload.videos';
+const CALL_AUTO_HIDE_KEY = 'flock.call.autoHide';
 let swipeLoop = false;
+let callAutoHide = true;
 let autoDownloadPhotos = true;
 let autoDownloadVideos = true;
 const listeners = new Set<() => void>();
@@ -23,13 +25,17 @@ export const getSwipeLoop = () => swipeLoop;
 export const getAutoDownloadPhotos = () => autoDownloadPhotos;
 /** Whether video thumbnails/previews in chat load automatically (true by default). */
 export const getAutoDownloadVideos = () => autoDownloadVideos;
+/** In a call showing a shared screen, the controls fade away after a few seconds (on by default). */
+export const getCallAutoHide = () => callAutoHide;
 
 export async function loadChatPrefs() {
-  const [loop, photos, videos] = await Promise.all([
+  const [loop, photos, videos, autoHide] = await Promise.all([
     getItem(SWIPE_LOOP_KEY),
     getItem(AUTO_DOWNLOAD_PHOTOS_KEY),
     getItem(AUTO_DOWNLOAD_VIDEOS_KEY),
+    getItem(CALL_AUTO_HIDE_KEY),
   ]);
+  callAutoHide = autoHide !== '0';
   swipeLoop = loop === '1';
   autoDownloadPhotos = photos !== '0';
   autoDownloadVideos = videos !== '0';
@@ -52,6 +58,16 @@ export async function setAutoDownloadVideos(next: boolean) {
   autoDownloadVideos = next;
   listeners.forEach((fn) => fn());
   await setItem(AUTO_DOWNLOAD_VIDEOS_KEY, next ? '1' : '0');
+}
+
+export async function setCallAutoHide(next: boolean) {
+  callAutoHide = next;
+  listeners.forEach((fn) => fn());
+  await setItem(CALL_AUTO_HIDE_KEY, next ? '1' : '0');
+}
+
+export function useCallAutoHide() {
+  return useSyncExternalStore(subscribe, getCallAutoHide, getCallAutoHide);
 }
 
 export function useSwipeLoop() {

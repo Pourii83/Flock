@@ -294,18 +294,9 @@ function MeetingsCard() {
             </View>
           </View>
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', flexShrink: 0 }}>
-            {/* Compact icon actions with tooltips so the three actions fit on one line. */}
-            <View
-              style={{
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 4,
-                padding: 3,
-                borderRadius: radius.pill,
-                borderWidth: 1,
-                borderColor: colors.surfaceHighest,
-                backgroundColor: colors.surface,
-              }}>
+            {/* Compact icon actions with tooltips so the three actions fit on one line: plain icon
+                buttons like everywhere else, with no frame of their own around them (Flock Issues). */}
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
               <Tooltip label={copied === room.id ? t('Copied') : t('Copy link')} style={{ alignSelf: 'center' }}>
                 <IconButton
                   name={copied === room.id ? 'check' : 'copy'}
@@ -318,7 +309,6 @@ function MeetingsCard() {
                   color={copied === room.id ? colors.teal : colors.text}
                 />
               </Tooltip>
-              <View style={{ width: 1, height: 20, backgroundColor: colors.surfaceHighest }} />
               <Tooltip label={t('Join')} style={{ alignSelf: 'center' }}>
                 <IconButton
                   name="video"
@@ -332,7 +322,6 @@ function MeetingsCard() {
                   color={colors.onAmber}
                 />
               </Tooltip>
-              <View style={{ width: 1, height: 20, backgroundColor: colors.surfaceHighest }} />
               <Tooltip label={t('Close room')} style={{ alignSelf: 'center' }}>
                 <IconButton
                   name="x-circle"
@@ -572,7 +561,7 @@ function CallsList() {
       maxToRenderPerBatch={100}
       windowSize={41}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.amber} />}
-      contentContainerStyle={{ padding: 16, gap: 10, paddingBottom: 24 + tabBarRoom() }}
+      contentContainerStyle={{ ...(data.length === 0 ? { flexGrow: 1 } : {}), padding: 16, gap: 10, paddingBottom: 24 + tabBarRoom() }}
       ListHeaderComponent={
         <View style={{ gap: 18, marginBottom: 6 }}>
           <MeetingsCard />
@@ -638,7 +627,9 @@ function CallsList() {
       )}
       ListEmptyComponent={
         calls === null ? (
-          <FlockLoader color={colors.amberText} />
+          <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+            <FlockLoader color={colors.amberText} />
+          </View>
         ) : (
           <View style={{ alignItems: 'center', gap: 10, paddingVertical: 32 }}>
             <Icon name="phone" size={28} color={colors.textDim} />

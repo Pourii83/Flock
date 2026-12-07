@@ -37,7 +37,7 @@ import { useChat } from '@/state/chat-store';
 import { markRemount, rememberSettingsScroll, settingsScrollToRestore, settingsRestored } from '@/lib/settings-scroll';
 import { colors, DEFAULT_ACCENT, fonts, glassControl, isTelegram, material, radius, setAccent, tabBarRoom, TELEGRAM_DEFAULT_ACCENT, useAccent } from '@/theme';
 import { t } from '@/lib/i18n';
-import { setAutoDownloadPhotos, setAutoDownloadVideos, setSwipeLoop, useAutoDownloadPhotos, useAutoDownloadVideos, useSwipeLoop } from '@/lib/chat-prefs';
+import { setAutoDownloadPhotos, setAutoDownloadVideos, setCallAutoHide, setSwipeLoop, useAutoDownloadPhotos, useAutoDownloadVideos, useCallAutoHide, useSwipeLoop } from '@/lib/chat-prefs';
 
 function InfoRow({ icon, label, value }: { icon: IconName; label: string; value: string }) {
   return (
@@ -462,6 +462,19 @@ function SwipeLoopSetting() {
   );
 }
 
+function CallAutoHideSetting() {
+  const on = useCallAutoHide();
+  return (
+    <SwitchRow
+      framed
+      label={t('Hide call controls automatically')}
+      description={t('While a shared screen is shown, the buttons and the timer fade away after a few seconds so the screen fills the window. Tap the call to bring them back.')}
+      value={on}
+      onChange={(next) => void setCallAutoHide(next)}
+    />
+  );
+}
+
 function AutoDownloadSettings() {
   const photos = useAutoDownloadPhotos();
   const videos = useAutoDownloadVideos();
@@ -682,6 +695,7 @@ function SettingsBody() {
 
       <SettingsSection icon="mic" title={t('Calls & audio')} subtitle={t('Default noise cancellation for your microphone in calls.')} section="audio" onY={recordY}>
         <NoisePicker />
+        <CallAutoHideSetting />
         {micTestSupported && <MicTest />}
       </SettingsSection>
 

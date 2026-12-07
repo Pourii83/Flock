@@ -14,9 +14,9 @@
  * The render cost when nothing moves is zero: no loop runs at rest.
  */
 
-type Kind = 'chrome' | 'float' | 'card' | 'tint' | 'lens' | 'gem' | 'pearl' | 'inset' | 'drop';
-const REFRACT: ReadonlySet<string> = new Set(['chrome', 'float', 'lens', 'drop']);
-const LIT: ReadonlySet<string> = new Set(['chrome', 'float', 'card', 'lens']);
+type Kind = 'chrome' | 'float' | 'card' | 'bubble' | 'tint' | 'lens' | 'gem' | 'pearl' | 'inset' | 'drop';
+const REFRACT: ReadonlySet<string> = new Set(['chrome', 'float', 'card', 'lens', 'drop']);
+const LIT: ReadonlySet<string> = new Set(['chrome', 'float', 'card', 'bubble', 'lens']);
 const PRESS: ReadonlySet<string> = new Set(['lens', 'tint', 'gem', 'inset']);
 const MARKER = '[style*="--lq:"]';
 const SVG_NS = 'http://www.w3.org/2000/svg';

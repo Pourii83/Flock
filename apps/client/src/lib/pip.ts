@@ -86,6 +86,10 @@ function videoFor(stream: MediaStream): PipVideo {
     hidden.muted = true; // the call's audio already plays elsewhere
     hidden.playsInline = true;
     hidden.style.cssText = 'position:fixed;width:1px;height:1px;opacity:0;pointer-events:none;bottom:0;left:0';
+    // Closing the window pauses the video; keep it playing so the next window opens at once.
+    hidden.addEventListener('leavepictureinpicture', () => {
+      if (hidden?.isConnected && hidden.paused) void hidden.play().catch(() => {});
+    });
     // Keep the muted 1x1 hidden element playing while the call stays active: pausing or clearing
     // srcObject drops Chrome's decoded frame readiness so the second PiP click either misses the
     // user gesture waiting for a keyframe or fails silently. Cleaned up when the call ends.
@@ -107,28 +111,34 @@ export async function enterPip(stream: MediaStream | null, { auto = false }: { a
   if (!stream || !stream.getVideoTracks().length) return false;
   if (pipFullscreenOnly) return enterFullscreenVideo(stream);
   if (!pipSupported) return false;
-  try {
-    const video = videoFor(stream);
-    if (document.pictureInPictureElement === video) return true;
-    // Ready already (the usual case now, the stream stays attached): ask at once, still inside the
-    // press. Otherwise wait for the first frame's size, but not forever (a paused remote camera).
-    if (video.readyState < 1) {
-      const loaded = await Promise.race([
-        new Promise<boolean>((r) => video.addEventListener('loadedmetadata', () => r(true), { once: true })),
-        new Promise<boolean>((r) => setTimeout(() => r(false), 4000)),
-      ]);
-      if (!loaded) return false;
+  // A second try with a fresh hidden video: after the first window closed, Chrome could keep
+  // refusing the old element, so the window never opened again, not even from the button (Flock
+  // Issues). The press still counts for the second try (it is a few hundred ms later at most).
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      if (attempt > 0) disposePipVideo();
+      const video = videoFor(stream);
+      if (document.pictureInPictureElement === video) return true;
+      // Ready already (the usual case now, the stream stays attached): ask at once, still inside the
+      // press. Otherwise wait for the first frame's size, but not forever (a paused remote camera).
+      if (video.readyState < 1) {
+        const loaded = await Promise.race([
+          new Promise<boolean>((r) => video.addEventListener('loadedmetadata', () => r(true), { once: true })),
+          new Promise<boolean>((r) => setTimeout(() => r(false), attempt > 0 ? 1500 : 4000)),
+        ]);
+        if (!loaded) continue;
+      }
+      await video.requestPictureInPicture?.();
+      if (auto && document.visibilityState === 'visible') {
+        exitPip();
+        return false;
+      }
+      return true;
+    } catch (error) {
+      console.warn('Picture-in-picture refused:', error);
     }
-    await video.requestPictureInPicture?.();
-    if (auto && document.visibilityState === 'visible') {
-      exitPip();
-      return false;
-    }
-    return true;
-  } catch (error) {
-    console.warn('Picture-in-picture refused:', error);
-    return false;
   }
+  return false;
 }
 
 export function exitPip() {

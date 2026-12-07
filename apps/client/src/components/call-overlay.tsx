@@ -9,6 +9,8 @@ import { api } from '@/lib/api';
 import { meetingLink } from '@/lib/config';
 import { timer } from '@/lib/format';
 import { setImmersive } from '@/lib/immersive';
+import { useCallAutoHide } from '@/lib/chat-prefs';
+import { prefersReducedMotion } from '@/lib/spring';
 import { canSwitchCamera, ROUTE_PREFIX } from '@/lib/native-media';
 import { enterPip, exitPip, pipAvailable, useAutoPip } from '@/lib/pip';
 import { enterNativePip, nativePipSupported, useInNativePip, useNativeAutoPip } from '@/lib/native-pip';
@@ -829,11 +831,13 @@ function ActiveCall() {
   // so the viewer can watch the stream without the tiles beside it.
   // Someone's screen fills the stage: the controls a tap brings up fade away by themselves, so the
   // shared screen is never left half covered (user request). An open panel keeps them up.
+  // Settings > Calls & audio can turn this off (Flock Issues).
+  const autoHide = useCallAutoHide();
   useEffect(() => {
-    if (controlsHidden || panel || !shownScreen) return;
+    if (!autoHide || controlsHidden || panel || !shownScreen) return;
     const id = setTimeout(() => setControlsHidden(true), CONTROLS_HIDE_MS);
     return () => clearTimeout(id);
-  }, [controlsHidden, panel, shownScreen]);
+  }, [autoHide, controlsHidden, panel, shownScreen]);
   const fullWidth = !!shownScreen && fullWidthSharer === shownScreen;
   const toggleFullWidth = () => setFullWidthSharer((current) => (current === shownScreen ? null : shownScreen));
   // One-to-one video: their camera fills the screen and mine floats in a corner.
@@ -1022,25 +1026,6 @@ function ActiveCall() {
               )}
             </View>
           </View>
-          {/* A shared screen's own controls ride the header: they fade with the dock and sit in the top
-              corner, clear of the stream and the people strip (user request). */}
-          {!!shownScreen && (
-            <View style={{ flexDirection: 'row', gap: 8 }}>
-              <Tooltip label={fullWidth ? t('Show participants') : t('Full width')} side="bottom">
-                <Pressable
-                  onPress={toggleFullWidth}
-                  accessibilityLabel={fullWidth ? t('Show participants') : t('Full width')}
-                  style={({ hovered }: any) => [
-                    styles.glass,
-                    { height: 40, minWidth: 40, paddingHorizontal: wide ? 12 : 0, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7 },
-                    hovered ? { backgroundColor: colors.surfaceHighest } : null,
-                  ]}>
-                  <Icon name={fullWidth ? 'users' : 'maximize-2'} size={16} />
-                  {wide && <T variant="label">{fullWidth ? t('Show participants') : t('Full width')}</T>}
-                </Pressable>
-              </Tooltip>
-            </View>
-          )}
         </Animated.View>
 
         {/* Bottom controls */}
@@ -2286,7 +2271,30 @@ function ScreenStage({
       ? 'chevron-up'
       : 'chevron-down';
   const stripToggleLabel = fullWidth ? t('Show participants') : t('Hide participants');
-  const strip = fullWidth ? null : (
+  // The strip slides shut and open instead of popping (Flock Issues): its width (its height on a
+  // phone), the gap beside it and the stage's padding all follow one value.
+  const [open] = useState(() => new Animated.Value(fullWidth ? 0 : 1));
+  const [stripShown, setStripShown] = useState(!fullWidth);
+  if (!fullWidth && !stripShown) setStripShown(true);
+  useEffect(() => {
+    const animation = Animated.timing(open, {
+      toValue: fullWidth ? 0 : 1,
+      duration: prefersReducedMotion() ? 0 : 280,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: false,
+    });
+    animation.start(({ finished }) => {
+      if (finished && fullWidth) setStripShown(false);
+    });
+    return () => animation.stop();
+  }, [fullWidth, open]);
+  const along = (closed: number, opened: number) => open.interpolate({ inputRange: [0, 1], outputRange: [closed, opened] });
+  const strip = !stripShown ? null : (
+    <Animated.View
+      style={[
+        { overflow: 'hidden', flexGrow: 0, flexShrink: 0, opacity: open },
+        wide ? { width: along(0, stripTile.width), marginStart: along(0, 10) } : { height: along(0, stripTile.height), marginTop: along(0, 10), marginHorizontal: 10 },
+      ]}>
     <ScrollView
       horizontal={!wide}
       style={wide ? { width: stripTile.width, flexGrow: 0, flexShrink: 0 } : { height: stripTile.height, flexGrow: 0, flexShrink: 0 }}
@@ -2306,19 +2314,19 @@ function ScreenStage({
         />
       ))}
     </ScrollView>
+    </Animated.View>
   );
   /* The handle that hides or shows the people strip. On a wide screen it sits on the line between the
       screen and the strip (the tester's sketch); with the strip hidden it waits at the window's edge;
       on a phone it stays in the screen's corner above the strip. It stays while the controls auto-hide. */
   const handle = (
-    <Tooltip
-      label={stripToggleLabel}
-      side="top"
+    <Animated.View
       style={{
         position: 'absolute',
         zIndex: 4,
-        ...(wide ? { end: fullWidth ? 8 : 10 + stripTile.width + 5 - 14, top: '50%', marginTop: -24 } : { bottom: 10, end: 12 }),
+        ...(wide ? { end: along(8, 10 + stripTile.width + 5 - 14), top: '50%', marginTop: -24 } : { bottom: 10, end: 12 }),
       }}>
+    <Tooltip label={stripToggleLabel} side="top">
       <Pressable
         onPress={onToggleFullWidth}
         accessibilityRole="button"
@@ -2336,10 +2344,24 @@ function ScreenStage({
         <Icon name={stripIcon} size={16} color="#fff" />
       </Pressable>
     </Tooltip>
+    </Animated.View>
   );
   return (
-    <Animated.View style={[{ flex: 1, minHeight: 0, flexDirection: wide && !fullWidth ? 'row' : 'column', paddingHorizontal: fullWidth ? 0 : 10, gap: fullWidth ? 0 : 10 }, padStyle]}>
-      <View style={{ flex: 1, minWidth: 0, minHeight: 0, borderRadius: fullWidth ? 0 : radius.lg, overflow: 'hidden', backgroundColor: '#05070A', borderWidth: fullWidth ? 0 : 2, borderColor: ownerSpeaking ? colors.amber : colors.hairline }}>
+    <Animated.View style={[{ flex: 1, minHeight: 0, flexDirection: wide ? 'row' : 'column' }, padStyle]}>
+      <Animated.View
+        style={{
+          flex: 1,
+          minWidth: 0,
+          minHeight: 0,
+          marginStart: along(0, 10),
+          // The strip's own margin gives the gap; the far side keeps the stage's edge.
+          marginEnd: wide ? 0 : along(0, 10),
+          borderRadius: along(0, radius.lg),
+          overflow: 'hidden',
+          backgroundColor: '#05070A',
+          borderWidth: fullWidth ? 0 : 2,
+          borderColor: ownerSpeaking ? colors.amber : colors.hairline,
+        }}>
         {!!stream && <VideoView key={`focused-screen-${ownerName}-${version}-${returnedAt}`} stream={stream} contain />}
         <View style={[styles.glass, { position: 'absolute', start: 12, bottom: 12, paddingHorizontal: 12, paddingVertical: 6, maxWidth: '70%' }]}>
           <T variant="label" numberOfLines={1}>
@@ -2347,8 +2369,9 @@ function ScreenStage({
           </T>
         </View>
         {!wide && handle}
-      </View>
+      </Animated.View>
       {strip}
+      {wide && <Animated.View style={{ width: along(0, 10) }} />}
       {wide && handle}
     </Animated.View>
   );

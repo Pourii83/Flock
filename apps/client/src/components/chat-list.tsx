@@ -5,7 +5,7 @@ import { router } from 'expo-router';
 import { Children, cloneElement, isValidElement, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { Animated, FlatList, Modal, PanResponder, Platform, Pressable, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, FlatList, Modal, PanResponder, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View, useWindowDimensions, type StyleProp, type ViewStyle } from 'react-native';
 
 import { ContextMenu, type ContextMenuItem } from '@/components/context-menu';
 import { ChangelogModal, UpdateBanner } from '@/components/update-banner';
@@ -106,13 +106,38 @@ function Preview({ c, meId, typing, draft, ink }: { c: Conversation; meId?: stri
         {systemText(m.body)}
       </T>
     );
-  const preview = m.kind === 'file' && m.attachment?.mimeType.startsWith('audio/') ? `🎤 ${t('Voice message')}` : m.kind === 'file' ? t('File: {name}', { name: m.attachment?.name ?? t('File') }) : m.kind === 'call_invite' ? t('Group call invitation') : plainPreview(m.body);
+  const media = m.kind === 'file' ? previewMedia(m) : null;
+  const isImage = m.kind === 'file' && !!m.attachment?.mimeType.startsWith('image/');
+  const isVideo = m.kind === 'file' && !!m.attachment?.mimeType.startsWith('video/');
+  const preview =
+    m.kind === 'file' && m.attachment?.mimeType.startsWith('audio/')
+      ? `🎤 ${t('Voice message')}`
+      : isImage
+        ? t('Photo')
+        : isVideo
+          ? t('Video')
+          : m.kind === 'file'
+            ? t('File: {name}', { name: m.attachment?.name ?? t('File') })
+            : m.kind === 'call_invite'
+              ? t('Group call invitation')
+              : plainPreview(m.body);
   const mine = m.senderId === meId;
   const read = mine && c.othersReadAt >= m.createdAt;
   const sender = c.type === 'group' && !mine ? `${c.members.find((u) => u.id === m.senderId)?.displayName.split(' ')[0]}: ` : '';
   return (
     <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6 }}>
       {mine && <Icon name={read ? 'check-circle' : 'check'} size={14} color={ink ?? (read ? colors.teal : colors.textMuted)} />}
+      {media && (
+        <View style={{ width: 18, height: 18, borderRadius: 4, overflow: 'hidden', backgroundColor: colors.surfaceHigh, alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+          {media === 'image' ? (
+            <Image source={attachmentSource(m.attachment!.url!)} style={{ width: 18, height: 18 }} contentFit="cover" />
+          ) : Platform.OS === 'web' ? (
+            <VideoThumb url={m.attachment!.url!} size={m.attachment!.size} mimeType={m.attachment!.mimeType} />
+          ) : (
+            <Icon name="film" size={11} color={ink ?? colors.textMuted} />
+          )}
+        </View>
+      )}
       <T variant="body" color={ink ?? (c.unreadCount ? colors.text : colors.textMuted)} numberOfLines={1} style={{ flex: 1, fontSize: 15 }}>
         {sender}
         {preview}
@@ -398,7 +423,8 @@ function glassRowStyle(selected: boolean, card: boolean, pressed: boolean, hover
   const edge = { borderWidth: 1, borderStartWidth: 1, paddingStart: 14, borderColor: colors.border, borderStartColor: colors.border };
   if (selected) return { ...edge, backgroundColor: colors.amberTint, borderColor: colors.amberLine, borderStartColor: colors.amberLine, ...material('inset') };
   if (pressed || hovered) return { ...edge, backgroundColor: colors.surfaceHigh, ...material('lens') };
-  if (card) return { ...edge, backgroundColor: colors.surface, ...material('card') };
+  // Full bends light at every row's rim like the other panes; Lite keeps the many rows unblurred.
+  if (card) return { ...edge, backgroundColor: colors.surface, ...material(liquidFull() ? 'card' : 'bubble') };
   return { borderStartWidth: 1, paddingStart: 14, borderColor: 'transparent', borderStartColor: 'transparent' };
 }
 
@@ -756,12 +782,26 @@ export function ChatList({
   const { width } = useWindowDimensions();
   const [swipeX] = useState(() => new Animated.Value(0));
   const [mobileScrolling, setMobileScrolling] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [pullOffset, setPullOffset] = useState(0);
+  const listScrollY = useRef(0);
+  const pullStartY = useRef<number | null>(null);
   const scrollFadeRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bumpMobileScroll = useCallback(() => {
     setMobileScrolling(true);
     if (scrollFadeRef.current) clearTimeout(scrollFadeRef.current);
     scrollFadeRef.current = setTimeout(() => setMobileScrolling(false), 900);
   }, []);
+  const refreshChats = useCallback(async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      await chatStore.refreshConversations();
+    } finally {
+      setRefreshing(false);
+      setPullOffset(0);
+    }
+  }, [refreshing]);
   useEffect(() => () => { if (scrollFadeRef.current) clearTimeout(scrollFadeRef.current); }, []);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
   const plusRef = useRef<ComponentRef<typeof View>>(null);
@@ -985,15 +1025,49 @@ export function ChatList({
             {chips}
           </View>
         )}
-        <Animated.View style={[{ flex: 1 }, !desktop && { transform: [{ translateX: swipeX }], opacity: swipeOpacity }]}>
+        <Animated.View
+          style={[{ flex: 1 }, !desktop && { transform: [{ translateX: swipeX }], opacity: swipeOpacity }]}
+          {...(Platform.OS === 'web'
+            ? ({
+                onTouchStart: (e: any) => {
+                  if (listScrollY.current <= 2 && !refreshing) pullStartY.current = e?.touches?.[0]?.clientY ?? null;
+                },
+                onTouchMove: (e: any) => {
+                  if (pullStartY.current === null || listScrollY.current > 2 || refreshing) return;
+                  const dy = (e?.touches?.[0]?.clientY ?? 0) - pullStartY.current;
+                  setPullOffset(dy > 0 ? Math.min(72, dy * 0.5) : 0);
+                },
+                onTouchEnd: () => {
+                  if (pullStartY.current === null) return;
+                  pullStartY.current = null;
+                  if (pullOffset >= 48) void refreshChats();
+                  else setPullOffset(0);
+                },
+              } as object)
+            : {})}>
+          {(refreshing || pullOffset > 8) && (
+            <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: floatingChips ? 54 : 8, paddingBottom: 6 }}>
+              <FlockLoader size={30} color={colors.amberText} style={{ opacity: refreshing ? 1 : Math.min(1, pullOffset / 48) }} />
+            </View>
+          )}
           <FlatList
             data={list}
             keyExtractor={(c) => c.id}
             {...(!desktop && Platform.OS === 'web' ? ({ dataSet: { mobileScroll: mobileScrolling ? 'active' : '1' } } as object) : {})}
             showsVerticalScrollIndicator={desktop || mobileScrolling}
-            onScroll={!desktop ? bumpMobileScroll : undefined}
+            onScroll={(e) => {
+              listScrollY.current = e.nativeEvent.contentOffset.y;
+              if (!desktop) bumpMobileScroll();
+            }}
             scrollEventThrottle={16}
-            contentContainerStyle={{ padding: 16, paddingTop: floatingChips ? 60 : 2, gap: desktop ? 2 : 8, paddingBottom: 24 + (desktop ? 0 : tabBarRoom()) }}
+            refreshControl={Platform.OS !== 'web' ? <RefreshControl refreshing={refreshing} onRefresh={() => void refreshChats()} tintColor={colors.amber} /> : undefined}
+            contentContainerStyle={{
+              ...(list.length === 0 ? { flexGrow: 1 } : {}),
+              padding: 16,
+              paddingTop: floatingChips ? 60 : 2,
+              gap: desktop ? 2 : 8,
+              paddingBottom: 24 + (desktop ? 0 : tabBarRoom()),
+            }}
             renderItem={({ item }) => (
               <ChatRow
                 c={item}
@@ -1006,9 +1080,11 @@ export function ChatList({
             )}
             ListEmptyComponent={
               !loaded ? (
-                <FlockLoader color={colors.amberText} style={{ marginTop: 40 }} />
+                <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+                  <FlockLoader color={colors.amberText} />
+                </View>
               ) : (
-                <View style={{ alignItems: 'center', gap: 12, paddingVertical: 48, paddingHorizontal: 24 }}>
+                <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingVertical: 48, paddingHorizontal: 24 }}>
                   <Icon name={query ? 'search' : 'message-circle'} size={32} color={colors.textDim} />
                   <T variant="body" color={colors.textMuted} style={{ textAlign: 'center' }}>
                     {query ? t('No chats match your search.') : filter !== 'all' ? t('Nothing here yet.') : t('No conversations yet. Start one with someone from your flock.')}

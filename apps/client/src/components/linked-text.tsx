@@ -10,8 +10,8 @@ import { contentDirection, IconButton, persianFont, T } from './ui';
 
 type TypeVariant = NonNullable<Parameters<typeof T>[0]['variant']>;
 
-// http(s) links and bare www. hosts; trailing punctuation stays outside the link.
-const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)\]}]/gi;
+// http(s) links, bare www. hosts, and @username mentions; trailing punctuation stays outside links.
+const URL_OR_MENTION_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)\]}]|(^|[^A-Za-z0-9_.])(@[A-Za-z0-9_]{2,})/gi;
 
 /** ```fenced``` blocks: sent as plain text, shown as code (other messengers do the same). */
 const CODE_RE = /```([\s\S]*?)```/g;
@@ -41,6 +41,8 @@ export function LinkedText({
   codeColor,
   mark,
   markColor,
+  mentionable,
+  onMentionPress,
   ...rest
 }: Omit<TextProps, 'children'> & {
   children: string;
@@ -53,6 +55,9 @@ export function LinkedText({
   /** Words to tint for a moment (the part a reply quoted, after jumping to it). */
   mark?: string;
   markColor?: string;
+  /** Lowercased usernames that can be tapped as mentions in this conversation. */
+  mentionable?: ReadonlySet<string>;
+  onMentionPress?: (username: string) => void;
 }) {
   // Fenced code is cut out first, so links inside it stay plain text.
   const segments: { text: string; code: boolean }[] = [];
@@ -67,22 +72,44 @@ export function LinkedText({
 
   const direction = contentDirection(children);
   const links = (text: string, key: string) => {
-    // Plain text keeps its links clickable.
-    const parts: { text: string; url: boolean }[] = [];
+    // Plain text keeps its links and @mentions clickable.
+    const parts: { text: string; kind: 'plain' | 'url' | 'mention' }[] = [];
     let last = 0;
-    for (const match of text.matchAll(URL_RE)) {
-      if (match.index > last) parts.push({ text: text.slice(last, match.index), url: false });
-      parts.push({ text: match[0], url: true });
-      last = match.index + match[0].length;
+    for (const match of text.matchAll(URL_OR_MENTION_RE)) {
+      const mention = match[2];
+      if (mention) {
+        const prefix = match[1] ?? '';
+        const mentionStart = match.index + prefix.length;
+        const handle = mention.slice(1).toLowerCase();
+        if (!onMentionPress || (mentionable && !mentionable.has(handle))) continue;
+        if (mentionStart > last) parts.push({ text: text.slice(last, mentionStart), kind: 'plain' });
+        parts.push({ text: mention, kind: 'mention' });
+        last = mentionStart + mention.length;
+      } else {
+        if (match.index > last) parts.push({ text: text.slice(last, match.index), kind: 'plain' });
+        parts.push({ text: match[0], kind: 'url' });
+        last = match.index + match[0].length;
+      }
     }
-    if (last < text.length) parts.push({ text: text.slice(last), url: false });
+    if (last < text.length) parts.push({ text: text.slice(last), kind: 'plain' });
     return parts.map((part, j) =>
-      part.url ? (
+      part.kind === 'url' ? (
         <Text
           key={`${key}-${j}`}
           onPress={() => openUrl(part.text)}
           accessibilityRole="link"
           style={[{ color: linkColor ?? color, textDecorationLine: 'underline' }, Platform.OS === 'web' ? ({ cursor: 'pointer' } as object) : null]}>
+          {part.text}
+        </Text>
+      ) : part.kind === 'mention' ? (
+        <Text
+          key={`${key}-${j}`}
+          onPress={(e) => {
+            e?.stopPropagation?.();
+            onMentionPress?.(part.text.slice(1));
+          }}
+          accessibilityRole="link"
+          style={[{ color: linkColor ?? color, fontFamily: fonts.semibold }, Platform.OS === 'web' ? ({ cursor: 'pointer' } as object) : null]}>
           {part.text}
         </Text>
       ) : (

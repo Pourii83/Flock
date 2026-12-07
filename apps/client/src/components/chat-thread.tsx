@@ -41,6 +41,7 @@ import { toggleMarker } from '@/lib/rich-text';
 import { pinNoteRef, replyText, systemText } from '@/lib/system-message';
 import type { Attachment, Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
+import { useIsWide } from '@/hooks/use-layout';
 import { useCalls } from '@/state/calls';
 import { chatStore, useChat, useConversation, useMessages, usePinned, usePinnedList, useTyping } from '@/state/chat-store';
 import { appear, chatSkin, clear, colors, floatsPanes, fonts, getThemeMode, isGlass, isTelegram, material, nestedRadius, ownBubbleFill, radius } from '@/theme';
@@ -104,6 +105,40 @@ function desktopBridge() {
   return typeof window !== 'undefined' ? (window as { flockDesktop?: { setContentProtection?: (on: boolean) => void } }).flockDesktop : undefined;
 }
 
+/** The @word being typed right before the caret, if any (letters, digits and _ like usernames). */
+const MENTION_AT_CARET = /(^|[^A-Za-z0-9_.])@([A-Za-z0-9_]*)$/;
+
+/**
+ * @mentions in a group or channel: which usernames can be tapped, and the tap, which opens (or
+ * starts) the direct chat with that member (Flock Issues).
+ */
+function useMentions(conversationId: string) {
+  const conversation = useConversation(conversationId);
+  const { user } = useAuth();
+  const wide = useIsWide();
+  const members = conversation?.type === 'direct' ? undefined : conversation?.members;
+  const mentionable = useMemo(
+    () => (members ? new Set(members.filter((m) => m.id !== user?.id).map((m) => m.username.toLowerCase())) : undefined),
+    [members, user?.id],
+  );
+  const onMentionPress = useCallback(
+    (username: string) => {
+      const member = members?.find((m) => m.username.toLowerCase() === username.toLowerCase());
+      if (!member || member.id === user?.id) return;
+      void api
+        .createConversation([member.id])
+        .then((c) => {
+          chatStore.upsertConversation(c);
+          if (wide) router.navigate({ pathname: '/', params: { c: c.id } });
+          else router.push(`/chat/${c.id}`);
+        })
+        .catch(() => {});
+    },
+    [members, user?.id, wide],
+  );
+  return mentionable ? { mentionable, onMentionPress } : {};
+}
+
 export function ChatThread({
   conversationId,
   variant,
@@ -145,10 +180,11 @@ export function ChatThread({
   // Telegram Web floats its composer over the wallpaper too.
   const floatDock = (isGlass() || isTelegram()) && Platform.OS === 'web';
   const floatHeader = flat && !desktop;
-  // Liquid Glass (web): the pinned message and the search float over the thread too, so the messages
-  // pass behind them instead of stopping at a filled band under the header (Flock Issues).
-  const floatTop = isGlass() && Platform.OS === 'web' && !flat;
-  const [pinnedHeight, setPinnedHeight] = useState(0);
+  // Liquid Glass and Telegram (web): the pinned message, the search, a running call and the secret
+  // chat note float over the thread, so the messages pass behind them instead of stopping at a filled
+  // band under the header (Flock Issues). Telegram keeps its pinned message attached to the header.
+  const floatTop = floatsPanes() && Platform.OS === 'web';
+  const [barsHeight, setBarsHeight] = useState(0);
   const [dockHeight, setDockHeight] = useState(0);
   const [headerHeight, setHeaderHeight] = useState(0);
   const [privacyShield, setPrivacyShield] = useState(false);
@@ -275,10 +311,12 @@ export function ChatThread({
   }, [selecting, searchOpen, editing, reply]);
 
   // Clicking the already-open chat in the sidebar scrolls straight to the newest message.
+  const cancelJumpRef = useRef(() => {});
   useEffect(() => {
     return onScrollToBottom((id) => {
       if (id !== conversationId) return;
       jumpOrigin.current = null;
+      cancelJumpRef.current();
       try {
         listRef.current?.scrollToOffset({ offset: 0, animated: true });
       } catch {
@@ -469,11 +507,29 @@ export function ChatThread({
     clearSelection();
   };
 
+  /**
+   * Stops a jump in progress: its walk, its re-aims and its glow. Without it "go to newest" (or a new
+   * jump) was pulled back to the old target until the glow had faded (Flock Issues).
+   */
+  const jumpSeq = useRef(0);
+  const cancelJump = () => {
+    jumpSeq.current += 1;
+    timers.current.settle?.forEach(clearTimeout);
+    clearTimeout(timers.current.walk);
+    clearTimeout(timers.current.highlight);
+    setPendingJump(null);
+    setRacing(false);
+    setHighlightId(null);
+    setHighlightQuote(null);
+  };
+
   /** Jumps to a message: pages older history in (bounded) until it is loaded, then highlights it. */
-  const jumpTo = async (messageId: string, quote?: string) => {
+  const jumpTo = async (messageId: string, quote?: string, seq = (cancelJump(), jumpSeq.current)) => {
     // A jump asked for on opening ("Show in chat", a search hit) wins over returning to the saved spot.
     restoredScroll.current = true;
     const found = await chatStore.findMessage(conversationId, messageId).catch(() => null);
+    // Another jump (or "go to newest") came while this one was paging history in.
+    if (seq !== jumpSeq.current) return;
     const loaded = found && (chatStore.state.messages[conversationId] ?? []).some((m) => m.id === messageId);
     if (!loaded) {
       showError(t('Message not found'));
@@ -488,7 +544,10 @@ export function ChatThread({
 
   /** Jumps to the first message of the tapped day, paging older history if that day started earlier. */
   const jumpToDay = async (createdAt: number, fallbackId: string) => {
+    cancelJump();
+    const seq = jumpSeq.current;
     for (let page = 0; page < 10; page++) {
+      if (seq !== jumpSeq.current) return;
       const list = chatStore.state.messages[conversationId] ?? [];
       if (!list.length || !sameDay(list[0]!.createdAt, createdAt) || !chatStore.state.hasMore[conversationId]) break;
       try {
@@ -499,7 +558,8 @@ export function ChatThread({
     }
     const latest = chatStore.state.messages[conversationId] ?? [];
     const first = latest.find((msg) => sameDay(msg.createdAt, createdAt));
-    await jumpTo(first?.id ?? fallbackId);
+    if (seq !== jumpSeq.current) return;
+    await jumpTo(first?.id ?? fallbackId, undefined, seq);
   };
   // Scroll once the rendered rows hold the target: older history paged in by findMessage only reaches
   // the list on a later render, and scrolling before that missed (user report).
@@ -634,6 +694,7 @@ export function ChatThread({
   const jumpRef = useRef(jumpTo);
   useEffect(() => {
     jumpRef.current = jumpTo;
+    cancelJumpRef.current = cancelJump;
   });
   useEffect(() => {
     const check = () => {
@@ -671,10 +732,10 @@ export function ChatThread({
     />
   ) : null;
 
-  const floating = floatTop && (!!pinnedBannerNode || searchOpen);
-  // Room the thread keeps under the floating pinned message and search field (8 above its 48), not
-  // under the results, which drop down over the messages.
-  const overlayRoom = floating ? (pinnedBannerNode ? pinnedHeight : 0) + (searchOpen ? 56 : 0) : 0;
+  const floating = floatTop;
+  // Room the thread keeps under the floating bars and search field (8 above its 48), not under the
+  // results, which drop down over the messages.
+  const overlayRoom = floating ? barsHeight + (searchOpen ? 56 : 0) : 0;
   const closeSearch = () => setSearchOpen(false);
   const pickResult = (message: Message) => {
     setSearchOpen(false);
@@ -714,8 +775,8 @@ export function ChatThread({
       )}
       <VoiceBar />
       {!flat && !floatTop && pinnedBannerNode}
-      <JoinCallBanner conversation={conversation} desktop={desktop} />
-      {!!conversation.secret && <SecretBanner conversation={conversation} desktop={desktop} />}
+      {!floatTop && <JoinCallBanner conversation={conversation} desktop={desktop} />}
+      {!floatTop && !!conversation.secret && <SecretBanner conversation={conversation} desktop={desktop} />}
     </>
   );
 
@@ -841,12 +902,12 @@ export function ChatThread({
         />
       )}
       {floating && (
-        <View pointerEvents="box-none" style={{ position: 'absolute', top: listTop, start: 0, end: 0, zIndex: 7 }}>
-          {!!pinnedBannerNode && (
-            <View pointerEvents="box-none" onLayout={(e) => setPinnedHeight(e.nativeEvent.layout.height)}>
-              {pinnedBannerNode}
-            </View>
-          )}
+        <View pointerEvents="box-none" style={{ position: 'absolute', top: floatHeader ? headerHeight : listTop, start: 0, end: 0, zIndex: 7 }}>
+          <View pointerEvents="box-none" onLayout={(e) => setBarsHeight(e.nativeEvent.layout.height)}>
+            {!flat && pinnedBannerNode}
+            <JoinCallBanner conversation={conversation} desktop={desktop} />
+            {!!conversation.secret && <SecretBanner conversation={conversation} desktop={desktop} />}
+          </View>
           {searchOpen && <SearchPanel floating conversationId={conversationId} onClose={closeSearch} onSelect={pickResult} />}
         </View>
       )}
@@ -869,6 +930,7 @@ export function ChatThread({
             // from; pressing again goes to the newest message (user request).
             const back = jumpOrigin.current;
             jumpOrigin.current = null;
+            cancelJump();
             listRef.current?.scrollToOffset({ offset: back ?? 0, animated: true });
           }}
         />
@@ -894,7 +956,10 @@ export function ChatThread({
             onClearReply={() => setReplyTo(null)}
             editing={editing}
             onCancelEdit={() => setEditing(null)}
-            onSent={() => listRef.current?.scrollToOffset({ offset: 0, animated: true })}
+            onSent={() => {
+              cancelJump();
+              listRef.current?.scrollToOffset({ offset: 0, animated: true });
+            }}
             onEditLast={() => {
               const last = [...messages].reverse().find((m) => m.senderId === user?.id && (m.kind === 'text' || m.kind === 'file') && !m.pending && !m.failed);
               if (last) setEditing(last);
@@ -952,6 +1017,74 @@ export function ChatThread({
         </View>
       )}
     </KeyboardAvoidingView>
+  );
+}
+
+/** The members an @ being typed can tag, over the message box; a tap (or Enter / Tab) picks one. */
+function MentionList({
+  desktop,
+  members,
+  active,
+  onHover,
+  onPick,
+}: {
+  desktop: boolean;
+  members: Conversation['members'];
+  active: number;
+  onHover: (index: number) => void;
+  onPick: (username: string) => void;
+}) {
+  return (
+    <View
+      {...appear}
+      accessibilityRole="menu"
+      style={{
+        position: 'absolute',
+        bottom: '100%',
+        start: desktop ? 24 : 12,
+        end: desktop ? undefined : 12,
+        width: desktop ? 320 : undefined,
+        zIndex: 21,
+        marginBottom: 8,
+        padding: 6,
+        gap: 2,
+        borderRadius: radius.xl,
+        backgroundColor: colors.panel,
+        ...material('float'),
+        borderWidth: 1,
+        borderColor: colors.surfaceHigh,
+        ...(Platform.OS === 'web' ? ({ boxShadow: '0 8px 24px rgba(0,0,0,0.35)' } as object) : {}),
+      }}>
+      {members.map((m, i) => (
+        <Pressable
+          key={m.id}
+          onPress={() => onPick(m.username)}
+          onHoverIn={() => onHover(i)}
+          accessibilityRole="menuitem"
+          accessibilityLabel={`${m.displayName} @${m.username}`}
+          // Keeps the focus (and the caret) in the message box.
+          {...(Platform.OS === 'web' ? ({ onMouseDown: (e: any) => e.preventDefault?.() } as object) : {})}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 10,
+            paddingHorizontal: 8,
+            paddingVertical: 6,
+            borderRadius: radius.lg,
+            backgroundColor: pressed || i === active ? colors.surfaceHigh : 'transparent',
+          })}>
+          <Avatar user={m} size={30} showPresence={false} />
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <T variant="labelLg" numberOfLines={1}>
+              {m.displayName}
+            </T>
+            <T variant="bodySm" color={colors.textMuted} numberOfLines={1} style={{ direction: 'ltr', textAlign: isRTL() ? 'right' : 'left' } as object}>
+              {`@${m.username}`}
+            </T>
+          </View>
+        </Pressable>
+      ))}
+    </View>
   );
 }
 
@@ -1797,8 +1930,8 @@ function SecretBanner({ conversation, desktop }: { conversation: Conversation; d
       </View>
       {codeOpen && status.state === 'ready' && device && (
         <View style={{ gap: 6 }}>
-          {/* Two rows of five, always in the same order (left to right, also in Persian) so both phones
-              read them alike. */}
+          {/* One row of ten on a wide screen, two rows of five on a phone; always in the same order (left
+              to right, also in Persian) so both devices read them alike. */}
           <View
             style={{
               alignSelf: 'flex-start',
@@ -1811,10 +1944,10 @@ function SecretBanner({ conversation, desktop }: { conversation: Conversation; d
               borderColor: colors.border,
               direction: 'ltr',
             }}>
-            {[0, 5].map((start) => (
+            {(desktop ? [0] : [0, 5]).map((start) => (
               <View key={start} style={{ flexDirection: 'row', gap: 10 }}>
                 {safetyEmojis(device.publicKey, status.peerKey)
-                  .slice(start, start + 5)
+                  .slice(start, start + (desktop ? 10 : 5))
                   .map((emoji, i) => (
                     <T key={i} style={{ fontSize: 24, lineHeight: 32 }}>
                       {emoji}
@@ -2170,6 +2303,7 @@ function Bubble({
   const { message: m, first, last } = row;
   const [hovered, setHovered] = useState(false);
   const { user } = useAuth();
+  const mentions = useMentions(conversation.id);
   const meId = user?.id;
   const sender = conversation.members.find((u) => u.id === m.senderId);
   // Telegram names the sender and shows an avatar only in groups; a one-to-one chat shows neither.
@@ -2187,6 +2321,32 @@ function Bubble({
   // A photo or video fills its bubble: only the bubble's thin edge shows around it (no padding).
   const framedMedia =
     m.kind === 'file' && !!m.attachment && !m.attachment.expired && !!m.attachment.url && /^(image|video)\//.test(m.attachment.mimeType);
+  // Each corner of the bubble: the speaker's corner pinched, and a grouped bubble's joined corners small.
+  const corners = telegram
+    ? {
+        borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
+        borderBottomStartRadius: !mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
+        borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
+        borderBottomEndRadius: mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
+      }
+    : {
+        borderBottomStartRadius: !mine ? skin.bubbleCorner : r,
+        borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
+        borderBottomEndRadius: mine ? skin.bubbleCorner : r,
+        borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
+      };
+  // A photo or video follows those corners from just inside the bubble's edge, so no corner of the
+  // bubble's colour shows past the picture (Flock Issues). Under a quote or a "forwarded" line its
+  // top corners are nearly square.
+  const edge = telegram ? 0 : 1.5;
+  const inner = (c: number) => Math.max(0, c - edge);
+  const headed = !!m.replyTo || !!m.forwardedFrom;
+  const mediaCorners = {
+    topStart: headed ? 4 : inner(corners.borderTopStartRadius),
+    topEnd: headed ? 4 : inner(corners.borderTopEndRadius),
+    bottomStart: inner(corners.borderBottomStartRadius),
+    bottomEnd: inner(corners.borderBottomEndRadius),
+  };
   // Pending messages don't exist on the server yet; a failed one has a small menu of its own
   // (copy its text, or cancel the send).
   const canAct = !m.pending && !m.failed;
@@ -2391,24 +2551,12 @@ function Bubble({
                 {
                   backgroundColor: bubbleBg,
                   // Liquid Glass: a bubble is a small pane of glass (rim and sheen, no blur: bubbles are many).
-                  ...(framedMedia ? {} : material(mine ? 'pearl' : 'card')),
+                  ...(framedMedia ? {} : material(mine ? 'pearl' : 'bubble')),
                   // The border is always there (transparent when idle) so highlighting it doesn't shift the bubble.
                   paddingHorizontal: framedMedia ? 0 : telegram ? 12 : 16,
                   paddingVertical: framedMedia ? 0 : telegram ? 7 : 11,
                   borderRadius: r,
-                  ...(telegram
-                    ? {
-                        borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
-                        borderBottomStartRadius: !mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
-                        borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
-                        borderBottomEndRadius: mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
-                      }
-                    : {
-                        borderBottomStartRadius: !mine ? skin.bubbleCorner : r,
-                        borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
-                        borderBottomEndRadius: mine ? skin.bubbleCorner : r,
-                        borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
-                      }),
+                  ...corners,
                   opacity: m.pending ? 0.75 : 1,
                   gap: framedMedia ? 0 : telegram ? 2 : 8,
                   // Their messages are cards with a hairline edge; mine are amber. Highlighting only
@@ -2459,7 +2607,7 @@ function Bubble({
                 </View>
               )}
               {m.kind === 'file' ? (
-                <AttachmentCard message={m} mine={mine} framed={framedMedia} bubbleRadius={r} />
+                <AttachmentCard message={m} mine={mine} framed={framedMedia} corners={mediaCorners} />
               ) : m.kind === 'call_invite' ? (
                 <CallInviteCard message={m} mine={mine} />
               ) : (
@@ -2472,7 +2620,8 @@ function Bubble({
                   style={{ fontSize: 16, lineHeight: 24 }}
                   mark={highlightQuote ?? undefined}
                   markColor={colors.amberLine}
-                  selectable={desktop}>
+                  selectable={desktop}
+                  {...mentions}>
                   {m.body}
                 </LinkedText>
               )}
@@ -2539,14 +2688,16 @@ function AttachmentCard({
   message,
   mine,
   framed,
-  bubbleRadius = radius.lg,
+  corners,
 }: {
   message: Message;
   mine: boolean;
   /** The bubble frames the photo/video itself (no padding). */
   framed?: boolean;
-  bubbleRadius?: number;
+  /** The bubble's inner corners, which a framed photo or video follows. */
+  corners?: { topStart: number; topEnd: number; bottomStart: number; bottomEnd: number };
 }) {
+  const mentions = useMentions(message.conversationId);
   // A secret-chat file is downloaded and decrypted first; it then shows from a local URL.
   const sealedFile = useSealedUrl(message.id, message.attachment);
   const autoPhotos = useAutoDownloadPhotos();
@@ -2609,12 +2760,14 @@ function AttachmentCard({
     if (media || previewableText) setViewIndex(0);
     else void download(attachment);
   };
+  const open = caption || chatSkin().metaInBubble;
+  const frameCorners = corners ?? { topStart: radius.lg - 1, topEnd: radius.lg - 1, bottomStart: radius.lg - 1, bottomEnd: radius.lg - 1 };
   const frameRadius = framed
     ? {
-        borderTopLeftRadius: bubbleRadius - 1,
-        borderTopRightRadius: bubbleRadius - 1,
-        borderBottomLeftRadius: caption || chatSkin().metaInBubble ? 4 : bubbleRadius - 1,
-        borderBottomRightRadius: caption || chatSkin().metaInBubble ? 4 : bubbleRadius - 1,
+        borderTopStartRadius: frameCorners.topStart,
+        borderTopEndRadius: frameCorners.topEnd,
+        borderBottomStartRadius: open ? 4 : frameCorners.bottomStart,
+        borderBottomEndRadius: open ? 4 : frameCorners.bottomEnd,
       }
     : { borderRadius: 12 };
 
@@ -2773,7 +2926,8 @@ function AttachmentCard({
           linkColor={mine ? colors.amberSoftLink : colors.amberText}
           codeBackground={mine ? colors.amberSoftFillStrong : colors.canvas}
           codeColor={mine ? colors.onAmberSoft : colors.text}
-          style={{ fontSize: 16, lineHeight: 24, ...(framed ? { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 10 } : {}) }}>
+          style={{ fontSize: 16, lineHeight: 24, ...(framed ? { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 10 } : {}) }}
+          {...mentions}>
           {caption}
         </LinkedText>
       )}
@@ -2985,6 +3139,36 @@ function Composer({
     const node = inputRef.current as unknown as HTMLTextAreaElement | null;
     if (Platform.OS === 'web' && node && typeof node.selectionStart === 'number') selection.current = { start: node.selectionStart, end: node.selectionEnd };
     return selection.current;
+  };
+  // @mentions: typing @ in a group lists the members who can be tagged; picking one writes their
+  // username (Flock Issues). The caret is followed so a mention in the middle of the text works too.
+  const [caret, setCaret] = useState<number | null>(null);
+  const [mentionActive, setMentionActive] = useState(0);
+  const [mentionClosed, setMentionClosed] = useState(false);
+  const mentionMembers = useMemo(
+    () => (conversation.type === 'direct' ? [] : conversation.members.filter((m) => m.id !== user?.id)),
+    [conversation.type, conversation.members, user?.id],
+  );
+  const caretAt = Math.min(caret ?? text.length, text.length);
+  const atMatch = mentionMembers.length && !mentionClosed ? MENTION_AT_CARET.exec(text.slice(0, caretAt)) : null;
+  const mentionQuery = atMatch ? atMatch[2]!.toLowerCase() : null;
+  const mentionList =
+    mentionQuery === null
+      ? []
+      : mentionMembers
+          .filter((m) => m.username.toLowerCase().startsWith(mentionQuery) || m.displayName.toLowerCase().split(/\s+/).some((w) => w.startsWith(mentionQuery)))
+          .slice(0, 6);
+  const mentionIndex = Math.min(mentionActive, Math.max(0, mentionList.length - 1));
+  const pickMention = (username: string) => {
+    if (!atMatch) return;
+    const start = caretAt - atMatch[2]!.length - 1;
+    const insert = `@${username} `;
+    const next = text.slice(0, start) + insert + text.slice(caretAt);
+    const at = start + insert.length;
+    pendingSelection.current = { text: next, start: at, end: at };
+    setCaret(at);
+    setMentionActive(0);
+    onChange(next);
   };
   const applyFormat = (marker: string) => {
     const { start, end } = readSelection();
@@ -3232,6 +3416,8 @@ function Composer({
 
   const onChange = (value: string) => {
     setText(value);
+    setMentionClosed(false);
+    if (Platform.OS === 'web') setCaret(readSelection().end);
     if (!editing) chatStore.notifyTyping(conversation.id, value.length > 0);
   };
 
@@ -3700,6 +3886,9 @@ function Composer({
       {formatting && !voice.recording && !voiceClip && (
         <FormatBar desktop={desktop} onFormat={applyFormat} />
       )}
+      {!formatting && mentionList.length > 0 && !voice.recording && !voiceClip && (
+        <MentionList desktop={desktop} members={mentionList} active={mentionIndex} onHover={setMentionActive} onPick={pickMention} />
+      )}
       {!!uploadError && <T variant="bodySm" color={colors.danger}>{uploadError}</T>}
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: desktop ? 10 : 6 }}>
         <View
@@ -3833,16 +4022,22 @@ function Composer({
                 const { start, end } = event.nativeEvent.selection;
                 selection.current = { start: Math.min(start, end), end: Math.max(start, end) };
                 setFormatting(end !== start);
+                setCaret(start === end ? end : null);
               }}
               onFocus={() => {
                 setInputFocused(true);
+                setMentionClosed(false);
                 if (formatBlur.current) clearTimeout(formatBlur.current);
                 if (!desktop && emojiOpen) setEmojiOpen(false);
               }}
               onBlur={() => {
                 setInputFocused(false);
                 if (formatBlur.current) clearTimeout(formatBlur.current);
-                formatBlur.current = setTimeout(() => setFormatting(false), 250);
+                // The mention list closes with it, a moment later, so a tap on it still lands.
+                formatBlur.current = setTimeout(() => {
+                  setFormatting(false);
+                  setMentionClosed(true);
+                }, 250);
               }}
               onKeyPress={(e: any) => {
                 if (Platform.OS !== 'web') return;
@@ -3859,6 +4054,25 @@ function Composer({
                   e.preventDefault();
                   applyFormat(shortcut);
                   return;
+                }
+                if (mentionList.length) {
+                  if (key === 'ArrowDown' || key === 'ArrowUp') {
+                    e.preventDefault();
+                    const n = mentionList.length;
+                    setMentionActive((mentionIndex + (key === 'ArrowDown' ? 1 : n - 1)) % n);
+                    return;
+                  }
+                  if ((key === 'Enter' && !e.nativeEvent.shiftKey) || key === 'Tab') {
+                    e.preventDefault();
+                    pickMention(mentionList[mentionIndex]!.username);
+                    return;
+                  }
+                  if (key === 'Escape') {
+                    e.preventDefault();
+                    e.stopPropagation?.();
+                    setMentionClosed(true);
+                    return;
+                  }
                 }
                 // Touch keyboards: Enter is a new line, the send button sends (like Telegram).
                 if (key === 'Enter' && !e.nativeEvent.shiftKey && !touchKeyboard()) {

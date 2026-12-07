@@ -14,7 +14,7 @@ import type { Conversation, GroupRole, User } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { useCalls } from '@/state/calls';
 import { chatStore, useConversation } from '@/state/chat-store';
-import { colors, floatingPane, floatsPanes, material, radius } from '@/theme';
+import { colors, floatingPane, floatsPanes, isGlass, material, radius } from '@/theme';
 import { Avatar, ConversationAvatar } from './avatar';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
 import { MediaViewer, type ViewerMedia } from './media-viewer';
@@ -32,13 +32,18 @@ function pressPoint(event: any): { x: number; y: number } {
   return typeof x === 'number' && typeof y === 'number' ? { x, y } : { x: 24, y: 120 };
 }
 
+/**
+ * Mute / Pin / Call under the header: a control, so it behaves like the app's other buttons — a
+ * clear glass lens in Liquid Glass that squishes on a spring when pressed, and shrinks a little
+ * when pressed elsewhere (Flock Issues: it used to be a static box).
+ */
 function Action({ icon, pin, label, onPress, active }: { icon?: IconName; pin?: boolean; label: string; onPress: () => void; active?: boolean }) {
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={label}
-      style={({ hovered }: any) => ({
+      style={({ hovered, pressed }: any) => ({
         flex: 1,
         alignItems: 'center',
         gap: 8,
@@ -46,8 +51,9 @@ function Action({ icon, pin, label, onPress, active }: { icon?: IconName; pin?: 
         borderRadius: radius.lg,
         borderWidth: 1,
         borderColor: colors.border,
-        backgroundColor: hovered ? colors.surfaceHigh : colors.surface,
-        ...material('card'),
+        backgroundColor: hovered || pressed ? colors.surfaceHigh : colors.surface,
+        ...material('lens'),
+        ...(pressed && !(isGlass() && Platform.OS === 'web') ? { transform: [{ scale: 0.96 }] } : {}),
       })}>
       {pin ? <PushPin size={20} color={active ? colors.amberText : colors.text} /> : <Icon name={icon ?? 'circle'} size={20} color={active ? colors.amberText : colors.text} />}
       <T variant="label" color={active ? colors.amberText : colors.textMuted}>

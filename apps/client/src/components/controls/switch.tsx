@@ -89,8 +89,8 @@ function PlainToggle({ value }: { value: boolean }) {
 }
 
 // Liquid Glass proportions, after the kit's switch (iOS 26): a 137 × 60 track with an 81 × 51 knob,
-// drawn 28px tall. Pressed or travelling, the knob opens 1.55× into a clear lens.
-const TRACK_H = 28;
+// drawn 24px tall like the plain switch (28 read too big beside the rows, Flock Issues). Pressed or travelling, the knob opens 1.55× into a clear lens.
+const TRACK_H = 24;
 const UNIT = TRACK_H / 60;
 const TRACK_W = 137 * UNIT;
 const KNOB = { w: 81 * UNIT, h: 51 * UNIT };

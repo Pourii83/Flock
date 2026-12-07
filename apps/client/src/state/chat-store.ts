@@ -343,6 +343,8 @@ class ChatStore {
 
   // ---------- messages ----------
 
+  private olderInFlight = new Map<string, Promise<void>>();
+
   async loadMessages(id: string) {
     const list = (await api.messages(id)).map((m) => this.reveal(m));
     this.set((s) => ({
@@ -352,13 +354,26 @@ class ChatStore {
   }
 
   async loadOlder(id: string) {
+    const pending = this.olderInFlight.get(id);
+    if (pending) return pending;
     const current = this.state.messages[id];
     if (!current?.length || !this.state.hasMore[id]) return;
-    const older = (await api.messages(id, current[0]!.createdAt)).map((m) => this.reveal(m));
-    this.set((s) => ({
-      messages: { ...s.messages, [id]: [...older, ...(s.messages[id] ?? [])] },
-      hasMore: { ...s.hasMore, [id]: older.length >= 50 },
-    }));
+    const job = (async () => {
+      const older = (await api.messages(id, current[0]!.createdAt)).map((m) => this.reveal(m));
+      this.set((s) => {
+        const list = s.messages[id] ?? [];
+        const seen = new Set(list.map((m) => m.id));
+        const fresh = older.filter((m) => !seen.has(m.id));
+        return {
+          messages: { ...s.messages, [id]: [...fresh, ...list] },
+          hasMore: { ...s.hasMore, [id]: older.length >= 50 },
+        };
+      });
+    })().finally(() => {
+      this.olderInFlight.delete(id);
+    });
+    this.olderInFlight.set(id, job);
+    return job;
   }
 
   /** Loads (once) the conversation's currently pinned message for the thread banner. */

@@ -1125,6 +1125,9 @@ const fa: Record<string, string> = {
   'Voice messages': 'پیام‌های صوتی',
   'Clear selected cache': 'پاک کردن موارد انتخاب‌شده',
   'Cache cleared': 'کش پاک شد',
+  'Hide call controls automatically': 'پنهان شدن خودکار دکمه‌های تماس',
+  'While a shared screen is shown, the buttons and the timer fade away after a few seconds so the screen fills the window. Tap the call to bring them back.':
+    'وقتی صفحه‌ی اشتراکی نمایش داده می‌شود، دکمه‌ها و زمان‌سنج بعد از چند ثانیه محو می‌شوند تا صفحه کل پنجره را بگیرد. برای برگرداندنشان روی تماس بزنید.',
 };
 
 const dictionaries: Record<Lang, Record<string, string>> = { en: {}, fa };

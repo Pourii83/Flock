@@ -467,7 +467,7 @@ function glassTokens(m: ThemeMode): Partial<Palette> {
  *   the lens that travels between tabs): almost no frost, so what is under it stays sharp and, in
  *   Full, bends at its rim.
  */
-export type Material = 'chrome' | 'float' | 'card' | 'tint' | 'lens' | 'gem' | 'pearl' | 'inset' | 'drop';
+export type Material = 'chrome' | 'float' | 'card' | 'bubble' | 'tint' | 'lens' | 'gem' | 'pearl' | 'inset' | 'drop';
 export function material(kind: Material): object {
   if (look !== 'glass' || Platform.OS !== 'web') return {};
   return { ...surface(kind), '--lq': kind };
@@ -507,7 +507,7 @@ function surface(kind: Material): { backgroundImage?: string; [key: string]: unk
     layers.push(
       `radial-gradient(circle at var(--lq-x, 50%) var(--lq-y, 50%), rgba(255, 255, 255, calc(var(--lq-p, 0) * ${isDark ? 0.22 : 0.4})) 0%, rgba(255, 255, 255, 0) 65%)`,
     );
-  if (kind === 'chrome' || kind === 'float' || kind === 'card' || kind === 'lens')
+  if (kind === 'chrome' || kind === 'float' || kind === 'card' || kind === 'bubble' || kind === 'lens')
     layers.push(
       `radial-gradient(${kind === 'lens' ? 90 : 260}px circle at var(--lq-cx, -999px) var(--lq-cy, -999px), rgba(255, 255, 255, calc(var(--lq-c, 0) * ${isDark ? 0.09 : 0.32})) 0%, rgba(255, 255, 255, 0) 100%)`,
     );
@@ -550,6 +550,11 @@ function base(
         boxShadow: `${rim}, 0 24px 60px rgba(${isDark ? '0, 0, 0, 0.5' : '30, 40, 80, 0.18'}), 0 2px 8px rgba(0, 0, 0, ${isDark ? 0.25 : 0.06})`,
       };
     case 'card':
+      // A box of glass on the page (a settings section, the info panel's boxes): frosted, so in Full
+      // its rim bends what is behind it like every other pane (Flock Issues).
+      return { ...frost(16, 175), backgroundImage: sheen, boxShadow: `${rim}, 0 10px 34px rgba(${isDark ? '0, 0, 0, 0.22' : '30, 40, 80, 0.08'})` };
+    case 'bubble':
+      // A message bubble: rim and sheen only, no blur (a chat holds hundreds of them).
       return { backgroundImage: sheen, boxShadow: `${rim}, 0 10px 34px rgba(${isDark ? '0, 0, 0, 0.22' : '30, 40, 80, 0.08'})` };
     case 'tint':
       // Tinted glass: the accent is the glass's colour; a curved specular highlight sits on its upper
