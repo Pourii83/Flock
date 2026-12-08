@@ -2,7 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Platform, View, type GestureResponderEvent, type ViewInstance } from 'react-native';
 
 import { clamp, lerp, prefersReducedMotion, Spring, SPRINGS, useFrameJob } from '@/lib/spring';
-import { colors, glassControl, isGlass, liquidFull, liquidWeb, material } from '@/theme';
+import { colors, glassControl, liquidFull, liquidWeb, material } from '@/theme';
+import { sliderSkin } from '@/skins/slider';
 
 type SliderProps = {
   value: number;
@@ -27,7 +28,6 @@ function PlainSlider({ value, onChange, onCommit, label, step = 0.01 }: SliderPr
   const latest = useRef(value);
   const [dragging, setDragging] = useState(false);
   const v = Math.max(0, Math.min(1, value));
-  const glass = isGlass();
 
   const update = (pageX: number, snap: boolean) => {
     const raw = Math.max(0, Math.min(1, (pageX - bounds.current.x) / bounds.current.width));
@@ -55,8 +55,8 @@ function PlainSlider({ value, onChange, onCommit, label, step = 0.01 }: SliderPr
   };
 
   const thumb = dragging ? 22 : 18;
-  const thumbW = glass ? thumb + 6 : thumb;
-  const trackH = glass ? 8 : 6;
+  const skin = sliderSkin(thumb);
+  const { thumbW, trackH } = skin;
   const smoothCss = Platform.OS === 'web' && !dragging ? ({ transition: 'left 90ms ease-out, width 90ms ease-out' } as object) : null;
   return (
     <View
@@ -108,13 +108,11 @@ function PlainSlider({ value, onChange, onCommit, label, step = 0.01 }: SliderPr
           {
             height: trackH,
             borderRadius: trackH / 2,
-            backgroundColor: glass ? colors.well : colors.surfaceHighest,
             overflow: 'hidden',
-            ...(glass ? { borderWidth: 1, borderColor: colors.border } : {}),
+            ...skin.track,
           },
-          glass ? material('lens') : null,
         ]}>
-        <View style={[{ width: `${v * 100}%`, height: '100%', backgroundColor: colors.amber, borderRadius: trackH / 2 }, glass ? material('tint') : null, smoothCss]} />
+        <View style={[{ width: `${v * 100}%`, height: '100%', backgroundColor: colors.amber, borderRadius: trackH / 2 }, skin.fill, smoothCss]} />
       </View>
       <View
         pointerEvents="none"
@@ -126,10 +124,7 @@ function PlainSlider({ value, onChange, onCommit, label, step = 0.01 }: SliderPr
             width: thumbW,
             height: thumb,
             borderRadius: thumb / 2,
-            backgroundColor: glass ? colors.panel : colors.amber,
-            borderWidth: glass ? 1.5 : 3,
-            borderColor: glass ? colors.border : colors.canvas,
-            ...(glass ? material('lens') : material('gem')),
+            ...skin.knob,
           },
           smoothCss,
         ]}

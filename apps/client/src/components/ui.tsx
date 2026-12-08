@@ -19,7 +19,8 @@ import {
 import Svg, { Path } from 'react-native-svg';
 
 import { isRTL, num, t } from '@/lib/i18n';
-import { chosenChip, colors, floatsPanes, fonts, glassControl, isGlass, material, pressScale, radius, type, type TypeVariant } from '@/theme';
+import { chosenChip, colors, floatsPanes, fonts, glassControl, material, pressScale, radius, type, type TypeVariant } from '@/theme';
+import { buttonPalette, type ButtonVariant } from '@/skins/button';
 
 // App-styled hover tooltip (web/desktop); platform files: tooltip.web.tsx / tooltip.tsx.
 import { Tooltip } from './tooltip';
@@ -193,7 +194,6 @@ export const IconButton = forwardRef<ComponentRef<typeof View>, IconButtonProps>
 
 // ---------- buttons ----------
 
-type ButtonVariant = 'primary' | 'ghost' | 'danger' | 'subtle';
 
 export function Button({
   title,
@@ -218,16 +218,8 @@ export function Button({
   size?: 'sm' | 'md' | 'lg';
   trailing?: ReactNode;
 }) {
-  // Liquid Glass: an unavailable accent button is plain clear glass with quiet text, not a faded,
-  // glowing accent (it read as a muddy brown on the wallpaper).
-  const glassOff = isGlass() && !!disabled && variant === 'primary';
-  const palette = {
-    primary: glassOff ? { bg: colors.surface, fg: colors.textMuted, border: colors.border } : { bg: colors.amber, fg: colors.onAmber, border: colors.amber },
-    ghost: { bg: colors.surface, fg: colors.text, border: colors.surfaceHigh },
-    // Destructive actions read as a warning, not an alarm: tinted surface, red text and icon.
-    danger: { bg: colors.dangerTint, fg: colors.danger, border: colors.dangerTint },
-    subtle: { bg: 'transparent', fg: colors.amber, border: 'transparent' },
-  }[variant];
+  const palette = buttonPalette(variant, !!disabled);
+  const glassOff = palette.off;
   const height = { sm: 36, md: 48, lg: 56 }[size];
   return (
     <Pressable
