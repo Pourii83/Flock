@@ -14,7 +14,7 @@ import type { Conversation, GroupRole, User } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { useCalls } from '@/state/calls';
 import { chatStore, useConversation } from '@/state/chat-store';
-import { colors, floatingPane, floatsPanes, isGlass, material, radius } from '@/theme';
+import { colors, floatingPane, floatsPanes, hoverFill, material, pressScale, radius } from '@/theme';
 import { Avatar, ConversationAvatar } from './avatar';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
 import { MediaViewer, type ViewerMedia } from './media-viewer';
@@ -51,9 +51,9 @@ function Action({ icon, pin, label, onPress, active }: { icon?: IconName; pin?: 
         borderRadius: radius.lg,
         borderWidth: 1,
         borderColor: colors.border,
-        backgroundColor: hovered || pressed ? colors.surfaceHigh : colors.surface,
+        backgroundColor: hoverFill({ hovered, pressed }, colors.surface),
         ...material('lens'),
-        ...(pressed && !(isGlass() && Platform.OS === 'web') ? { transform: [{ scale: 0.96 }] } : {}),
+        ...pressScale(pressed, 0.96),
       })}>
       {pin ? <PushPin size={20} color={active ? colors.amberText : colors.text} /> : <Icon name={icon ?? 'circle'} size={20} color={active ? colors.amberText : colors.text} />}
       <T variant="label" color={active ? colors.amberText : colors.textMuted}>

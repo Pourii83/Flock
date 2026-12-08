@@ -4,7 +4,7 @@ import { Platform, Pressable, View } from 'react-native';
 
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
-import { colors, isGlass, isTelegram, material, radius } from '@/theme';
+import { colors, headerFill, material, radius } from '@/theme';
 import { AppInfoDialog } from './app-info-dialog';
 import { Avatar } from './avatar';
 import { FlockMark } from './logo';
@@ -113,7 +113,7 @@ export function MobileHeader({ title: pageTitle, pill, pillColor, actions }: { t
         paddingVertical: 8,
         gap: 8,
         minHeight: 56,
-        backgroundColor: isTelegram() ? colors.surface : isGlass() ? colors.barDeep : colors.canvas,
+        backgroundColor: headerFill(),
         ...material('chrome'),
         borderBottomWidth: 1,
         borderBottomColor: colors.hairline,

@@ -11,7 +11,7 @@ import type { Conversation, Message } from '@/lib/types';
 import { t } from '@/lib/i18n';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { colors, fonts, material, nestedRadius, radius } from '@/theme';
+import { colors, floatSurface, fonts, hoverFill, nestedRadius, radius } from '@/theme';
 import { pinNoteRef } from '@/lib/system-message';
 import { Avatar, ConversationAvatar } from './avatar';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
@@ -245,7 +245,7 @@ function MessageInfoDialog({ message, conversation, onClose }: { message: Messag
       <Pressable onPress={onClose} accessibilityLabel={t('Close')} style={{ flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
         <Pressable
           onPress={(event) => event.stopPropagation()}
-          style={{ width: '100%', maxWidth: 420, maxHeight: '76%', backgroundColor: colors.panel, ...material('float'), borderRadius: radius.xl, borderWidth: 1, borderColor: colors.surfaceHigh, overflow: 'hidden' }}>
+          style={{ width: '100%', maxWidth: 420, maxHeight: '76%', ...floatSurface(), overflow: 'hidden' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.hairline }}>
             <Icon name="info" size={18} color={colors.amberText} />
             <View style={{ flex: 1 }}>
@@ -331,7 +331,7 @@ function QuoteDialog({ text, onQuote, onClose }: { text: string; onQuote: (quote
       <Pressable onPress={onClose} accessibilityLabel={t('Close')} style={{ flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
         <Pressable
           onPress={(event) => event.stopPropagation()}
-          style={{ width: '100%', maxWidth: 480, maxHeight: '80%', backgroundColor: colors.panel, ...material('float'), borderRadius: radius.xl, borderWidth: 1, borderColor: colors.surfaceHigh, overflow: 'hidden' }}>
+          style={{ width: '100%', maxWidth: 480, maxHeight: '80%', ...floatSurface(), overflow: 'hidden' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.hairline }}>
             <Icon name="chevrons-right" size={18} color={colors.amberText} />
             <View style={{ flex: 1 }}>
@@ -440,11 +440,7 @@ export function ForwardDialog({
             width: '100%',
             maxWidth: 420,
             maxHeight: '76%',
-            backgroundColor: colors.panel,
-            ...material('float'),
-            borderRadius: radius.xl,
-            borderWidth: 1,
-            borderColor: colors.surfaceHigh,
+            ...floatSurface(),
             overflow: 'hidden',
           }}>
           <View
@@ -527,7 +523,7 @@ function ForwardRow({
         paddingHorizontal: 10,
         paddingVertical: 8,
         borderRadius: nestedRadius(radius.xl, 8 + 1), // 8px in from the sheet (and its 1px border), so the end rows follow its corners
-        backgroundColor: pressed ? colors.surfaceHighest : hovered ? colors.surfaceHigh : 'transparent',
+        backgroundColor: hoverFill({ pressed, hovered }),
         opacity: disabled && !busy ? 0.5 : 1,
       })}>
       <ConversationAvatar conversation={conversation} meId={meId} size={38} />

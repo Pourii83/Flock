@@ -7,7 +7,7 @@ import { useIsWide } from '@/hooks/use-layout';
 import { clock } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { useCalls } from '@/state/calls';
-import { appear, colors, fonts, material, radius } from '@/theme';
+import { appear, colors, fonts, hoverFill, material, radius } from '@/theme';
 import { EmojiPicker } from './emoji-picker';
 import { LinkedText } from './linked-text';
 import { Icon, IconButton, noOutline, persianFont, PushPin, T, Tooltip } from './ui';
@@ -166,7 +166,7 @@ export function CallChatPanel({
                 borderRadius: 17,
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: pinned ? colors.amberTint : pressed || hovered ? colors.surfaceHigh : 'transparent',
+                backgroundColor: pinned ? colors.amberTint : hoverFill({ pressed, hovered }),
               })}>
               <PushPin size={17} color={pinned ? colors.amberText : colors.textMuted} />
             </Pressable>
@@ -312,7 +312,7 @@ export function CallChatPanel({
               alignItems: 'center',
               justifyContent: 'center',
               transform: [{ scale: pressed ? 0.94 : 1 }],
-              backgroundColor: text.trim() ? colors.amber : pressed || hovered ? colors.surfaceHighest : colors.surfaceHigh,
+              backgroundColor: text.trim() ? colors.amber : hoverFill({ pressed, hovered }, colors.surfaceHigh),
             })}>
             <Icon name="send" size={17} color={text.trim() ? colors.onAmber : colors.textMuted} />
           </Pressable>

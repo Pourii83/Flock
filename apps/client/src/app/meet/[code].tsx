@@ -12,7 +12,7 @@ import type { PublicRoom } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { savedStartMuted, savedStartSpeakerMuted, useCalls } from '@/state/calls';
 import { chatStore } from '@/state/chat-store';
-import { colors, radius } from '@/theme';
+import { colors, hoverFill, radius } from '@/theme';
 import { FlockLoader } from '@/components/loader';
 
 /** Resolves once the store's socket is connected (or gives up after a few seconds). */
@@ -187,7 +187,7 @@ export default function MeetScreen() {
                     borderRadius: radius.pill,
                     borderWidth: 1,
                     borderColor: active ? colors.amber : colors.surfaceHigh,
-                    backgroundColor: active ? colors.amberTint : pressed || hovered ? colors.surfaceHigh : 'transparent',
+                    backgroundColor: active ? colors.amberTint : hoverFill({ pressed, hovered }),
                   })}>
                   <T variant="label" color={active ? colors.amberText : colors.textMuted}>
                     {item.label}

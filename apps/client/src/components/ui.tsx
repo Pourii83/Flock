@@ -19,7 +19,7 @@ import {
 import Svg, { Path } from 'react-native-svg';
 
 import { isRTL, num, t } from '@/lib/i18n';
-import { colors, fonts, glassControl, isGlass, isTelegram, material, radius, type, type TypeVariant } from '@/theme';
+import { chosenChip, colors, floatsPanes, fonts, glassControl, isGlass, material, pressScale, radius, type, type TypeVariant } from '@/theme';
 
 // App-styled hover tooltip (web/desktop); platform files: tooltip.web.tsx / tooltip.tsx.
 import { Tooltip } from './tooltip';
@@ -182,7 +182,7 @@ export const IconButton = forwardRef<ComponentRef<typeof View>, IconButtonProps>
           // Liquid Glass: an accent fill is tinted glass, any other fill (or the hover) a clear lens.
           ...glassControl(pressed || hovered ? activeBg : bg),
           // Liquid Glass on the web squishes it on a spring instead (src/lib/liquid-glass.ts).
-          ...(pressed && !(isGlass() && Platform.OS === 'web') ? { transform: [{ scale: 0.94 }] } : {}),
+          ...pressScale(pressed),
         },
         style,
       ]}>
@@ -506,9 +506,7 @@ export function Chip({
   onPressIn?: () => void;
   onPressOut?: () => void;
 }) {
-  const glass = isGlass();
-  const telegram = isTelegram();
-  const capsule = glass || telegram;
+  const capsule = floatsPanes();
   const onFill = active && !capsule;
   return (
     <Pressable
@@ -531,9 +529,7 @@ export function Chip({
           ? active
             ? slid
               ? 'transparent'
-              : glass
-              ? colors.surfaceHighest
-              : colors.amberTint
+              : undefined
             : hovered
               ? colors.surfaceHigh
               : 'transparent'
@@ -542,7 +538,7 @@ export function Chip({
             : hovered
               ? colors.surfaceHigh
               : colors.surface,
-        ...(glass && active && !slid ? material('inset') : {}),
+        ...(capsule && active && !slid ? chosenChip() : {}),
       })}>
       <T variant="label" color={onFill ? colors.onAmber : active ? colors.amberText : colors.textMuted}>
         {label}

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Platform, Pressable, View, type TextStyle } from 'react-native';
 
-import { colors, isGlass, liquidFull, material, radius } from '@/theme';
+import { colors, liquidFull, liquidWeb, material, radius } from '@/theme';
 import { Icon, T, type IconName } from '../ui';
 import { useSlidingHighlight } from './sliding';
 
@@ -44,8 +44,7 @@ export function Segmented<V extends string>({
   const accent = tone === 'accent';
   const chosenText = accent ? colors.onAmber : colors.text;
   const restText = accent ? colors.text : colors.textMuted;
-  const glass = isGlass();
-  const lens = glass && Platform.OS === 'web' && liquidFull();
+  const lens = liquidWeb() && liquidFull();
   // A value none of the segments stands for (a custom size typed elsewhere) lights none of them.
   const chosen = options.findIndex((o) => o.value === value);
   const { pill, drop, still, itemLayout, pressIn, pressOut } = useSlidingHighlight(Math.max(0, chosen), { lens });

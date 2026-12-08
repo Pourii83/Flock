@@ -18,7 +18,7 @@ import type { CallLog, Room } from '@/lib/types';
 import { useCalls } from '@/state/calls';
 import { getItem, setItem } from '@/lib/storage';
 import { chatStore, useChat, useMark } from '@/state/chat-store';
-import { colors, radius, tabBarRoom } from '@/theme';
+import { colors, hoverFill, radius, tabBarRoom } from '@/theme';
 import { t, num } from '@/lib/i18n';
 import { confirm } from '@/lib/confirm';
 import { FlockLoader } from '@/components/loader';
@@ -454,7 +454,7 @@ function CallRow({
               width: 48,
               height: 48,
               borderRadius: 24,
-              backgroundColor: log.missed ? colors.dangerDeep : hovered || pressed ? colors.surfaceHighest : colors.surfaceHigh,
+              backgroundColor: log.missed ? colors.dangerDeep : hoverFill({ pressed, hovered }, colors.surfaceHigh),
               alignItems: 'center',
               justifyContent: 'center',
             })}>

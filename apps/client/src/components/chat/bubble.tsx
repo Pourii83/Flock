@@ -1,0 +1,820 @@
+import { Image } from 'expo-image';
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ActivityIndicator,
+  Animated,
+  PanResponder,
+  Platform,
+  Pressable,
+  View,
+} from 'react-native';
+
+import { clock } from '@/lib/format';
+import { attachmentSource, openAttachment } from '@/lib/attachments';
+import { VideoThumb } from '../video-thumb';
+import { VoicePlayer } from '../voice-player';
+import { useAutoDownloadPhotos, useAutoDownloadVideos } from '@/lib/chat-prefs';
+import { useSealedUrl } from '@/lib/sealed-files';
+import { api } from '@/lib/api';
+import { replyText } from '@/lib/system-message';
+import type { Attachment, Conversation, Message } from '@/lib/types';
+import { useAuth } from '@/state/auth';
+import { useCalls } from '@/state/calls';
+import { chatStore } from '@/state/chat-store';
+import { chatSkin, colors, material, nestedRadius, ownBubbleFill, radius } from '@/theme';
+import { Avatar } from '../avatar';
+import { LinkedText } from '../linked-text';
+import { isPreviewableText, MediaViewer, type ViewerMedia } from '../media-viewer';
+import { Button, contentDirection, Icon, IconButton, PushPin, Tooltip, T, type IconName } from '../ui';
+import { t, num, isRTL } from '@/lib/i18n';
+import Svg, { Path } from 'react-native-svg';
+import { ReplyThumb, Row, bytesLabel, useMentions } from './shared';
+
+/**
+ * Telegram's bubble tail: a curved spur at the bubble's bottom corner on the sender's side, in the
+ * bubble's own color. Drawn pointing right and mirrored for the other side (and for Persian).
+ */
+export function BubbleTail({ color, mine }: { color: string; mine: boolean }) {
+  const flip = mine === isRTL();
+  return (
+    <View
+      pointerEvents="none"
+      style={[
+        { position: 'absolute', bottom: 0, width: 9, height: 14 },
+        mine ? { end: -8 } : { start: -8 },
+        flip ? { transform: [{ scaleX: -1 }] } : null,
+      ]}>
+      <Svg width={9} height={14} viewBox="0 0 9 14">
+        <Path d="M0 0 C0 6.5 1.8 11 9 14 L0 14 Z" fill={color} />
+      </Svg>
+    </View>
+  );
+}
+
+/** The emoji chips under or inside a message: tapping one toggles my own reaction. */
+export function ReactionChips({ message, mine, meId, center, insideBubble }: { message: Message; mine: boolean; meId?: string; center?: boolean; insideBubble?: boolean }) {
+  const reactions = (message.reactions ?? []).filter((reaction) => reaction.userIds.length > 0);
+  if (!reactions.length) return null;
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: insideBubble ? 4 : 6,
+        justifyContent: center ? 'center' : mine && !insideBubble ? 'flex-end' : 'flex-start',
+        ...(center ? { alignSelf: 'center', marginTop: 6 } : insideBubble ? { marginTop: 4 } : null),
+      }}>
+      {reactions.map((r) => {
+        const own = !!meId && r.userIds.includes(meId);
+        return (
+          <Pressable
+            key={r.emoji}
+            onPress={() => void chatStore.react(message, r.emoji)}
+            accessibilityLabel={r.emoji}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 4,
+              paddingHorizontal: insideBubble ? 8 : 9,
+              paddingVertical: insideBubble ? 2 : 3,
+              borderRadius: radius.pill,
+              backgroundColor: insideBubble
+                ? own
+                  ? mine
+                    ? colors.amberSoftFillStrong
+                    : colors.amberTint
+                  : mine
+                    ? colors.amberSoftFill
+                    : colors.surfaceHigh
+                : own
+                  ? colors.amberTint
+                  : colors.rail,
+              borderWidth: insideBubble ? 0 : 1,
+              borderColor: own ? colors.amber : colors.border,
+            }}>
+            <T style={{ fontSize: insideBubble ? 14 : 15, lineHeight: insideBubble ? 18 : 20 }}>{r.emoji}</T>
+            <T variant="label" color={insideBubble ? (own ? (mine ? colors.onAmberSoft : colors.amberText) : mine ? colors.amberSoftInk : colors.textMuted) : own ? colors.amberText : colors.textMuted}>
+              {num(r.userIds.length)}
+            </T>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+export function Receipt({ message, conversation }: { message: Message; conversation: Conversation }) {
+  if (message.failed) return <Icon name="alert-circle" size={13} color={colors.danger} />;
+  if (message.pending) return <Icon name="clock" size={12} color={colors.textMuted} />;
+  const read = conversation.othersReadAt >= message.createdAt;
+  return <Icon name={read ? 'check-circle' : 'check'} size={13} color={read ? colors.teal : colors.textMuted} />;
+}
+
+export function Bubble({
+  row,
+  conversation,
+  mine,
+  desktop,
+  highlighted,
+  highlightQuote,
+  menuOpen,
+  selected,
+  selectionMode,
+  onToggleSelect,
+  onReply,
+  onJumpTo,
+  onOpenMenu,
+}: {
+  row: Extract<Row, { type: 'message' }>;
+  conversation: Conversation;
+  mine: boolean;
+  desktop: boolean;
+  highlighted: boolean;
+  highlightQuote?: string | null;
+  menuOpen: boolean;
+  selected: boolean;
+  selectionMode: boolean;
+  onToggleSelect: () => void;
+  onReply: () => void;
+  /** Scrolls to another message (the one a reply quotes). */
+  onJumpTo: (messageId: string, quote?: string) => void;
+  onOpenMenu: (point: { x: number; y: number }) => void;
+}) {
+  const { message: m, first, last } = row;
+  const [hovered, setHovered] = useState(false);
+  const { user } = useAuth();
+  const mentions = useMentions(conversation.id);
+  const meId = user?.id;
+  const sender = conversation.members.find((u) => u.id === m.senderId);
+  // Telegram names the sender and shows an avatar only in groups; a one-to-one chat shows neither.
+  const tgDirect = chatSkin().chrome === 'flat' && conversation.type !== 'group';
+  const showSender = !mine && first && !tgDirect && conversation.type !== 'channel' && (conversation.type === 'group' || desktop);
+  const bubbleBg = mine ? ownBubbleFill() : colors.bubble;
+  const fg = mine ? colors.onAmberSoft : colors.text;
+  // The theme's bubble shape: Flock's 16px cards with the speaker's corner pinched, or Telegram's
+  // 12px bubbles whose last one ends in a tail toward the sender.
+  const skin = chatSkin();
+  const telegram = skin.chrome === 'flat';
+  const r = skin.bubble;
+  // The quoted part of the replied-to message, or the whole of it as one readable line.
+  const replyLine = m.replyTo ? (m.replyTo.quote ?? replyText(m.replyTo)) : '';
+  // A photo or video fills its bubble: only the bubble's thin edge shows around it (no padding).
+  const framedMedia =
+    m.kind === 'file' && !!m.attachment && !m.attachment.expired && !!m.attachment.url && /^(image|video)\//.test(m.attachment.mimeType);
+  // Each corner of the bubble: the speaker's corner pinched, and a grouped bubble's joined corners small.
+  const corners = telegram
+    ? {
+        borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
+        borderBottomStartRadius: !mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
+        borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
+        borderBottomEndRadius: mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
+      }
+    : {
+        borderBottomStartRadius: !mine ? skin.bubbleCorner : r,
+        borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
+        borderBottomEndRadius: mine ? skin.bubbleCorner : r,
+        borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
+      };
+  // A photo or video follows those corners from just inside the bubble's edge, so no corner of the
+  // bubble's colour shows past the picture (Flock Issues). Under a quote or a "forwarded" line its
+  // top corners are nearly square.
+  const edge = telegram ? 0 : 1.5;
+  const inner = (c: number) => Math.max(0, c - edge);
+  const headed = !!m.replyTo || !!m.forwardedFrom;
+  const mediaCorners = {
+    topStart: headed ? 4 : inner(corners.borderTopStartRadius),
+    topEnd: headed ? 4 : inner(corners.borderTopEndRadius),
+    bottomStart: inner(corners.borderBottomStartRadius),
+    bottomEnd: inner(corners.borderBottomEndRadius),
+  };
+  // Pending messages don't exist on the server yet; a failed one has a small menu of its own
+  // (copy its text, or cancel the send).
+  const canAct = !m.pending && !m.failed;
+  const menuable = canAct || !!m.failed;
+  const web = Platform.OS === 'web';
+  const editedAt = m.editedAt;
+  const isPinned = !!m.pinnedAt;
+
+  // Phones: swipe left on a message bubble to reply (Telegram style).
+  const [swipeX] = useState(() => new Animated.Value(0));
+  const [swipeReply] = useState(() => {
+    let latest = { canSwipe: !desktop && canAct && !selectionMode, onReply };
+    const responder = PanResponder.create({
+      onMoveShouldSetPanResponderCapture: (_e, g) =>
+        latest.canSwipe && g.dx < -14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.8,
+      onPanResponderMove: (_e, g) => {
+        swipeX.setValue(Math.max(-68, Math.min(0, g.dx)));
+      },
+      onPanResponderRelease: (_e, g) => {
+        if (latest.canSwipe && (g.dx <= -44 || g.vx <= -0.45)) latest.onReply();
+        Animated.spring(swipeX, { toValue: 0, useNativeDriver: false, tension: 210, friction: 22 }).start();
+      },
+      onPanResponderTerminate: () => {
+        Animated.spring(swipeX, { toValue: 0, useNativeDriver: false, tension: 210, friction: 22 }).start();
+      },
+    });
+    return {
+      responder,
+      setLatest: (next: typeof latest) => {
+        latest = next;
+      },
+    };
+  });
+  useEffect(() => {
+    swipeReply.setLatest({ canSwipe: !desktop && canAct && !selectionMode, onReply });
+  }, [swipeReply, desktop, canAct, selectionMode, onReply]);
+
+  const openAtPointer = (event: any) => {
+    if (!menuable) return;
+    event?.preventDefault?.();
+    event?.stopPropagation?.();
+    onOpenMenu({ x: event?.clientX ?? event?.nativeEvent?.pageX ?? 0, y: event?.clientY ?? event?.nativeEvent?.pageY ?? 0 });
+  };
+  // On the phone, tapping the empty space beside a bubble opens the same menu.
+  const openAtTouch = (event: any) => {
+    if (!menuable || selectionMode) return;
+    onOpenMenu({
+      x: event?.clientX ?? event?.nativeEvent?.pageX ?? event?.nativeEvent?.locationX ?? 24,
+      y: event?.clientY ?? event?.nativeEvent?.pageY ?? event?.nativeEvent?.locationY ?? 120,
+    });
+  };
+  // Long-press enters selection mode; afterwards a tap toggles the message in/out.
+  const toggleSelection = () => {
+    if (canAct) onToggleSelect();
+  };
+  // The hover "more" button anchors the menu at its own press point.
+  const openFromButton = (event: any) => {
+    if (!menuable) return;
+    onOpenMenu({ x: event?.nativeEvent?.pageX ?? event?.clientX ?? 24, y: event?.nativeEvent?.pageY ?? event?.clientY ?? 120 });
+  };
+
+  // Hover actions are only Reply and "more"; the more button opens the same menu as right-click.
+  const hoverButton = (icon: IconName, label: string, onPress: (event: any) => void) => (
+    <Tooltip key={icon} label={label}>
+      <Pressable
+        onPress={onPress}
+        accessibilityLabel={label}
+        style={({ hovered: h, pressed }: any) => ({
+          width: 30,
+          height: 30,
+          borderRadius: 15,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: h || pressed ? colors.surfaceHighest : colors.surfaceHigh,
+          opacity: hovered || menuOpen ? 1 : 0,
+        })}>
+        <Icon name={icon} size={15} color={colors.text} />
+      </Pressable>
+    </Tooltip>
+  );
+  // Hover actions belong to the desktop layout; phones use swipe-left to reply and long-press selection instead.
+  // Align to bottom of bubble so tall text/media bubbles keep Reply & More handy next to the cursor line.
+  const hoverControls = web && desktop && menuable && !selectionMode && (
+    <View style={{ flexDirection: 'row', alignSelf: 'flex-end', marginBottom: 4, gap: 4 }}>
+      {canAct && hoverButton('corner-up-left', t('Reply'), onReply)}
+      {hoverButton('more-horizontal', t('Message actions'), openFromButton)}
+    </View>
+  );
+  // Long-press on a phone: pick the message for multi-select, or open a failed one's menu.
+  const longPress = selectionMode && canAct ? toggleSelection : !web || !desktop ? (m.failed ? openAtTouch : canAct ? toggleSelection : undefined) : undefined;
+  // Time, pin, edited mark and ticks. Flock draws them under the bubble; a theme can put them inside
+  // it, on the bubble's bottom end (Telegram), where its own text and tick colors are readable.
+  const metaColor = skin.metaInBubble ? (mine ? colors.amberSoftMuted : colors.textMuted) : colors.textMuted;
+  const meta = (
+    <>
+      {isPinned && <PushPin size={11} color={metaColor} />}
+      <T variant="bodySm" color={m.failed ? colors.danger : metaColor} style={{ fontVariant: ['tabular-nums'] }}>
+        {m.failed ? t('Not sent · tap to retry') : clock(m.createdAt)}
+      </T>
+      {!!editedAt && !m.failed && (
+        <T variant="bodySm" color={skin.metaInBubble ? metaColor : colors.textDim}>
+          {t('Edited')}
+        </T>
+      )}
+      {mine && !conversation.isSaved && <Receipt message={m} conversation={conversation} />}
+    </>
+  );
+  // Telegram: the last bubble of a run grows a tail at its bottom corner toward the sender (including media bubbles).
+  const tail = skin.tail && last;
+  const swipeHintOpacity = swipeX.interpolate({ inputRange: [-44, -12, 0], outputRange: [1, 0.35, 0], extrapolate: 'clamp' });
+  const hasAvatarCol = !mine && !tgDirect;
+
+  return (
+    <Pressable
+      {...(web ? ({ dataSet: { messageId: m.id }, onPointerEnter: () => setHovered(true), onPointerLeave: () => setHovered(false) } as object) : {})}
+      // While selecting, a tap anywhere on the row picks or drops the message (not only the tick).
+      onPress={selectionMode ? toggleSelection : !desktop ? openAtTouch : undefined}
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-end',
+        gap: 10,
+        // Space above as padding, not margin: picked rows next to each other join into one band.
+        paddingTop: (first ? 14 : 3) + (selectionMode ? 1 : 0),
+        // Rows overlap by a pixel while selecting: a photo's fractional height would otherwise leave a
+        // hairline seam between two tinted rows.
+        marginTop: selectionMode ? -1 : 0,
+        justifyContent: mine ? 'flex-end' : 'flex-start',
+        // A picked message tints its whole row edge to edge, like Telegram.
+        marginHorizontal: desktop ? -32 : -14,
+        paddingHorizontal: desktop ? 32 : 14,
+        paddingBottom: selectionMode ? 3 : 0,
+        // A message a reply, pin or search jumped to glows in the selection's tint across its row for
+        // a moment, then fades (Flock Issues).
+        backgroundColor: selected || highlighted ? colors.amberTint : selectionMode && hovered ? colors.surface : 'transparent',
+        // No browser focus frame around a clicked row.
+        ...(web
+          ? ({
+              outlineStyle: 'none',
+              transitionProperty: 'background-color',
+              transitionDuration: highlighted ? '220ms' : selected || selectionMode ? '0ms' : '1100ms',
+              transitionTimingFunction: 'ease-out',
+            } as object)
+          : {}),
+      }}>
+      {selectionMode && (
+        // Bottom-aligned tick beside the message so tall messages keep selection ticks reachable.
+        <View
+          style={{
+            width: 24,
+            height: 24,
+            borderRadius: 12,
+            alignSelf: 'flex-end',
+            marginBottom: !skin.metaInBubble ? 24 : 6,
+            // Always at the row's start edge; my own bubbles still sit at the other end.
+            marginEnd: mine ? 'auto' : 0,
+            alignItems: 'center',
+            justifyContent: 'center',
+            backgroundColor: selected ? colors.amber : 'transparent',
+            borderWidth: selected ? 0 : 2,
+            borderColor: colors.surfaceHighest,
+          }}>
+          {selected && <Icon name="check" size={15} color={colors.onAmber} />}
+        </View>
+      )}
+      {!desktop && canAct && !selectionMode && (
+        <Animated.View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            right: 16,
+            bottom: !skin.metaInBubble ? 26 : 10,
+            width: 28,
+            height: 28,
+            borderRadius: 14,
+            backgroundColor: colors.surfaceHigh,
+            alignItems: 'center',
+            justifyContent: 'center',
+            opacity: swipeHintOpacity,
+          }}>
+          <Icon name="corner-up-left" size={14} color={colors.amberText} />
+        </Animated.View>
+      )}
+      <View style={{ maxWidth: desktop ? '76%' : '82%', alignItems: mine ? 'flex-end' : 'flex-start', gap: 6 }}>
+        {showSender && (
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'baseline', paddingHorizontal: 4, paddingStart: hasAvatarCol ? 48 : 4 }}>
+            <T variant="labelLg">{sender?.displayName ?? t('Someone')}</T>
+          </View>
+        )}
+        {/* Group Avatar + HoverControls with the Bubble so Avatar always aligns to the bubble bottom even when reactions sit below. */}
+        <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10, maxWidth: '100%' }}>
+          {hasAvatarCol && <View style={{ width: 34 }}>{last && <Avatar user={sender} size={34} showPresence={false} />}</View>}
+          {mine && hoverControls}
+          <Animated.View
+            style={[{ flexShrink: 1 }, !desktop && { transform: [{ translateX: swipeX }] }]}
+            {...(!desktop ? swipeReply.responder.panHandlers : {})}>
+            <Pressable
+              onPress={selectionMode ? toggleSelection : m.failed ? () => chatStore.retry(m) : !desktop ? openAtTouch : undefined}
+              onLongPress={longPress}
+              delayLongPress={350}
+              {...(web && menuable && !selectionMode ? ({ onDoubleClick: canAct ? onReply : undefined, onContextMenu: openAtPointer } as object) : {})}
+              style={[
+                {
+                  backgroundColor: bubbleBg,
+                  // Liquid Glass: a bubble is a small pane of glass (rim and sheen, no blur: bubbles are many).
+                  ...(framedMedia ? {} : material(mine ? 'pearl' : 'bubble')),
+                  // The border is always there (transparent when idle) so highlighting it doesn't shift the bubble.
+                  paddingHorizontal: framedMedia ? 0 : telegram ? 12 : 16,
+                  paddingVertical: framedMedia ? 0 : telegram ? 7 : 11,
+                  borderRadius: r,
+                  ...corners,
+                  opacity: m.pending ? 0.75 : 1,
+                  gap: framedMedia ? 0 : telegram ? 2 : 8,
+                  // Their messages are cards with a hairline edge; mine are amber. Highlighting only
+                  // recolors the edge, so the bubble never shifts. Telegram's bubbles have no edge: a
+                  // soft shadow lifts them off the wallpaper instead, as its client draws them.
+                  borderWidth: telegram ? 0 : 1.5,
+                  borderColor: menuOpen ? colors.amber : mine || telegram ? 'transparent' : colors.border,
+                  ...(telegram ? { shadowColor: '#000000', shadowOpacity: 0.12, shadowRadius: 1.5, shadowOffset: { width: 0, height: 1 } } : null),
+                  ...(telegram && menuOpen ? { borderWidth: 0 } : null),
+                },
+                web && (hovered || menuOpen) && ({ filter: 'brightness(1.06)' } as object),
+              ]}>
+              {m.replyTo && (
+                // Tapping the quote scrolls to the original message and highlights it (like Telegram).
+                <Pressable
+                  onPress={selectionMode ? onToggleSelect : () => m.replyTo && onJumpTo(m.replyTo.id, m.replyTo.quote)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('Go to the original message')}
+                  style={({ hovered }: any) => ({
+                    flexDirection: 'row',
+                    gap: 10,
+                    backgroundColor: mine ? (hovered ? colors.amberSoftFillStrong : colors.amberSoftFill) : hovered ? colors.surfaceHighest : colors.surfaceHigh,
+                    borderRadius: framedMedia ? nestedRadius(r, 6 + 1.5) : 10, // in a photo bubble it sits 6px + the 1.5px border from the corner
+                    padding: 10,
+                    margin: framedMedia ? 6 : 0,
+                    // Over a photo or video the quote never grows past the picture (its card tops out at
+                    // 320): a long quote used to widen the bubble beyond it (user report).
+                    maxWidth: framedMedia ? 320 - 12 : undefined,
+                  })}>
+                  <View style={{ width: 3, borderRadius: 2, backgroundColor: colors.amber }} />
+                  <ReplyThumb attachment={m.replyTo.attachment} />
+                  <View style={{ flexShrink: 1 }}>
+                    <T variant="label" color={mine ? colors.amberSoftInk : colors.amberText}>
+                      {m.replyTo.senderName}
+                    </T>
+                    <T variant="body" color={mine ? colors.onAmberSoft : colors.textMuted} numberOfLines={2} {...({ dataSet: contentDirection(replyLine).dataSet } as object)} style={[{ fontStyle: 'italic' }, contentDirection(replyLine).style]}>
+                      {m.replyTo.quote ? `“${replyLine}”` : replyLine}
+                    </T>
+                  </View>
+                </Pressable>
+              )}
+              {!!m.forwardedFrom && (
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, ...(framedMedia ? { paddingHorizontal: 12, paddingVertical: 7 } : {}) }}>
+                  <Icon name="corner-up-right" size={13} color={mine ? colors.amberSoftInk : colors.amberText} />
+                  <T variant="label" color={mine ? colors.amberSoftInk : colors.amberText} numberOfLines={1} style={{ flexShrink: 1 }}>
+                    {t('Forwarded from {name}', { name: m.forwardedFrom })}
+                  </T>
+                </View>
+              )}
+              {m.kind === 'file' ? (
+                <AttachmentCard message={m} mine={mine} framed={framedMedia} corners={mediaCorners} />
+              ) : m.kind === 'call_invite' ? (
+                <CallInviteCard message={m} mine={mine} />
+              ) : (
+                <LinkedText
+                  variant="bodyLg"
+                  color={fg}
+                  linkColor={mine ? colors.amberSoftLink : colors.amberText}
+                  codeBackground={mine ? colors.amberSoftFillStrong : colors.canvas}
+                  codeColor={fg}
+                  style={{ fontSize: 16, lineHeight: 24 }}
+                  mark={highlightQuote ?? undefined}
+                  markColor={colors.amberLine}
+                  selectable={desktop}
+                  {...mentions}>
+                  {m.body}
+                </LinkedText>
+              )}
+              {skin.metaInBubble && (
+                <View style={framedMedia ? { paddingHorizontal: 10, paddingTop: 4, paddingBottom: 7 } : undefined}>
+                  <ReactionChips message={m} mine={mine} meId={meId} insideBubble />
+                </View>
+              )}
+              {/* Telegram keeps the time and ticks inside the bubble, on its bottom end. */}
+              {skin.metaInBubble && (
+                <View
+                  style={{
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    alignSelf: 'flex-end',
+                    gap: 4,
+                    marginBottom: framedMedia ? 0 : -2,
+                    ...(framedMedia ? { paddingHorizontal: 10, paddingTop: 2, paddingBottom: 7 } : null),
+                  }}>
+                  {meta}
+                </View>
+              )}
+              {tail && <BubbleTail color={bubbleBg} mine={mine} />}
+            </Pressable>
+          </Animated.View>
+          {!mine && hoverControls}
+        </View>
+        {!skin.metaInBubble && (
+          <View style={hasAvatarCol ? { paddingStart: 44 } : undefined}>
+            <ReactionChips message={m} mine={mine} meId={meId} />
+          </View>
+        )}
+        {/* Every message shows its own time; pin/edited state lives in the same row. */}
+        {!skin.metaInBubble && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4, paddingStart: hasAvatarCol ? 48 : 4 }}>
+            {meta}
+          </View>
+        )}
+      </View>
+    </Pressable>
+  );
+}
+
+export function AttachmentCard({
+  message,
+  mine,
+  framed,
+  corners,
+}: {
+  message: Message;
+  mine: boolean;
+  /** The bubble frames the photo/video itself (no padding). */
+  framed?: boolean;
+  /** The bubble's inner corners, which a framed photo or video follows. */
+  corners?: { topStart: number; topEnd: number; bottomStart: number; bottomEnd: number };
+}) {
+  const mentions = useMentions(message.conversationId);
+  // A secret-chat file is downloaded and decrypted first; it then shows from a local URL.
+  const sealedFile = useSealedUrl(message.id, message.attachment);
+  const autoPhotos = useAutoDownloadPhotos();
+  const autoVideos = useAutoDownloadVideos();
+  const [revealed, setRevealed] = useState(false);
+  const items: Attachment[] = useMemo(() => {
+    if (message.attachments?.length) return message.attachments;
+    if (message.attachment) return [message.attachment.sealed ? { ...message.attachment, url: sealedFile.url } : message.attachment];
+    return [];
+  }, [message.attachments, message.attachment, sealedFile.url]);
+  const attachment = items[0] ?? null;
+  const [opening, setOpening] = useState(false);
+  const [error, setError] = useState('');
+  const [viewIndex, setViewIndex] = useState<number | null>(null);
+  // The video's own proportions (known once its first frame is read); 16:9 until then.
+  const [videoRatio, setVideoRatio] = useState(16 / 9);
+  if (!attachment) return <T color={mine ? colors.onAmberSoft : colors.textMuted}>{t('File unavailable')}</T>;
+  if (message.secret === 'locked') return <T color={mine ? colors.onAmberSoft : colors.textMuted}>{message.body}</T>;
+  if (attachment.sealed && !attachment.expired && !attachment.url)
+    return (
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 200 }}>
+        {sealedFile.error ? <Icon name="alert-circle" size={18} color={colors.danger} /> : <ActivityIndicator color={mine ? colors.onAmberSoft : colors.amberText} />}
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <T variant="labelLg" color={mine ? colors.onAmberSoft : colors.text} numberOfLines={1}>{attachment.name}</T>
+          <T variant="bodySm" color={sealedFile.error ? colors.danger : mine ? colors.amberSoftMuted : colors.textMuted}>
+            {sealedFile.error || t('Decrypting…')}
+          </T>
+        </View>
+      </View>
+    );
+  const multi = items.length > 1;
+  const expired = attachment.expired || !attachment.url;
+  const image = attachment.mimeType.startsWith('image/');
+  const video = attachment.mimeType.startsWith('video/');
+  // Photos and videos open in the viewer; the download icon still saves the file.
+  const media = image || video;
+  const audio = attachment.mimeType.startsWith('audio/');
+  const previewableText = !media && !audio && isPreviewableText(attachment);
+  const gallery: ViewerMedia[] = items
+    .filter((it) => !it.expired && !!it.url && (it.mimeType.startsWith('image/') || it.mimeType.startsWith('video/') || isPreviewableText(it)))
+    .map((it) => ({ url: it.url!, name: it.name, mimeType: it.mimeType }));
+  // A file message's body is the caption the sender typed; with no caption the server stores the
+  // file name, which isn't repeated underneath.
+  const rawCaption = (message.body ?? '').trim();
+  const caption = rawCaption === attachment.name.trim() ? '' : rawCaption;
+  const shouldAutoLoad = mine || revealed || (image ? autoPhotos : video ? autoVideos : true);
+  const download = async (target: Attachment = attachment) => {
+    if (!target.url) return;
+    setOpening(true);
+    setError('');
+    try {
+      await openAttachment(target.url, target.name, target.mimeType);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('Could not download file'));
+    } finally {
+      setOpening(false);
+    }
+  };
+  const press = () => {
+    if (media || previewableText) setViewIndex(0);
+    else void download(attachment);
+  };
+  const open = caption || chatSkin().metaInBubble;
+  const frameCorners = corners ?? { topStart: radius.lg - 1, topEnd: radius.lg - 1, bottomStart: radius.lg - 1, bottomEnd: radius.lg - 1 };
+  const frameRadius = framed
+    ? {
+        borderTopStartRadius: frameCorners.topStart,
+        borderTopEndRadius: frameCorners.topEnd,
+        borderBottomStartRadius: open ? 4 : frameCorners.bottomStart,
+        borderBottomEndRadius: open ? 4 : frameCorners.bottomEnd,
+      }
+    : { borderRadius: 12 };
+
+  return (
+    <View style={{ minWidth: 210, maxWidth: 320, gap: framed ? 0 : 8 }}>
+      <MediaViewer
+        media={viewIndex !== null ? (gallery[viewIndex] ?? null) : null}
+        gallery={viewIndex !== null && gallery.length > 1 ? gallery : null}
+        initialIndex={viewIndex ?? 0}
+        onClose={() => setViewIndex(null)}
+      />
+      {audio && !expired && attachment.url ? (
+        <VoicePlayer
+          url={attachment.url}
+          mine={mine}
+          waveform={attachment.waveform}
+          duration={attachment.duration}
+          title={attachment.name || t('Voice message')}
+          subtitle={chatStore.state.conversations.find((c) => c.id === message.conversationId)?.name ?? ''}
+          conversationId={message.conversationId}
+          messageId={message.id}
+        />
+      ) : multi && media && !expired ? (
+        <View style={[{ overflow: 'hidden', backgroundColor: colors.surface, padding: 2, gap: 3, flexDirection: 'row', flexWrap: 'wrap' }, frameRadius]}>
+          {items.map((item, idx) => {
+            if (!item.url) return null;
+            const itemVideo = item.mimeType.startsWith('video/');
+            const fullRow = items.length % 2 === 1 && idx === 0;
+            const gIdx = gallery.findIndex((g) => g.url === item.url);
+            return (
+              <Pressable
+                key={`${item.url}-${idx}`}
+                onPress={() => setViewIndex(gIdx >= 0 ? gIdx : 0)}
+                accessibilityLabel={item.name}
+                style={{
+                  width: fullRow ? '100%' : '49%',
+                  aspectRatio: fullRow ? 16 / 9 : 1,
+                  borderRadius: 6,
+                  overflow: 'hidden',
+                  backgroundColor: colors.surfaceHigh,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}>
+                {!shouldAutoLoad ? (
+                  <View style={{ flex: 1, width: '100%', alignItems: 'center', justifyContent: 'center', gap: 4 }}>
+                    <Icon name={itemVideo ? 'film' : 'image'} size={20} color={colors.amberText} />
+                    <T variant="bodySm" color={colors.textMuted}>{bytesLabel(item.size)}</T>
+                  </View>
+                ) : itemVideo ? (
+                  <>
+                    <VideoThumb url={item.url} size={item.size} mimeType={item.mimeType} />
+                    <View pointerEvents="none" style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.18)' }} />
+                    <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.glass, alignItems: 'center', justifyContent: 'center' }}>
+                      <Icon name="play" size={18} color={colors.text} />
+                    </View>
+                  </>
+                ) : (
+                  <Image source={attachmentSource(item.url)} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+                )}
+              </Pressable>
+            );
+          })}
+          {!shouldAutoLoad && (
+            <Pressable
+              onPress={() => setRevealed(true)}
+              style={{ width: '100%', paddingVertical: 8, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surfaceHigh }}>
+              <T variant="labelSm" color={colors.amberText}>{t('Tap to load media')}</T>
+            </Pressable>
+          )}
+        </View>
+      ) : media && !expired && attachment.url ? (
+        !shouldAutoLoad ? (
+          <Pressable
+            onPress={() => setRevealed(true)}
+            style={[{ paddingHorizontal: 14, paddingVertical: 14, flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface }, frameRadius]}>
+            <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' }}>
+              <Icon name="download" size={19} color={colors.amberText} />
+            </View>
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <T variant="labelLg" color={mine ? colors.onAmberSoft : colors.text} numberOfLines={1}>
+                {video ? t('Video') : t('Photo')}
+              </T>
+              <T variant="bodySm" color={mine ? colors.amberSoftMuted : colors.textMuted}>
+                {bytesLabel(attachment.size)} · {t('Tap to load')}
+              </T>
+            </View>
+          </Pressable>
+        ) : (
+          // Photos/videos: clean media frame with only the corner download icon (no filename clutter).
+          <View style={[{ position: 'relative', overflow: 'hidden', backgroundColor: colors.surface }, frameRadius]}>
+            <Pressable onPress={() => setViewIndex(0)} accessibilityLabel={attachment.name} style={{ width: '100%' }}>
+              {image ? (
+                <Image source={attachmentSource(attachment.url)} style={{ width: '100%', aspectRatio: 4 / 3, backgroundColor: colors.surface }} contentFit="cover" />
+              ) : (
+                <View style={{ width: '100%', aspectRatio: videoRatio, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, overflow: 'hidden' }}>
+                  <VideoThumb
+                    url={attachment.url}
+                    size={attachment.size}
+                    mimeType={attachment.mimeType}
+                    onSize={(w, h) => h > 0 && setVideoRatio(Math.min(2, Math.max(0.75, w / h)))}
+                  />
+                  {/* A soft scrim keeps the play button readable over any frame. */}
+                  <View pointerEvents="none" style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.18)' }} />
+                  <View style={{ width: 54, height: 54, borderRadius: 27, backgroundColor: colors.glass, alignItems: 'center', justifyContent: 'center' }}>
+                    <Icon name="play" size={22} color={colors.text} />
+                  </View>
+                </View>
+              )}
+            </Pressable>
+            <View pointerEvents="box-none" style={{ position: 'absolute', top: 8, end: 8 }}>
+              <Tooltip label={t('Download')}>
+                <IconButton
+                  name="download"
+                  label={t('Download')}
+                  size={30}
+                  iconSize={14}
+                  color={colors.text}
+                  bg={colors.glass}
+                  activeBg={colors.surfaceHigh}
+                  disabled={opening}
+                  onPress={() => void download(attachment)}
+                />
+              </Tooltip>
+            </View>
+          </View>
+        )
+      ) : (
+        <Pressable onPress={press} disabled={expired || opening} style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <View style={{ width: 42, height: 42, borderRadius: 13, alignItems: 'center', justifyContent: 'center', backgroundColor: mine ? colors.amberSoftFill : colors.surface }}>
+            {opening ? <ActivityIndicator color={mine ? colors.onAmberSoft : colors.amberText} /> : <Icon name={expired ? 'clock' : previewableText ? 'file-text' : image ? 'image' : video ? 'film' : 'file'} size={20} color={mine ? colors.onAmberSoft : colors.amberText} />}
+          </View>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <T variant="labelLg" color={mine ? colors.onAmberSoft : colors.text} numberOfLines={2}>{attachment.name}</T>
+            <T variant="bodySm" color={mine ? colors.amberSoftMuted : colors.textMuted}>
+              {expired ? t('File expired') : `${bytesLabel(attachment.size)} · ${previewableText ? t('Tap to preview') : t('Original quality')}`}
+            </T>
+          </View>
+          {!expired && (
+            <IconButton
+              name="download"
+              label={t('Download')}
+              size={36}
+              iconSize={18}
+              color={mine ? colors.onAmberSoft : colors.amberText}
+              activeBg={mine ? colors.amberSoftFill : colors.surface}
+              disabled={opening}
+              onPress={() => void download(attachment)}
+            />
+          )}
+        </Pressable>
+      )}
+      {!!caption && (
+        <LinkedText
+          variant="bodyLg"
+          color={mine ? colors.onAmberSoft : colors.text}
+          linkColor={mine ? colors.amberSoftLink : colors.amberText}
+          codeBackground={mine ? colors.amberSoftFillStrong : colors.canvas}
+          codeColor={mine ? colors.onAmberSoft : colors.text}
+          style={{ fontSize: 16, lineHeight: 24, ...(framed ? { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 10 } : {}) }}
+          {...mentions}>
+          {caption}
+        </LinkedText>
+      )}
+      {!!error && (
+        <T variant="bodySm" color={colors.danger} style={framed ? { paddingHorizontal: 14, paddingBottom: 8 } : undefined}>
+          {error}
+        </T>
+      )}
+    </View>
+  );
+}
+
+export function CallInviteCard({ message, mine }: { message: Message; mine: boolean }) {
+  const { call, joinInvitedCall } = useCalls();
+  let data: { callId?: string; title?: string; inviter?: string } = {};
+  try { data = JSON.parse(message.body); } catch { /* Older malformed invite: render as ended. */ }
+  const [active, setActive] = useState<boolean | null>(() => data.callId ? null : false);
+  const [joining, setJoining] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let mounted = true;
+    if (!data.callId) return;
+    api.invitedCall(data.callId).then(() => mounted && setActive(true)).catch(() => mounted && setActive(false));
+    return () => { mounted = false; };
+  }, [data.callId]);
+
+  const join = async () => {
+    if (!data.callId) return;
+    setJoining(true);
+    setError('');
+    try {
+      await joinInvitedCall(data.callId);
+    } catch (e) {
+      setActive(false);
+      setError(e instanceof Error ? e.message : t('This call has ended'));
+    } finally {
+      setJoining(false);
+    }
+  };
+
+  return (
+    <View style={{ minWidth: 230, gap: 10 }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+        <View style={{ width: 44, height: 44, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: mine ? colors.amberSoftFill : colors.tealTint }}>
+          <Icon name="phone-call" size={20} color={mine ? colors.onAmberSoft : colors.teal} />
+        </View>
+        <View style={{ flex: 1 }}>
+          <T variant="labelLg" color={mine ? colors.onAmberSoft : colors.text}>{t('Group call invitation')}</T>
+          <T variant="bodySm" color={mine ? colors.amberSoftMuted : colors.textMuted} numberOfLines={1}>{data.title ?? t('Group call')}</T>
+        </View>
+      </View>
+      {active === false ? (
+        <T variant="bodySm" color={mine ? colors.amberSoftMuted : colors.textMuted}>{t('This call has ended')}</T>
+      ) : (
+        <Button
+          title={active === null ? t('Checking call…') : t('Join call')}
+          icon="phone-call"
+          size="sm"
+          variant={mine ? 'ghost' : 'primary'}
+          disabled={active !== true || call.phase !== 'idle'}
+          loading={joining}
+          onPress={() => void join()}
+        />
+      )}
+      {!!error && <T variant="bodySm" color={colors.danger}>{error}</T>}
+    </View>
+  );
+}

@@ -13,7 +13,7 @@ import type { User } from '@/lib/types';
 import { ensureDevice } from '@/lib/e2e';
 import { useAuth } from '@/state/auth';
 import { chatStore } from '@/state/chat-store';
-import { colors, material, radius } from '@/theme';
+import { colors, hoverFill, material, radius } from '@/theme';
 import { FlockLoader } from '@/components/loader';
 
 /** New chat: pick one person for a direct chat, or start the New group flow. */
@@ -84,7 +84,7 @@ export default function NewChatScreen() {
               gap: 14,
               padding: 12,
               borderRadius: radius.lg,
-              backgroundColor: pressed || hovered ? colors.surfaceHigh : colors.surface,
+              backgroundColor: hoverFill({ pressed, hovered }, colors.surface),
               borderWidth: 1,
               borderColor: colors.surfaceHigh,
             })}>

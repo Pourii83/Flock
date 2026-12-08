@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Platform, View, type GestureResponderEvent, type ViewInstance } from 'react-native';
 
 import { clamp, lerp, prefersReducedMotion, Spring, SPRINGS, useFrameJob } from '@/lib/spring';
-import { colors, glassControl, isGlass, liquidFull, material } from '@/theme';
+import { colors, glassControl, isGlass, liquidFull, liquidWeb, material } from '@/theme';
 
 type SliderProps = {
   value: number;
@@ -18,7 +18,7 @@ type SliderProps = {
  * nudge it on web. Always runs left-to-right, also in right-to-left layouts.
  */
 export function Slider(props: SliderProps) {
-  return isGlass() && Platform.OS === 'web' ? <LiquidSlider {...props} /> : <PlainSlider {...props} />;
+  return liquidWeb() ? <LiquidSlider {...props} /> : <PlainSlider {...props} />;
 }
 
 function PlainSlider({ value, onChange, onCommit, label, step = 0.01 }: SliderProps) {

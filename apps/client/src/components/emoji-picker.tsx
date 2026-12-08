@@ -17,7 +17,7 @@ import {
 import { EMOJI_ALIASES, EMOJI_CATEGORY_TABS, EMOJI_GROUPS, EMOJI_NAMES, type EmojiCategoryId } from '@/lib/emoji';
 import { t } from '@/lib/i18n';
 import { getItem, setItem } from '@/lib/storage';
-import { colors, fonts, isGlass, material, nestedRadius, radius } from '@/theme';
+import { colors, fonts, frostedOnGlass, hoverFill, nestedRadius, radius } from '@/theme';
 import { Icon, T, Tooltip, noOutline, persianFont } from './ui';
 
 const RECENT_KEY = 'flock.emoji.recent';
@@ -195,7 +195,7 @@ export function EmojiPicker({
               padding: 10,
               gap: 8,
               // Liquid Glass: it floats over the messages, so it is frosted glass you can read on.
-              ...(isGlass() ? { backgroundColor: colors.panel, ...material('float') } : {}),
+              ...frostedOnGlass(),
             }
           : { width: '100%', maxWidth: 380, backgroundColor: 'transparent', padding: 0, gap: 8 },
         style,
@@ -246,7 +246,7 @@ export function EmojiPicker({
                 borderRadius: 16,
                 alignItems: 'center',
                 justifyContent: 'center',
-                backgroundColor: pressed || hovered ? colors.surfaceHigh : 'transparent',
+                backgroundColor: hoverFill({ pressed, hovered }),
               })}>
               <Icon name="x" size={16} color={colors.textMuted} />
             </Pressable>
@@ -269,7 +269,7 @@ export function EmojiPicker({
                     borderRadius: radius.md,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    backgroundColor: selected ? colors.amberTint : pressed || hovered ? colors.surfaceHigh : 'transparent',
+                    backgroundColor: selected ? colors.amberTint : hoverFill({ pressed, hovered }),
                     borderWidth: 1,
                     borderColor: selected ? colors.amber : 'transparent',
                   })}>
@@ -340,7 +340,7 @@ export function EmojiPicker({
                     borderRadius: radius.md,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    backgroundColor: pressed ? colors.surfaceHighest : hovered ? colors.surfaceHigh : 'transparent',
+                    backgroundColor: hoverFill({ pressed, hovered }),
                   })}>
                   <T style={{ fontSize: Math.round(cell * 0.58), lineHeight: Math.round(cell * 0.72) }}>{emoji}</T>
                 </Pressable>

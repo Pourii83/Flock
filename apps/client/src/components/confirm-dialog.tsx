@@ -3,7 +3,7 @@ import { Modal, Platform, Pressable, View } from 'react-native';
 
 import { getActiveConfirm, resolveConfirm, subscribeConfirm } from '@/lib/confirm';
 import { t } from '@/lib/i18n';
-import { colors, material, radius } from '@/theme';
+import { colors, floatSurface } from '@/theme';
 import { Button, Icon, IconButton, T } from './ui';
 
 /** App-styled confirmation dialog for web/desktop (replaces native browser window.confirm). */
@@ -31,11 +31,7 @@ export function ConfirmDialogHost() {
           style={{
             width: '100%',
             maxWidth: 420,
-            backgroundColor: colors.panel,
-            ...material('float'),
-            borderRadius: radius.xl,
-            borderWidth: 1,
-            borderColor: colors.surfaceHigh,
+            ...floatSurface(),
             overflow: 'hidden',
           }}>
           <View

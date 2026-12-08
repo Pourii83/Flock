@@ -23,7 +23,7 @@ import {
   toggleVoice,
   useVoice,
 } from '@/state/voice';
-import { colors, material, radius } from '@/theme';
+import { colors, floatSurface, material, radius } from '@/theme';
 import { Slider } from './controls';
 import { IconButton, T } from './ui';
 
@@ -131,11 +131,7 @@ function Panel({ children, onClose, width = 236, centered }: { children: ReactNo
             top: 96,
             padding: 12,
             gap: 10,
-            backgroundColor: colors.panel,
-            ...material('float'),
-            borderRadius: radius.lg,
-            borderWidth: 1,
-            borderColor: colors.surfaceHigh,
+            ...floatSurface({ corner: radius.lg }),
             ...(shadow as object),
           }}>
           {children}
@@ -156,11 +152,7 @@ function Panel({ children, onClose, width = 236, centered }: { children: ReactNo
         padding: 10,
         gap: 8,
         zIndex: 60,
-        backgroundColor: colors.panel,
-        ...material('float'),
-        borderRadius: radius.lg,
-        borderWidth: 1,
-        borderColor: colors.surfaceHigh,
+        ...floatSurface({ corner: radius.lg }),
         ...(shadow as object),
       }}>
       {children}

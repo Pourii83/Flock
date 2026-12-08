@@ -613,6 +613,65 @@ export function glassControl(fill: string): object {
   return material(fill === colors.amber ? 'tint' : 'lens');
 }
 
+// ---------- theme-level choices components read (ADR-0008) ----------
+// Components never ask which theme is on; they ask what the theme wants: these helpers answer, so a
+// new theme is a palette, a skin and the branches here, not edits all over the screens.
+
+/** Liquid Glass in the browser, where springs, lenses and refraction exist. */
+export const liquidWeb = () => look === 'glass' && Platform.OS === 'web';
+
+/** A control's corner: Telegram's pills, the other themes' rounded squares (`square`, 16 by default). */
+export const controlRadius = (square: number = radius.lg) => (look === 'telegram' ? radius.pill : square);
+
+/** A press's give: a small scale, except in Liquid Glass on the web, where a spring squishes it instead. */
+export const pressScale = (pressed: boolean, scale = 0.94): object => (pressed && !liquidWeb() ? { transform: [{ scale }] } : {});
+
+/**
+ * The fill of a plain pressable surface: `base` at rest, one step up on hover, two when pressed (a
+ * raised base goes straight to the top step, so hovering it still shows).
+ */
+export function hoverFill({ pressed, hovered }: { pressed?: boolean; hovered?: boolean }, base: string = 'transparent'): string {
+  const raised = base === colors.surfaceHigh;
+  if (pressed) return colors.surfaceHighest;
+  if (hovered) return raised ? colors.surfaceHighest : colors.surfaceHigh;
+  return base;
+}
+
+/** A panel floating over the page (dialogs, menus, popovers, floating bars): frosted in Liquid Glass. */
+export function floatSurface({ corner = radius.xl, border = colors.surfaceHigh, fill = colors.panel }: { corner?: number; border?: string; fill?: string } = {}): object {
+  return { backgroundColor: fill, ...material('float'), borderRadius: corner, borderWidth: 1, borderColor: border };
+}
+
+/** The conversation's column on desktop: Telegram's narrow centred one (plus `extra`), or 900. */
+export const chatColumn = (extra = 0) => (look === 'telegram' ? TG_COLUMN + extra : 900);
+const TG_COLUMN = 744;
+
+/** A chosen chip in a capsule row (chat filters): a pressed-in well in Liquid Glass, the accent tint elsewhere. */
+export const chosenChip = (): object => (look === 'glass' ? { backgroundColor: colors.surfaceHighest, ...material('inset') } : { backgroundColor: colors.amberTint });
+
+/**
+ * A bar floating over the page, as a theme lifts it: frosted glass in Liquid Glass, a soft shadow
+ * elsewhere. `bar` is a row inside a pane (the chat filters), `dock` the phone's tab bar.
+ */
+export function barLift(kind: 'bar' | 'dock'): object {
+  const fill = kind === 'bar' && look !== 'glass' ? colors.bar : colors.barDeep;
+  if (look === 'glass') return { backgroundColor: fill, ...material(kind === 'bar' ? 'chrome' : 'float') };
+  const [y, blur, a, elevation] = kind === 'bar' ? [2, 10, 0.14, 3] : [4, 18, 0.22, 6];
+  return { backgroundColor: fill, ...(Platform.OS === 'web' ? { boxShadow: `0 ${y}px ${blur}px rgba(0, 0, 0, ${a})` } : { elevation }) };
+}
+
+/** A drop shadow for something floating; Liquid Glass lifts with its material instead, so it gets none. */
+export const softShadow = (css: string): object => (look === 'glass' ? {} : { boxShadow: css });
+
+/** Liquid Glass: a surface over the messages is frosted panel you can read on; other themes keep their own fill. */
+export const frostedOnGlass = (): object => (look === 'glass' ? { backgroundColor: colors.panel, ...material('float') } : {});
+
+/** Desktop: pages and chat folders glide in a short way when switched (Telegram). */
+export const desktopGlide = () => look === 'telegram';
+
+/** The fill of a phone screen's top bar. */
+export const headerFill = () => (look === 'telegram' ? colors.surface : look === 'glass' ? colors.barDeep : colors.canvas);
+
 /**
  * The fill of your own message bubbles. In Liquid Glass it tracks the user's glass opacity so
  * scrolled-up bubbles still show the wallpaper through; solid when transparency is reduced.

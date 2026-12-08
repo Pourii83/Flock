@@ -7,7 +7,7 @@ import { ActivityIndicator, Modal, Platform, Pressable, ScrollView, View } from 
 import { api, type ServerUpdateInfo } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import { useAuth } from '@/state/auth';
-import { colors, material, radius } from '@/theme';
+import { colors, floatSurface, material, radius } from '@/theme';
 import { Icon, T, Tooltip } from './ui';
 import { FlockLoader } from './loader';
 
@@ -121,11 +121,7 @@ export function ServerUpdateButton({ variant }: { variant: 'rail' | 'header' }) 
               width: '100%',
               maxWidth: 460,
               maxHeight: '82%',
-              backgroundColor: colors.rail,
-              ...material('float'),
-              borderRadius: radius.xl,
-              borderWidth: 1,
-              borderColor: colors.surfaceHigh,
+              ...floatSurface({ fill: colors.rail }),
               padding: 22,
               gap: 14,
             }}>

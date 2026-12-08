@@ -10,7 +10,8 @@ import { attachmentSource, copyImageAttachment, openAttachment, openAttachmentIn
 import { getApiUrl } from '@/lib/config';
 import { num, t } from '@/lib/i18n';
 import { isLocalUrl } from '@/lib/sealed-files';
-import { colors, fonts, isGlass, radius } from '@/theme';
+import { colors, fonts, radius } from '@/theme';
+import { viewerPill } from '@/skins/media-viewer';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
 import { LinkedText } from './linked-text';
 import { MediaVideo } from './media-video';
@@ -296,10 +297,7 @@ export function MediaViewer({
     onClose();
   };
 
-  const glass = isGlass();
-  const pillStyle = glass
-    ? { backgroundColor: 'rgba(255,255,255,0.12)', borderColor: 'rgba(255,255,255,0.18)', textColor: '#fff' }
-    : { backgroundColor: colors.surface, borderColor: colors.border, textColor: colors.text };
+  const pillStyle = viewerPill();
 
   return (
     <Modal visible={!!active} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
@@ -472,7 +470,7 @@ export function MediaViewer({
               <View
                 style={{
                   backgroundColor: pillStyle.backgroundColor,
-                  borderWidth: glass ? 0 : 1,
+                  borderWidth: pillStyle.borderWidth,
                   borderColor: pillStyle.borderColor,
                   borderRadius: radius.pill,
                   paddingHorizontal: 10,

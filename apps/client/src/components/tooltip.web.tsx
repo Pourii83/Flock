@@ -8,7 +8,7 @@ import { createPortal as portal } from 'react-dom';
 import { Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import { isRTL } from '@/lib/i18n';
-import { colors, fonts, material, radius } from '@/theme';
+import { colors, floatSurface, fonts, radius } from '@/theme';
 
 export function Tooltip({
   label,
@@ -79,11 +79,7 @@ export function Tooltip({
           <View
             style={{
               maxWidth: WIDTH,
-              backgroundColor: colors.panel,
-              ...material('float'),
-              borderWidth: 1,
-              borderColor: colors.surfaceHigh,
-              borderRadius: radius.md,
+              ...floatSurface({ corner: radius.md }),
               paddingHorizontal: 10,
               paddingVertical: 5,
               ...(styles.shadow as object),

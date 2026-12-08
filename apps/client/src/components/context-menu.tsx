@@ -1,9 +1,9 @@
 // App-styled context menu used for message long-press/right-click and sidebar chat menus.
 // Positions itself at the press point, clamped to the window, and closes on a scrim press.
 import { useRef, useState, type ReactNode } from 'react';
-import { Modal, Platform, Pressable, View, useWindowDimensions } from 'react-native';
+import { Modal, Pressable, View, useWindowDimensions } from 'react-native';
 
-import { colors, isGlass, LIQUID_EASE, liquidFull, material, nestedRadius, radius } from '@/theme';
+import { colors, floatSurface, hoverFill, LIQUID_EASE, liquidFull, liquidWeb, material, nestedRadius, radius } from '@/theme';
 import { Icon, PushPin, T, type IconName } from './ui';
 import { t } from '@/lib/i18n';
 
@@ -48,7 +48,7 @@ export function ContextMenu({
   const { width, height } = useWindowDimensions();
   // Liquid Glass on the web: the menu pours out of the point it was opened from (Full) or fades in
   // growing a touch (Lite); in Full one lens of glass slides between the rows under the mouse.
-  const liquid = isGlass() && Platform.OS === 'web';
+  const liquid = liquidWeb();
   const full = liquid && liquidFull();
   const rowY = useRef<number[]>([]);
   const [hover, setHover] = useState(false);
@@ -70,11 +70,7 @@ export function ContextMenu({
             left: x,
             ...(point.bottom != null ? { bottom: Math.max(8, point.bottom) } : { top: y }),
             minWidth: 190,
-            backgroundColor: colors.panel,
-            ...material('float'),
-            borderRadius: liquid ? 22 : radius.lg,
-            borderWidth: 1,
-            borderColor: colors.surfaceHigh,
+            ...floatSurface({ corner: liquid ? 22 : radius.lg }),
             paddingVertical: 4,
             ...(shadow as object),
             ...(liquid
@@ -193,7 +189,7 @@ export function ContextMenu({
                     borderRadius: 14,
                     alignItems: 'center',
                     justifyContent: 'center',
-                    backgroundColor: pressed ? colors.surfaceHighest : hovered ? colors.surfaceHigh : 'transparent',
+                    backgroundColor: hoverFill({ pressed, hovered }),
                   })}>
                   <T style={{ fontSize: 18 }}>{e}</T>
                 </Pressable>

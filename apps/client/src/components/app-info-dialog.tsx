@@ -5,7 +5,7 @@ import { Linking, Modal, Pressable, ScrollView, View } from 'react-native';
 import { getRepoUrl, useBranding } from '@/lib/brand';
 import { t } from '@/lib/i18n';
 import { CLIENT_VERSION, displayVersion } from '@/lib/update';
-import { colors, material, radius } from '@/theme';
+import { colors, floatSurface, radius } from '@/theme';
 import { FlockTile } from './logo';
 import { Button, Icon, IconButton, T, Tooltip } from './ui';
 
@@ -34,11 +34,7 @@ export function AppInfoDialog({ visible, onClose }: { visible: boolean; onClose:
             width: '100%',
             maxWidth: 440,
             maxHeight: '92%',
-            backgroundColor: colors.rail,
-            ...material('float'),
-            borderRadius: radius.xl,
-            borderWidth: 1,
-            borderColor: colors.surfaceHigh,
+            ...floatSurface({ fill: colors.rail }),
             overflow: 'hidden',
             ...(shadow as object),
           }}>

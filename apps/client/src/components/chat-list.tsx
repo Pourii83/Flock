@@ -16,7 +16,8 @@ import { plainPreview, systemText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { clear, colors, fonts, isGlass, isTelegram, liquidFull, material, radius, tabBarRoom } from '@/theme';
+import { barLift, clear, colors, controlRadius, desktopGlide, floatsPanes, fonts, liquidFull, liquidWeb, material, radius, tabBarRoom } from '@/theme';
+import { chatRowInk, chatRowSkin } from '@/skins/chat-row';
 import { ConversationAvatar, MegaphoneIcon, isSavedConversation } from './avatar';
 import { TabItem } from './controls';
 import { useSlidingHighlight } from './controls/sliding';
@@ -399,34 +400,6 @@ function ChatPreviewContent({ c, onClose, onOpen }: { c: Conversation; onClose: 
   );
 }
 
-/** Telegram Web's chat row: a rounded row inset in the list, the open chat filled with the accent. */
-function tgStyle(selected: boolean | undefined, pressed: boolean, hovered: boolean): object {
-  return {
-    paddingStart: 10,
-    paddingEnd: 12,
-    paddingVertical: 9,
-    minHeight: 72,
-    borderRadius: radius.lg,
-    borderWidth: 0,
-    borderStartWidth: 0,
-    marginHorizontal: -8,
-    backgroundColor: selected ? colors.amber : pressed ? colors.surfaceHigh : hovered ? colors.hover : 'transparent',
-  };
-}
-
-/**
- * Liquid Glass: a row is glass too. The open chat is a lens tinted with the accent (no thick accent
- * edge, which read as the classic theme), a hovered one a clear lens, and phone cards are panes of
- * glass with a rim and sheen (user report: the rows did not follow the theme).
- */
-function glassRowStyle(selected: boolean, card: boolean, pressed: boolean, hovered: boolean): object {
-  const edge = { borderWidth: 1, borderStartWidth: 1, paddingStart: 14, borderColor: colors.border, borderStartColor: colors.border };
-  if (selected) return { ...edge, backgroundColor: colors.amberTint, borderColor: colors.amberLine, borderStartColor: colors.amberLine, ...material('inset') };
-  if (pressed || hovered) return { ...edge, backgroundColor: colors.surfaceHigh, ...material('lens') };
-  // Full bends light at every row's rim like the other panes; Lite keeps the many rows unblurred.
-  if (card) return { ...edge, backgroundColor: colors.surface, ...material(liquidFull() ? 'card' : 'bubble') };
-  return { borderStartWidth: 1, paddingStart: 14, borderColor: 'transparent', borderStartColor: 'transparent' };
-}
 
 export function ChatRow({
   c,
@@ -469,8 +442,7 @@ export function ChatRow({
   }, []);
   const name = isSavedConversation(c) ? t('Saved Messages') : c.name;
   // Telegram Web's list: rounded rows; the open chat is filled with the accent, its text white.
-  const tgRow = isTelegram() && !card;
-  const onBlue = tgRow && selected ? '#FFFFFF' : undefined;
+  const onBlue = chatRowInk(!!selected, !!card);
 
   // Right-click on desktop (and the actions row in the preview): pin, mute and mark-read.
   const openMenu = (event: any) => {
@@ -516,8 +488,7 @@ export function ChatRow({
           borderStartColor: selected ? colors.amber : card ? colors.border : 'transparent',
           // Desktop rows run the full width of the list, past the header's padding.
           marginHorizontal: card ? 0 : -8,
-          ...(tgRow ? tgStyle(selected, pressed, hovered) : null),
-          ...(isGlass() ? glassRowStyle(!!selected, !!card, pressed, hovered) : null),
+          ...chatRowSkin({ selected: !!selected, card: !!card, pressed, hovered }),
         })}>
         <ConversationAvatar conversation={c} meId={user?.id} size={card ? 52 : 48} ringBg={selected ? colors.surface : colors.canvas} />
         <View style={{ flex: 1, gap: 4 }}>
@@ -670,12 +641,11 @@ function ChipRow({
   );
   // Liquid Glass & Telegram (the pill filters): one capsule holds the row, like the phone tab bar,
   // with no accent cue lines or horizontal scrollbar underneath (drag/wheel/swipe moves it).
-  const glass = isGlass();
-  const capsule = (glass || isTelegram()) && activeIndex !== undefined;
+  const capsule = floatsPanes() && activeIndex !== undefined;
   // Liquid Glass on the web: one highlight slides under the chosen chip, inside the scrolling content
   // so it scrolls with the chips (the tab bar's, useSlidingHighlight). It may swell only into the 4px
   // the content keeps above and below the chips: the scroll box clips the rest.
-  const slide = capsule && glass && Platform.OS === 'web';
+  const slide = capsule && liquidWeb();
   const lens = slide && liquidFull();
   const { pill, drop, itemLayout, pressIn, pressOut } = useSlidingHighlight(activeIndex ?? 0, { lens, tall: 8 / CHIP_HEIGHT - 0.02 });
   const highlight = { position: 'absolute', left: 0, top: 0, borderRadius: radius.pill, willChange: 'transform, width, opacity' } as const;
@@ -688,15 +658,10 @@ function ChipRow({
             borderRadius: radius.pill,
             borderWidth: 1,
             borderColor: colors.border,
-            backgroundColor: glass ? colors.barDeep : colors.bar,
+            ...barLift('bar'),
             ...(slide ? { paddingHorizontal: 4 } : { padding: 4 }),
             overflow: 'hidden',
           },
-          glass
-            ? material('chrome')
-            : Platform.OS === 'web'
-              ? ({ boxShadow: '0 2px 10px rgba(0, 0, 0, 0.14)' } as object)
-              : { elevation: 3 },
         ],
       ]}>
       <ScrollView
@@ -860,7 +825,7 @@ export function ChatList({
           size={38}
           iconSize={17}
           color={colors.text}
-          rounded={isTelegram() ? 'pill' : 'lg'}
+          rounded={controlRadius()}
         />
       </Tooltip>
       <Tooltip label={t('New chat')} side="bottom" style={{ alignSelf: 'center' }}>
@@ -874,7 +839,7 @@ export function ChatList({
           color={colors.onAmber}
           bg={colors.amber}
           activeBg={colors.amber}
-          rounded={isTelegram() ? 'pill' : 'lg'}
+          rounded={controlRadius()}
         />
       </Tooltip>
     </>
@@ -928,7 +893,7 @@ export function ChatList({
   }, [swipe, filter, width]);
 
   // Desktop Telegram: a folder's list glides a short way in, like the pages (Flock Issues).
-  const deskSlide = desktop && isTelegram();
+  const deskSlide = desktop && desktopGlide();
   // A tapped filter: on phones its list slides in like a swiped one, from the side its chip lies on.
   const pickFilter = (next: Filter) => {
     if (next === filter) return;
@@ -964,12 +929,12 @@ export function ChatList({
             color={colors.onAmber}
             bg={colors.amber}
             activeBg={colors.amber}
-            rounded={isTelegram() ? 'pill' : 'lg'}
+            rounded={controlRadius()}
           />
         </Tooltip>
       </View>
       {/* Liquid Glass & Telegram use pill filters; Classic keeps underlined text tabs. */}
-      {isGlass() || isTelegram() ? (
+      {floatsPanes() ? (
         chips
       ) : (
         <FilterTabs
@@ -987,7 +952,7 @@ export function ChatList({
     </>
   );
 
-  const floatingChips = !desktop && (isGlass() || isTelegram());
+  const floatingChips = !desktop && floatsPanes();
   const header = (
     <View style={{ gap: 12, paddingHorizontal: 16, paddingTop: desktop ? 16 : floatingChips ? 0 : 4, paddingBottom: floatingChips ? 0 : 10 }}>
       {desktop ? desktopTop : !floatingChips ? chips : null}

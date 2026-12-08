@@ -3,7 +3,7 @@ import { Animated, Easing, Platform, Pressable, View, type ViewInstance } from '
 
 import { isRTL } from '@/lib/i18n';
 import { clamp, prefersReducedMotion, Spring, SPRINGS, useFrameJob } from '@/lib/spring';
-import { colors, glassControl, isGlass, liquidFull, material, radius } from '@/theme';
+import { colors, glassControl, liquidFull, liquidWeb, material, radius } from '@/theme';
 import { T } from '../ui';
 
 const TOGGLE_MS = 220;
@@ -14,7 +14,7 @@ const TOGGLE_MS = 220;
  * row being held, and `onDrag` is told where a knob dragged across the track was let go.
  */
 export function Switch({ value, pressed = false, onDrag }: { value: boolean; pressed?: boolean; onDrag?: (next: boolean) => void }) {
-  return Platform.OS === 'web' && isGlass() ? <LiquidToggle value={value} pressed={pressed} onDrag={onDrag} /> : <PlainToggle value={value} />;
+  return liquidWeb() ? <LiquidToggle value={value} pressed={pressed} onDrag={onDrag} /> : <PlainToggle value={value} />;
 }
 
 function PlainToggle({ value }: { value: boolean }) {

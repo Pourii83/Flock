@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
-import { colors, floatingPane, floatsPanes, isGlass, isTelegram, liquidFull, material, radius } from '@/theme';
+import { barLift, chosenChip, colors, controlRadius, floatingPane, floatsPanes, liquidFull, liquidWeb, material, radius } from '@/theme';
 import { AppInfoDialog } from './app-info-dialog';
 import { Avatar } from './avatar';
 import { FlockMark } from './logo';
@@ -41,7 +41,6 @@ export function RailTabBar(props: BottomTabBarProps) {
   // "profile" is a hidden tab (not in TABS): reached from the avatar, not from the icon list.
   const profileRoute = state.routes.find((r) => r.name === 'profile');
 
-  const telegram = isTelegram();
   return (
     <View
       style={{
@@ -61,7 +60,7 @@ export function RailTabBar(props: BottomTabBarProps) {
             accessibilityRole="button"
             accessibilityLabel={t('About {name}', { name: t('Flock') })}
             onPress={() => setAbout(true)}
-            style={({ hovered }: any) => ({ width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: telegram ? radius.pill : radius.lg, opacity: hovered ? 0.8 : 1 })}>
+            style={({ hovered }: any) => ({ width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: controlRadius(), opacity: hovered ? 0.8 : 1 })}>
             {/* Just the birds, no tile behind them, in the text color so they show on either theme. */}
             <FlockMark size={40} tint={colors.text} />
           </Pressable>
@@ -81,7 +80,7 @@ export function RailTabBar(props: BottomTabBarProps) {
                   style={({ hovered }: any) => ({
                     width: 52,
                     height: 52,
-                    borderRadius: telegram ? radius.pill : radius.lg,
+                    borderRadius: controlRadius(),
                     alignItems: 'center',
                     justifyContent: 'center',
                     backgroundColor: focused ? colors.amber : hovered ? colors.surface : 'transparent',
@@ -124,14 +123,12 @@ export function BottomTabBar(props: BottomTabBarProps) {
   const press = usePress(props);
   const insets = useSafeAreaInsets();
   const unread = useUnreadTotal();
-  const glass = isGlass();
-  const telegram = isTelegram();
-  const floating = glass || telegram;
+  const floating = floatsPanes();
   // Liquid Glass on the web: one pill slides under the chosen tab instead of each tab having its own.
   // In Full a clear lens rides with it: it shows while the pill moves (drawn out by its speed),
   // bends the icons it passes, and melts back into the pill as it lands. Holding a tab moves the
   // pill there and opens the lens over it (useSlidingHighlight, shared with Segmented).
-  const liquid = glass && Platform.OS === 'web';
+  const liquid = liquidWeb();
   const full = liquid && liquidFull();
   const shown = state.routes.filter((r) => TABS[r.name]);
   const chosen = Math.max(0, shown.findIndex((r) => r.key === state.routes[state.index]?.key));
@@ -155,12 +152,7 @@ export function BottomTabBar(props: BottomTabBarProps) {
               borderRadius: radius.pill,
               borderWidth: 1,
               borderColor: colors.border,
-              backgroundColor: colors.barDeep,
-              ...(glass
-                ? material('float')
-                : Platform.OS === 'web'
-                  ? ({ boxShadow: '0 4px 18px rgba(0, 0, 0, 0.22)' } as object)
-                  : { elevation: 6 }),
+              ...barLift('dock'),
             }
           : {
               flexDirection: 'row',
@@ -202,10 +194,10 @@ export function BottomTabBar(props: BottomTabBarProps) {
                 ? {
                     paddingVertical: 6,
                     borderRadius: radius.pill,
-                    backgroundColor: focused && !liquid ? (glass ? colors.surfaceHighest : colors.amberTint) : 'transparent',
+                    backgroundColor: 'transparent',
+                    ...(focused && !liquid ? chosenChip() : {}),
                   }
                 : {}),
-              ...(glass && focused && !liquid ? material('inset') : {}),
             }}>
             <View>
               <Icon name={tab.icon} size={24} color={tint} />

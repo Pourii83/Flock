@@ -29,7 +29,7 @@ import { lastSeenLabel } from "@/lib/format";
 import type { User } from "@/lib/types";
 import { useCalls } from "@/state/calls";
 import { chatStore, useChat } from "@/state/chat-store";
-import { colors, glassControl, material, radius, tabBarRoom } from "@/theme";
+import { colors, glassControl, hoverFill, material, radius, tabBarRoom } from "@/theme";
 import { t, num } from "@/lib/i18n";
 import { FlockLoader } from "@/components/loader";
 
@@ -286,10 +286,10 @@ function RowAction({
         borderWidth: 1,
         borderColor: colors.border,
         backgroundColor:
-          pressed || hovered ? colors.surfaceHighest : colors.surfaceHigh,
+          hoverFill({ pressed, hovered }, colors.surfaceHigh),
         ...material("lens"),
         ...glassControl(
-          pressed || hovered ? colors.surfaceHighest : colors.surfaceHigh,
+          hoverFill({ pressed, hovered }, colors.surfaceHigh),
         ),
       })}
     >
