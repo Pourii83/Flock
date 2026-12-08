@@ -1032,6 +1032,10 @@ const LIQUID_CSS = `
   @property --lq-cy { syntax: '<length-percentage>'; inherits: false; initial-value: -999px; }
   html[data-lq='full'] [style*="--lq:"] { transition: --lq-p 420ms ease-out, --lq-c 320ms ease-out; }
   html[data-lq='full'] [style*="--lq-p: 1"] { transition: --lq-p 240ms ease-out, --lq-c 320ms ease-out; }
+  /* Lite, while the pages slide between tabs: the bars keep their fill but not their blur. Two pages
+     moving and fading under blurred bars made the blur redraw on every frame, and mid-range phones
+     stuttered on each tab switch (Flock Issues, Galaxy A26). At rest the blur is back. */
+  html[data-lq='lite'][data-paging] [style*="--lq:"] { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; }
   @media (prefers-reduced-motion: no-preference) {
     html[data-lq='lite'] :is(${PRESSABLE.join(', ')}) { transition: scale 360ms cubic-bezier(0.34, 1.56, 0.64, 1); }
     html[data-lq='lite'] :is(${PRESSABLE.join(', ')}):active { scale: 0.96; transition-duration: 110ms; transition-timing-function: ease-out; }

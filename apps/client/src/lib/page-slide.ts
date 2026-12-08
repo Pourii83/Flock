@@ -1,4 +1,4 @@
-import { Animated } from 'react-native';
+import { Animated, Platform } from 'react-native';
 
 import { isRTL } from '@/lib/i18n';
 
@@ -23,7 +23,8 @@ export function slideSide(forward: boolean) {
 export function slideIn(value: Animated.Value, from: number, velocity = 0) {
   value.stopAnimation();
   value.setValue(from);
-  Animated.spring(value, { toValue: 0, velocity, ...SLIDE_SPRING, useNativeDriver: false }).start();
+  markPaging(true);
+  Animated.spring(value, { toValue: 0, velocity, ...SLIDE_SPRING, useNativeDriver: false }).start(() => markPaging(false));
 }
 
 /** Opacity for a page at `x` px from home: fully clear at the slide's start distance, solid at home. */
@@ -51,3 +52,19 @@ export function tabSlide(width: number, distance = width * SLIDE_DISTANCE) {
 
 /** Desktop Telegram: how far a page or a folder's list starts off to the side. */
 export const DESK_SLIDE = 40;
+
+let pagingTimer: ReturnType<typeof setTimeout> | null = null;
+/**
+ * Marks the page as mid-slide (`html[data-paging]`) on the web, so a theme can drop what is costly to
+ * redraw on every frame of the slide (Liquid Glass Lite: the blur behind its bars, see theme.ts). The
+ * mark clears itself if the end never comes.
+ */
+export function markPaging(on: boolean) {
+  if (Platform.OS !== 'web' || typeof document === 'undefined') return;
+  if (pagingTimer) clearTimeout(pagingTimer);
+  pagingTimer = null;
+  if (on) {
+    document.documentElement.dataset.paging = '';
+    pagingTimer = setTimeout(() => markPaging(false), 1200);
+  } else delete document.documentElement.dataset.paging;
+}
