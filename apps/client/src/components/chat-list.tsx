@@ -161,7 +161,11 @@ function previewMedia(m: Message): 'image' | 'video' | null {
 function ChatPreviewDialog({ c, visible, onClose, onOpen }: { c: Conversation; visible: boolean; onClose: () => void; onOpen: () => void }) {
   return (
     <Modal transparent animationType={Platform.OS === 'web' ? 'none' : 'fade'} visible={visible} onRequestClose={onClose}>
-      <View style={{ flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+      {/* On the web the Modal has no animation of its own: the scrim fades in and the card grows into place
+          (Flock Issues: the preview popped open stiffly). */}
+      <View
+        style={{ flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 24 }}
+        {...(Platform.OS === 'web' ? ({ dataSet: { appear: 'fade' } } as object) : {})}>
         <Pressable accessibilityLabel={t('Close')} onPress={onClose} style={StyleSheet.absoluteFill} />
         {visible && <ChatPreviewContent c={c} onClose={onClose} onOpen={onOpen} />}
       </View>
@@ -265,7 +269,8 @@ function ChatPreviewContent({ c, onClose, onOpen }: { c: Conversation; onClose: 
         ...material('float'),
         padding: 18,
         gap: 14,
-      }}>
+      }}
+      {...(Platform.OS === 'web' ? ({ dataSet: { appear: 'pop' } } as object) : {})}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
         <ConversationAvatar conversation={c} meId={user?.id} size={44} ringBg={colors.rail} />
         <View style={{ flex: 1, gap: 2 }}>
@@ -954,7 +959,7 @@ export function ChatList({
 
   const floatingChips = !desktop && floatsPanes();
   const header = (
-    <View style={{ gap: 12, paddingHorizontal: 16, paddingTop: desktop ? 16 : floatingChips ? 0 : 4, paddingBottom: floatingChips ? 0 : 10 }}>
+    <View style={{ gap: 12, paddingHorizontal: 16, paddingTop: desktop ? 16 : floatingChips ? 0 : 12, paddingBottom: floatingChips ? 0 : 10 }}>
       {desktop ? desktopTop : !floatingChips ? chips : null}
 
       {/* New version box: takes the place the sidebar search used to occupy. */}

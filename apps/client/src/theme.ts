@@ -492,6 +492,10 @@ function surface(kind: Material): { backgroundImage?: string; [key: string]: unk
     : 'linear-gradient(165deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.18) 34%, rgba(255, 255, 255, 0.04) 60%, rgba(255, 255, 255, 0.22) 100%)';
   const frost = (amount: number, sat: number) => {
     if (solid) return {};
+    // Lite frosts only the bars and floating sheets. Every card, switch, chip and button blurring the
+    // page behind it too made switching tabs stutter on mid-range phones (Flock Issues, Galaxy A26);
+    // over the wallpaper's soft gradient an unblurred pane looks the same.
+    if (lite && kind !== 'chrome' && kind !== 'float') return {};
     // Full glass on Chromium also bends what is behind the rim: src/lib/liquid-glass.ts puts an SVG
     // filter drawn for each element's size in front of this blur.
     const px = Math.round(lite ? amount * 0.75 : amount);
@@ -524,10 +528,10 @@ function base(
 ): { backgroundImage?: string; [key: string]: unknown } {
   switch (kind) {
     case 'drop': {
-      // Lite has no refraction, so its drop is lightly frosted instead of clear.
-      const blur = liquidFull() ? 0.4 : 3;
+      // Lite has no refraction and, to stay light on phones, no blur either: a clear drop.
+      const blur = 0.4;
       return {
-        ...(glassIsSolid()
+        ...(glassIsSolid() || !liquidFull()
           ? {}
           : {
               backdropFilter: `blur(${blur}px) saturate(165%) brightness(${isDark ? 1.1 : 1.05})`,
@@ -1056,7 +1060,14 @@ export function applyTheme(next: ThemeMode) {
     if (full) startLiquid({ refract: refracts });
     else stopLiquid();
     sheet.textContent = `html, body { background-color: ${colors.base}; }
-      ${glass ? `body { background-image: ${wallpaperImage()}; background-attachment: fixed; }` : ''}
+      ${
+        glass
+          ? // The wallpaper sits on its own fixed layer: background-attachment: fixed repaints the whole page
+            // on every scroll and page change, which phones felt (Flock Issues).
+            `body::before { content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none; background-image: ${wallpaperImage()}; }
+            body { background-color: transparent !important; }`
+          : ''
+      }
       ${look === 'telegram' ? `body { background-image: ${(telegramPage() as { backgroundImage: string }).backgroundImage}; background-size: ${(telegramPage() as { backgroundSize: string }).backgroundSize}; background-repeat: ${(telegramPage() as { backgroundRepeat: string }).backgroundRepeat}; background-attachment: fixed; }` : ''}
       :root { --flock-hscroll: ${colors.textDim}; --flock-hscroll-hover: ${colors.amber}; }
       ::-webkit-scrollbar-thumb { background: ${colors.surfaceHighest}; border-color: ${colors.base}; }
@@ -1122,10 +1133,13 @@ export function applyTheme(next: ThemeMode) {
       [data-appear='down'] { animation-name: flock-appear-down; }
       /* Inside a scrolling box a rise overflows it for a moment (a scrollbar flashed and the box narrowed). */
       [data-appear='fade'] { animation-name: flock-fade; }
+      /* A dialog that opens over a scrim (the chat preview): it grows a touch from the middle as it fades in. */
+      [data-appear='pop'] { animation: flock-pop 220ms cubic-bezier(0.2, 0.9, 0.3, 1.1) both; }
       /* A sideways row held with the mouse (the chat filters): open hand, then closed while dragging. */
       [data-hdrag='grab'], [data-hdrag='grab'] * { cursor: grab !important; }
       [data-hdrag='grabbing'], [data-hdrag='grabbing'] * { cursor: grabbing !important; }
       @keyframes flock-fade { from { opacity: 0; } to { opacity: 1; } }
+      @keyframes flock-pop { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
       @keyframes flock-appear { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
       @keyframes flock-appear-down { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
       @media (prefers-reduced-motion: reduce) { [data-appear] { animation: none; } }

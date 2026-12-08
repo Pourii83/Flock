@@ -1,5 +1,6 @@
 import { compareConversations } from '@/lib/conversation-order';
 import { useSyncExternalStore } from 'react';
+import { AppState, Platform } from 'react-native';
 import { io, type Socket } from 'socket.io-client';
 import type { DocumentPickerAsset } from 'expo-document-picker';
 
@@ -65,6 +66,7 @@ class ChatStore {
   openConversationId: string | null = null;
 
   private listeners = new Set<() => void>();
+  private stopResumeWatch: (() => void) | null = null;
   private typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   subscribe = (fn: () => void) => {
@@ -88,10 +90,20 @@ class ChatStore {
     void loadDevice(me.id);
     const socket = io(getApiUrl(), { auth: { token }, transports: ['websocket', 'polling'] });
     this.socket = socket;
+    this.stopResumeWatch = watchResume(() => {
+      // A phone or a hidden tab may have slept with its socket still "connected" and missed events.
+      if (socket.connected) void this.resyncLoaded();
+      else socket.connect();
+    });
 
+    let connectedBefore = false;
     socket.on('connect', () => {
       this.set({ connected: true });
       this.refreshConversations();
+      // Edits, reactions and deletions sent while this device was cut off never reach it: catch up
+      // the threads already loaded (Flock Issues: two devices on one account drifted apart).
+      if (connectedBefore) void this.resyncLoaded();
+      connectedBefore = true;
       // A reconnect often means the server restarted, usually for an update: ask for its version now.
       void refreshUpdateInfo();
       api.marks().then((marks) => this.set((s) => ({ marks: mergeMarks(s.marks, marks) })), () => {});
@@ -217,6 +229,8 @@ class ChatStore {
   stop() {
     this.stopDeviceWatch?.();
     this.stopDeviceWatch = null;
+    this.stopResumeWatch?.();
+    this.stopResumeWatch = null;
     forgetLoadedDevice();
     this.socket?.removeAllListeners();
     this.socket?.disconnect();
@@ -351,6 +365,50 @@ class ChatStore {
       messages: { ...s.messages, [id]: list },
       hasMore: { ...s.hasMore, [id]: list.length >= 50 },
     }));
+  }
+
+  private resyncing = false;
+  private resyncedAt = 0;
+
+  /**
+   * Fetches the newest page of every thread already loaded and lays it over what is shown: edited
+   * text, reactions and pins are taken from the server, messages that arrived are added and ones
+   * deleted inside that page are dropped. Messages still being sent stay as they are.
+   */
+  async resyncLoaded() {
+    // Switching tabs back and forth fetches once, not every time.
+    if (this.resyncing || Date.now() - this.resyncedAt < 5000) return;
+    this.resyncing = true;
+    this.resyncedAt = Date.now();
+    try {
+      const ids = Object.keys(this.state.messages).filter((id) => this.state.messages[id]?.length);
+      for (const id of ids) {
+        let latest: Message[];
+        try {
+          latest = (await api.messages(id)).map((m) => this.reveal(m));
+        } catch {
+          continue;
+        }
+        this.set((s) => {
+          const list = s.messages[id];
+          if (!list) return {};
+          const fresh = new Map(latest.map((m) => [m.id, m]));
+          const oldest = latest.length >= 50 ? latest[0]!.createdAt : -Infinity;
+          const kept = list
+            .filter((m) => m.pending || m.failed || m.createdAt < oldest || fresh.has(m.id))
+            .map((m) => {
+              const f = fresh.get(m.id);
+              return f ? { ...m, body: f.body, reactions: f.reactions, editedAt: f.editedAt, pinnedAt: f.pinnedAt } : m;
+            });
+          const have = new Set(kept.map((m) => m.id));
+          const added = latest.filter((m) => !have.has(m.id));
+          const merged = added.length ? [...kept, ...added].sort((a, b) => a.createdAt - b.createdAt) : kept;
+          return { messages: { ...s.messages, [id]: merged } };
+        });
+      }
+    } finally {
+      this.resyncing = false;
+    }
   }
 
   async loadOlder(id: string) {
@@ -875,4 +933,20 @@ function mergeMarks(a: Record<string, number>, b: Record<string, number>) {
   const out = { ...a };
   for (const [k, v] of Object.entries(b)) out[k] = Math.max(out[k] ?? 0, Number(v) || 0);
   return out;
+}
+
+/** Calls `fn` when the app comes back to the foreground (a tab shown again, the app reopened). */
+function watchResume(fn: () => void): () => void {
+  if (Platform.OS === 'web') {
+    if (typeof document === 'undefined') return () => {};
+    const onVisible = () => document.visibilityState === 'visible' && fn();
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }
+  let last = AppState.currentState;
+  const sub = AppState.addEventListener('change', (next) => {
+    if (next === 'active' && last !== 'active') fn();
+    last = next;
+  });
+  return () => sub.remove();
 }
