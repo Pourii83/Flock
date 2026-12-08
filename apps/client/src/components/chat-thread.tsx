@@ -908,7 +908,7 @@ export function ChatThread({
             <JoinCallBanner conversation={conversation} desktop={desktop} />
             {!!conversation.secret && <SecretBanner conversation={conversation} desktop={desktop} />}
           </View>
-          {searchOpen && <SearchPanel floating conversationId={conversationId} onClose={closeSearch} onSelect={pickResult} />}
+          {searchOpen && <SearchPanel floating column={flat ? { pad: desktop ? 16 : 10, max: desktop ? TG_COLUMN : undefined } : undefined} conversationId={conversationId} onClose={closeSearch} onSelect={pickResult} />}
         </View>
       )}
       {loadedMessages && (
@@ -1522,12 +1522,15 @@ function PinnedBanner({
 function SearchPanel({
   conversationId,
   floating,
+  column,
   onClose,
   onSelect,
 }: {
   conversationId: string;
   /** Liquid Glass: a glass field floating over the thread, as wide as the pinned message above it. */
   floating?: boolean;
+  /** Telegram: the floating header's side inset and widest column, so the field lines up under it. */
+  column?: { pad: number; max?: number };
   onClose: () => void;
   onSelect: (message: Message) => void;
 }) {
@@ -1600,7 +1603,7 @@ function SearchPanel({
       pointerEvents="box-none"
       style={
         floating
-          ? { paddingHorizontal: 16, paddingTop: 8, gap: 8 }
+          ? { paddingHorizontal: column?.pad ?? 16, paddingTop: 8, gap: 8, alignItems: 'center' }
           : { backgroundColor: colors.canvas, borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }
       }>
       <SearchBar
@@ -1613,12 +1616,12 @@ function SearchPanel({
         right={loading ? <ActivityIndicator color={colors.amberText} size="small" /> : undefined}
         style={
           floating
-            ? { ...glassBox, height: 48, paddingHorizontal: 16 }
+            ? { ...glassBox, height: 48, paddingHorizontal: 16, width: '100%', maxWidth: column?.max }
             : { height: 48, paddingHorizontal: 16, borderRadius: 0, borderWidth: 0, backgroundColor: colors.panel }
         }
       />
       {found && (
-      <View style={floating ? { ...glassBox, padding: 8, gap: 8 } : { paddingHorizontal: 16, paddingVertical: 10, gap: 8, borderTopWidth: 1, borderTopColor: colors.surfaceHigh }}>
+      <View style={floating ? { ...glassBox, padding: 8, gap: 8, width: '100%', maxWidth: column?.max } : { paddingHorizontal: 16, paddingVertical: 10, gap: 8, borderTopWidth: 1, borderTopColor: colors.surfaceHigh }}>
       {!!error && (
         <T variant="bodySm" color={colors.danger}>
           {error}

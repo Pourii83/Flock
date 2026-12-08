@@ -139,6 +139,11 @@ export type CallState = {
   mediaVersion: number;
   /** Detected from WebRTC stats: our audio isn't leaving, or nobody's is arriving. */
   audioIssue: 'send' | 'receive' | null;
+  /**
+   * The microphone (or camera with it) couldn't be opened: nothing is sent or received until it
+   * can be, so the call says so instead of looking connected (Flock Issues). `retryMedia` tries again.
+   */
+  mediaBlocked: boolean;
   /** Screen share also carries the shared tab/system audio. */
   sharingAudio: boolean;
   /** Noise cancellation currently applied to the mic. */
@@ -198,6 +203,7 @@ const IDLE: CallState = {
   remotes: [],
   mediaVersion: 0,
   audioIssue: null,
+  mediaBlocked: false,
   sharingAudio: false,
   noiseMode: 'standard',
   minimized: false,
@@ -238,6 +244,8 @@ type CallApi = {
   accept: (audioOnly?: boolean) => Promise<void>;
   decline: (quickReply?: string) => void;
   hangUp: () => void;
+  /** The microphone was blocked: ask for it again and connect once it opens. */
+  retryMedia: () => Promise<void>;
   toggleMic: () => void;
   /** Turns the camera on or off at any point of the call, including voice calls. */
   toggleCamera: () => Promise<void>;
@@ -609,9 +617,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
         [opened, iceConfig.current] = await Promise.all([media, loadIceConfig(api.ice)]);
         if (!keep()) return false;
         opening = opened;
-        patch({ audioInputId: opened.id, audioOutputId: savedDevice('output'), notice: opened.cameraError });
+        patch({ audioInputId: opened.id, audioOutputId: savedDevice('output'), notice: opened.cameraError, mediaBlocked: false });
       } catch (error) {
-        if (keep()) patch({ notice: mediaErrorMessage(error, video ? 'media' : 'microphone') });
+        if (keep()) patch({ notice: mediaErrorMessage(error, video ? 'media' : 'microphone'), mediaBlocked: true });
         return false;
       }
       const { stream } = opening;
@@ -1754,9 +1762,23 @@ export function CallProvider({ children }: { children: ReactNode }) {
     return () => { disposed = true; clearInterval(timer); };
   }, [call.phase, call.callId, setCall]);
 
+  // After the microphone was blocked: open it again and, once it opens, connect to everyone already
+  // in the call (their offers were turned away while there was nothing to answer with).
+  const retryMedia = useCallback(async () => {
+    const c = callRef.current;
+    if (c.phase === 'idle' || !c.mediaBlocked) return;
+    patch({ notice: null });
+    const attempt = prepareMedia(false);
+    mediaReady.current = attempt;
+    if (!(await attempt)) return;
+    if (callRef.current.micMuted) signal({ type: 'muted', muted: true });
+    for (const remote of callRef.current.remotes) await offerTo(remote.userId).catch((e) => console.warn('[flock] offer failed', e));
+  }, [patch, prepareMedia, signal, offerTo]);
+
   const value = useMemo<CallApi>(
     () => ({
       call,
+      retryMedia,
       setParticipantVolume,
       startCall,
       joinCall,
@@ -1828,6 +1850,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       selectAudioInput,
       selectAudioOutput,
       historyVersion,
+      retryMedia,
     ],
   );
 

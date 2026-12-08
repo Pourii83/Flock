@@ -24,6 +24,7 @@ import { api } from '@/lib/api';
 import { setBranding, useBranding } from '@/lib/brand';
 import { loadServerUrl } from '@/lib/config';
 import { loadLang, useLang } from '@/lib/i18n';
+import { installMiddleScroll } from '@/lib/middle-scroll';
 import { loadNoisePreference } from '@/lib/noise';
 import { appRevealed } from '@/lib/settings-scroll';
 import { CallProvider } from '@/state/calls';
@@ -172,6 +173,8 @@ export default function RootLayout() {
   useEffect(() => {
     Promise.all([loadLang(), loadNoisePreference(), loadTheme(), loadChatPrefs()]).finally(() => setLangReady(true));
   }, []);
+  // The middle button scrolls only while held, not the browser's sticky autoscroll (Flock Issues).
+  useEffect(() => (Platform.OS === 'web' ? installMiddleScroll() : undefined), []);
   // Prevent browser ghost-dragging of <img> elements (avatars, chat photos, shared media).
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;

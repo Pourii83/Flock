@@ -32,9 +32,12 @@ export function slideOpacity(value: Animated.Value, width: number) {
   return value.interpolate({ inputRange: [-d * 1.6, -d, 0, d, d * 1.6], outputRange: [0.15, 0.45, 1, 0.45, 0.15], extrapolate: 'clamp' });
 }
 
-/** The main tabs' scene animation (react-navigation's bottom tabs): the same slide and fade. */
-export function tabSlide(width: number) {
-  const d = width * SLIDE_DISTANCE * (isRTL() ? -1 : 1);
+/**
+ * The main tabs' scene animation (react-navigation's bottom tabs): the same slide and fade. `distance`
+ * overrides how far a page starts (desktop Telegram: a short glide, not a third of the window).
+ */
+export function tabSlide(width: number, distance = width * SLIDE_DISTANCE) {
+  const d = distance * (isRTL() ? -1 : 1);
   return {
     transitionSpec: { animation: 'spring' as const, config: SLIDE_SPRING },
     sceneStyleInterpolator: ({ current }: { current: { progress: Animated.AnimatedInterpolation<number> } }) => ({
@@ -45,3 +48,6 @@ export function tabSlide(width: number) {
     }),
   };
 }
+
+/** Desktop Telegram: how far a page or a folder's list starts off to the side. */
+export const DESK_SLIDE = 40;

@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Platform, type LayoutChangeEvent, type ViewInstance } from 'react-native';
 
 import { clamp, prefersReducedMotion, Spring, SPRINGS, useFrameJob } from '@/lib/spring';
+import { isGlass } from '@/theme';
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -51,6 +52,8 @@ export function useSlidingHighlight(
   },
 ) {
   const web = Platform.OS === 'web';
+  // Only Liquid Glass swells and bounces; the other themes (Telegram) just glide across (Flock Issues).
+  const liquid = isGlass();
   const rects = useRef<Rect[]>([]);
   // The web: each item's node, so a change anywhere in the row can measure them all again.
   const items = useRef<(HTMLElement | undefined)[]>([]);
@@ -74,7 +77,7 @@ export function useSlidingHighlight(
     const open = s.open.value;
     const clear = lens ? clamp(open) : 0;
     // Lite keeps the coloured pill and swells it less.
-    const bulge = clamp(open, -0.12, 1.15) * (lens ? 1 : 0.4);
+    const bulge = liquid ? clamp(open, -0.12, 1.15) * (lens ? 1 : 0.4) : 0;
     const w = Math.max(1, s.w.value);
     const sx = (w / r.w) * (1 + TRAVEL_W * bulge);
     const sy = 1 + tall * bulge;
@@ -121,7 +124,8 @@ export function useSlidingHighlight(
       setStill(r);
       return;
     }
-    if (!springs.current) springs.current = { x: new Spring(r.x, SPRINGS.slide), w: new Spring(r.w, SPRINGS.slide), open: new Spring(0, SPRINGS.press) };
+    const slide = liquid ? SPRINGS.slide : SPRINGS.glide;
+    if (!springs.current) springs.current = { x: new Spring(r.x, slide), w: new Spring(r.w, slide), open: new Spring(0, SPRINGS.press) };
     const s = springs.current;
     if (Math.abs(s.x.value - r.x) > r.w * ARRIVED) arrived.current = false;
     s.x.target = r.x;

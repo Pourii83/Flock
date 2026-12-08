@@ -186,6 +186,9 @@ function ProfileBody() {
         )}
       </Card>
 
+      {/* Right under the profile card, before the form (Flock Issues). */}
+      <SavedMessagesRow />
+
       <SectionLabel>{t('Profile')}</SectionLabel>
       <Card style={{ gap: 18, padding: 20 }}>
         <Field label={t('Display name')} icon="user" value={displayName} onChangeText={(v) => { clearSaved(); setDisplayName(v); }} maxLength={60} />
@@ -209,8 +212,6 @@ function ProfileBody() {
         )}
         <Button title={t('Save changes')} icon="check" onPress={save} loading={saving} disabled={!dirty} />
       </Card>
-
-      <SavedMessagesRow />
 
       <ChangePasswordSection />
     </ScrollView>

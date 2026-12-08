@@ -1126,6 +1126,8 @@ const fa: Record<string, string> = {
   'Clear selected cache': 'پاک کردن موارد انتخاب‌شده',
   'Cache cleared': 'کش پاک شد',
   'Hide call controls automatically': 'پنهان شدن خودکار دکمه‌های تماس',
+  "You're not connected to this call": 'به این تماس وصل نیستید',
+  "Flock needs your microphone to connect you. The call won't connect until you allow it.": 'Flock برای وصل کردن شما به میکروفون نیاز دارد. تا اجازه‌ی میکروفون را ندهید تماس وصل نمی‌شود.',
   'While a shared screen is shown, the buttons and the timer fade away after a few seconds so the screen fills the window. Tap the call to bring them back.':
     'وقتی صفحه‌ی اشتراکی نمایش داده می‌شود، دکمه‌ها و زمان‌سنج بعد از چند ثانیه محو می‌شوند تا صفحه کل پنجره را بگیرد. برای برگرداندنشان روی تماس بزنید.',
 };

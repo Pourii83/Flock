@@ -75,7 +75,7 @@ export function Tooltip({
       {open && !!label && !!rect && typeof document !== 'undefined' && createPortal(
         // Placed by a plain element in window coordinates: react-native-web swaps left and right in
         // Persian, which sent the label to the far side of the window (Flock Issues).
-        <div style={place(rect)}>
+        <div ref={fit} style={place(rect)}>
           <View
             style={{
               maxWidth: WIDTH,
@@ -116,8 +116,8 @@ const WIDTH = 260;
 const GAP = 6;
 
 /**
- * The label's box in window coordinates. Above or below: a row as wide as the widest label, centred
- * on the control and kept inside the window. Beside: a row starting just past the control's end edge,
+ * The label's box in window coordinates. Above or below: centred on the control (see `fit`).
+ * Beside: a row starting just past the control's end edge,
  * vertically centred on it.
  */
 function place(r: { left: number; right: number; top: number; bottom: number; side: 'top' | 'bottom' | 'end' }): Record<string, string | number> {
@@ -132,14 +132,25 @@ function place(r: { left: number; right: number; top: number; bottom: number; si
       justifyContent: toLeft ? 'flex-end' : 'flex-start',
     };
   }
-  const x = (r.left + r.right) / 2;
-  const left = Math.max(4, Math.min(x - WIDTH / 2, window.innerWidth - WIDTH - 4));
+  // Centred on the control, as wide as its own text. A row as wide as the widest label was pinned to
+  // the window's edge when the control sat near it, which left a short label far from its control
+  // (the third tile in a chat's shared media, in Persian). `fit` pulls it back inside once measured.
   return {
     ...base,
-    left,
-    justifyContent: x - WIDTH / 2 < 4 ? 'flex-start' : x + WIDTH / 2 > window.innerWidth - 4 ? 'flex-end' : 'center',
+    width: 'max-content',
+    maxWidth: WIDTH,
+    left: (r.left + r.right) / 2,
+    transform: 'translateX(-50%)',
     ...(r.side === 'top' ? { bottom: window.innerHeight - r.top + GAP } : { top: r.bottom + GAP }),
   };
+}
+
+/** Shifts a placed label sideways so it stays 4px inside the window. */
+function fit(node: HTMLDivElement | null) {
+  if (!node || node.style.transform.startsWith('translateY')) return;
+  const box = node.getBoundingClientRect();
+  const shift = box.left < 4 ? 4 - box.left : box.right > window.innerWidth - 4 ? window.innerWidth - 4 - box.right : 0;
+  if (shift) node.style.transform = `translateX(calc(-50% + ${shift}px))`;
 }
 
 const styles = {

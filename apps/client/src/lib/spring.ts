@@ -20,6 +20,8 @@ export const SPRINGS = {
   drag: { omega: 40, zeta: 1 },
   /** A highlight sliding to a new place. */
   slide: { omega: 14, zeta: 0.75 },
+  /** The same slide outside Liquid Glass: smooth, no overshoot. */
+  glide: { omega: 16, zeta: 1 },
   /** A switch knob crossing its track (the kit's knobBounce 0.3). */
   knob: { omega: 15, zeta: 0.7 },
   /** A slider thumb following its value: quick and without overshoot (the kit's motionSmoothing). */

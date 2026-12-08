@@ -588,6 +588,50 @@ function RingingCall() {
   );
 }
 
+/**
+ * The microphone couldn't be opened, so the call isn't connected however it looks: said plainly in
+ * the middle of the call, with a way to ask again (Flock Issues).
+ */
+function MediaBlockedCard() {
+  const { call, retryMedia, hangUp } = useCalls();
+  const [busy, setBusy] = useState(false);
+  return (
+    <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', padding: 24, zIndex: 20 }]}>
+      <View
+        accessibilityRole="alert"
+        style={{ width: '100%', maxWidth: 380, gap: 14, padding: 20, borderRadius: radius.xl, backgroundColor: colors.panel, ...material('float'), borderWidth: 1, borderColor: colors.danger }}>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+          <Icon name="mic-off" size={20} color={colors.danger} />
+          <T variant="labelLg" style={{ flex: 1 }}>
+            {t("You're not connected to this call")}
+          </T>
+        </View>
+        <T variant="body" color={colors.textMuted}>
+          {t("Flock needs your microphone to connect you. The call won't connect until you allow it.")}
+        </T>
+        {!!call.notice && (
+          <T variant="bodySm" color={colors.textMuted}>
+            {call.notice}
+          </T>
+        )}
+        <View style={{ flexDirection: 'row', gap: 10 }}>
+          <Button
+            title={t('Try again')}
+            icon="refresh-cw"
+            loading={busy}
+            style={{ flex: 1 }}
+            onPress={() => {
+              setBusy(true);
+              void retryMedia().finally(() => setBusy(false));
+            }}
+          />
+          <Button title={t('Hang up')} icon="phone-off" variant="danger" style={{ flex: 1 }} onPress={hangUp} />
+        </View>
+      </View>
+    </View>
+  );
+}
+
 function Notice({ text }: { text: string }) {
   return (
     <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center', justifyContent: 'center' }}>
@@ -831,8 +875,10 @@ function ActiveCall() {
   // so the viewer can watch the stream without the tiles beside it.
   // Someone's screen fills the stage: the controls a tap brings up fade away by themselves, so the
   // shared screen is never left half covered (user request). An open panel keeps them up.
-  // Settings > Calls & audio can turn this off (Flock Issues).
-  const autoHide = useCallAutoHide();
+  // Settings > Calls & audio sets the default; More can change it for this call only (Flock Issues).
+  const autoHideDefault = useCallAutoHide();
+  const [autoHideHere, setAutoHideHere] = useState<{ callId: string | null; on: boolean } | null>(null);
+  const autoHide = autoHideHere && autoHideHere.callId === call.callId ? autoHideHere.on : autoHideDefault;
   useEffect(() => {
     if (!autoHide || controlsHidden || panel || !shownScreen) return;
     const id = setTimeout(() => setControlsHidden(true), CONTROLS_HIDE_MS);
@@ -900,6 +946,8 @@ function ActiveCall() {
     ...(canPip ? [{ icon: 'minimize-2' as const, label: t('Picture in picture'), onPress: () => (nativePipSupported ? void enterNativePip() : void enterPip(pipStream)) }] : []),
     ...(camOn ? [{ icon: selfHidden ? ('eye' as const) : ('eye-off' as const), label: selfHidden ? t('Show my video') : t('Hide my video'), onPress: () => setSelfHidden((h) => !h) }] : []),
     { icon: 'sliders', label: t('Call quality'), onPress: () => setPanel('quality') },
+    // Lit while on; a press changes it for this call only, the default in Settings stays as it is.
+    { icon: 'eye-off', label: t('Hide call controls automatically'), active: autoHide, onPress: () => setAutoHideHere({ callId: call.callId, on: !autoHide }) },
     ...(canInvite ? [{ icon: 'user-plus' as const, label: t('Invite to call'), onPress: () => setPanel('invite') }] : []),
     ...(call.room ? [{ icon: 'link' as const, label: t('Copy meeting link'), onPress: () => void copyMeetingLink() }] : []),
     { icon: 'minimize-2', label: t('Minimize call'), onPress: () => setMinimized(true), full: true },
@@ -1032,7 +1080,7 @@ function ActiveCall() {
         {/* Only the buttons set the stage's bottom space: notices and the raised-hand banner float above
             them over the video, so they never push the stage around. */}
         <Animated.View style={[{ padding: wide ? 12 : 8, gap: 10, alignItems: 'center' }, chrome]} pointerEvents={chromePointer}>
-          {!!call.notice && (
+          {!!call.notice && !call.mediaBlocked && (
             <View style={[styles.glass, { paddingHorizontal: 14, paddingVertical: 8, maxWidth: '100%' }]}>
               <Notice text={call.notice} />
             </View>
@@ -1271,6 +1319,7 @@ function ActiveCall() {
           stageWidth={stage.width}
         />
       )}
+      {call.mediaBlocked && <MediaBlockedCard />}
       {panel === 'mic' && <MicPanel onClose={() => setPanel(null)} bottom={dockHeight + insets.bottom} anchorX={micX} stageWidth={stage.width} />}
       {panel === 'more' && (
         <MoreSheet

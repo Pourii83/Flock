@@ -1,5 +1,5 @@
 import { getSwipeLoop } from '@/lib/chat-prefs';
-import { SLIDE_DISTANCE, SLIDE_SPRING, slideIn, slideOpacity, slideSide } from '@/lib/page-slide';
+import { DESK_SLIDE, SLIDE_DISTANCE, SLIDE_SPRING, slideIn, slideOpacity, slideSide } from '@/lib/page-slide';
 import { compareConversations } from '@/lib/conversation-order';
 import { router } from 'expo-router';
 import { Children, cloneElement, isValidElement, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
@@ -927,11 +927,15 @@ export function ChatList({
     swipe.setLatest({ filter, width });
   }, [swipe, filter, width]);
 
+  // Desktop Telegram: a folder's list glides a short way in, like the pages (Flock Issues).
+  const deskSlide = desktop && isTelegram();
   // A tapped filter: on phones its list slides in like a swiped one, from the side its chip lies on.
   const pickFilter = (next: Filter) => {
     if (next === filter) return;
     setFilter(next);
-    if (!desktop) slideIn(swipeX, slideSide(FILTERS.indexOf(next) > FILTERS.indexOf(filter)) * Math.max(240, width) * SLIDE_DISTANCE);
+    const side = slideSide(FILTERS.indexOf(next) > FILTERS.indexOf(filter));
+    if (!desktop) slideIn(swipeX, side * Math.max(240, width) * SLIDE_DISTANCE);
+    else if (deskSlide) slideIn(swipeX, side * DESK_SLIDE);
   };
 
   const chips = (
@@ -1004,7 +1008,7 @@ export function ChatList({
     </View>
   );
 
-  const swipeOpacity = desktop ? 1 : slideOpacity(swipeX, Math.max(240, width));
+  const swipeOpacity = desktop ? (deskSlide ? slideOpacity(swipeX, DESK_SLIDE / SLIDE_DISTANCE) : 1) : slideOpacity(swipeX, Math.max(240, width));
 
   return (
     <View style={{ flex: 1 }}>
@@ -1026,7 +1030,7 @@ export function ChatList({
           </View>
         )}
         <Animated.View
-          style={[{ flex: 1 }, !desktop && { transform: [{ translateX: swipeX }], opacity: swipeOpacity }]}
+          style={[{ flex: 1 }, (!desktop || deskSlide) && { transform: [{ translateX: swipeX }], opacity: swipeOpacity }]}
           {...(Platform.OS === 'web'
             ? ({
                 onTouchStart: (e: any) => {

@@ -4,8 +4,8 @@ import { useWindowDimensions } from 'react-native';
 
 import { BottomTabBar, RailTabBar } from '@/components/tab-bars';
 import { useIsWide } from '@/hooks/use-layout';
-import { tabSlide } from '@/lib/page-slide';
-import { pageStyle } from '@/theme';
+import { DESK_SLIDE, tabSlide } from '@/lib/page-slide';
+import { isTelegram, pageStyle } from '@/theme';
 import { t } from '@/lib/i18n';
 
 export default function TabsLayout() {
@@ -19,7 +19,8 @@ export default function TabsLayout() {
         tabBarPosition: wide ? 'left' : 'bottom',
         sceneStyle: pageStyle(),
         // Phones: the pages slide like the chat filters do (one spring, the mirror going back).
-        ...(wide ? {} : { animation: 'shift' as const, ...tabSlide(width) }),
+        // Desktop Telegram glides a short way, like its folders (Flock Issues).
+        ...(!wide ? { animation: 'shift' as const, ...tabSlide(width) } : isTelegram() ? { animation: 'shift' as const, ...tabSlide(width, DESK_SLIDE) } : {}),
       }}>
       <Tabs.Screen name="index" options={{ title: t('Chats') }} />
       <Tabs.Screen name="calls" options={{ title: t('Calls') }} />
