@@ -15,7 +15,7 @@ import { useAuth } from '@/state/auth';
 import { useCalls } from '@/state/calls';
 import { chatStore, useConversation } from '@/state/chat-store';
 import { colors, floatingPane, floatsPanes, hoverFill, material, pressScale, radius } from '@/theme';
-import { Avatar, ConversationAvatar } from './avatar';
+import { Avatar, ConversationAvatar, SavedAvatar } from './avatar';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
 import { MediaViewer, type ViewerMedia } from './media-viewer';
 import { SharedMedia } from './shared-media';
@@ -103,7 +103,8 @@ export function ConversationInfo({ conversationId, onClose }: { conversationId: 
               onPress={() => peer?.avatarUrl && setViewingAvatar({ url: peer.avatarUrl, name: conversation.name, mimeType: 'image/jpeg' })}
               accessibilityRole={peer?.avatarUrl ? 'button' : undefined}
               accessibilityLabel={peer?.avatarUrl ? t('View profile photo') : undefined}>
-              <Avatar user={peer} size={96} ringBg={colors.surface} />
+              {/* Saved Messages has no other person: its bookmark, as in the chat list, not a "?". */}
+              {conversation.isSaved ? <SavedAvatar size={96} /> : <Avatar user={peer} size={96} ringBg={colors.surface} />}
             </Pressable>
             <T variant="headline" style={{ fontSize: 26, marginTop: 8, textAlign: 'center' }}>
               {conversation.name}
