@@ -43,6 +43,16 @@ function leaveFullscreenVideo() {
 
 /** Android: the other person's video fullscreen, playing the call's sound itself (Chrome only floats audible video). */
 async function enterFullscreenVideo(stream: MediaStream) {
+  // Still up from last time (its floating window was closed, which only pauses it): play it again
+  // rather than building a second one over it.
+  if (fullscreenVideo && document.fullscreenElement === fullscreenVideo) {
+    if (fullscreenVideo.srcObject !== stream) fullscreenVideo.srcObject = stream;
+    await fullscreenVideo.play().catch(() => {});
+    return true;
+  }
+  // A fullscreen left over from anything else must end first, or the new request is refused and the
+  // button worked only once (Flock Issues).
+  if (document.fullscreenElement) await document.exitFullscreen().catch(() => {});
   leaveFullscreenVideo();
   const video = document.createElement('video');
   video.playsInline = true;
@@ -63,8 +73,10 @@ async function enterFullscreenVideo(stream: MediaStream) {
   };
   document.addEventListener('fullscreenchange', done);
   try {
-    await video.play();
+    // Fullscreen is asked for first, while the press still counts; playing follows.
+    const playing = video.play();
     await video.requestFullscreen({ navigationUI: 'hide' } as FullscreenOptions);
+    await playing;
     return true;
   } catch {
     document.removeEventListener('fullscreenchange', done);
@@ -167,6 +179,19 @@ function disposePipVideo() {
  * coming back closes it.
  */
 export function useAutoPip(stream: MediaStream | null, active: boolean) {
+  // Android: coming back to the app after its floating window was closed leaves the paused fullscreen
+  // copy over the call; take it away, so the call shows again and the button starts afresh.
+  useEffect(() => {
+    if (!pipFullscreenOnly || !active) return;
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible' || !fullscreenVideo?.paused) return;
+      if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
+      leaveFullscreenVideo();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [active]);
+
   useEffect(() => {
     if (!pipSupported || !active) return;
     // (Android has no automatic route: the button puts the video fullscreen first.)

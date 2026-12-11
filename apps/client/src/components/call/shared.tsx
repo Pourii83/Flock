@@ -73,7 +73,7 @@ export const TOAST_MS = 4500;
 /** How long the controls a tap brought up stay before they fade away over a shared screen. */
 export const CONTROLS_HIDE_MS = 4000;
 /** One duration and one curve for the controls: they fade, and the stage and its pills follow them. */
-export const CHROME_MS = 240;
+export const CHROME_MS = 320;
 export const CHROME_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
 
 /** A style the browser transitions by itself; null on a phone, where Animated does the same work. */

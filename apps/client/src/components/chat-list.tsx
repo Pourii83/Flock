@@ -435,6 +435,8 @@ export function ChatRow({
   const unread = c.unreadCount > 0;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [preview, setPreview] = useState(false);
+  const pressAt = useRef({ x: 0, y: 0 });
+  const avatarRef = useRef<ComponentRef<typeof View>>(null);
   // Alt+click peeks at the chat instead of opening it (web). Listened to on the element itself: the
   // press handler never fires while a modifier key is held, and onClick isn't passed through.
   const rowRef = useRef<ComponentRef<typeof Pressable>>(null);
@@ -474,14 +476,28 @@ export function ChatRow({
   const row = (
       <Pressable
         onPress={() => onPress()}
-        // Long-press on a phone opens the same peek (its actions live in the preview).
-        onLongPress={() => setPreview(true)}
+        // Long-press on a phone: on the picture it peeks at the chat; anywhere else it opens the chat's
+        // menu (pin, mute, mark read), a phone having no right click (Flock Issues).
+        onPressIn={(e: any) => {
+          pressAt.current = { x: e?.nativeEvent?.pageX ?? 0, y: e?.nativeEvent?.pageY ?? 0 };
+        }}
+        onLongPress={() => {
+          const at = pressAt.current;
+          const box = avatarRef.current;
+          if (!box) return setPreview(true);
+          box.measureInWindow((x, y, w, h) => {
+            const onPicture = at.x >= x - 6 && at.x <= x + w + 6 && at.y >= y - 6 && at.y <= y + h + 6;
+            if (onPicture) setPreview(true);
+            else setMenu(at);
+          });
+        }}
         delayLongPress={400}
         accessibilityRole="button"
         accessibilityLabel={name}
         ref={rowRef}
         {...(Platform.OS === 'web' ? ({ dataSet: { chatRow: '1' } } as object) : {})}
-        {...(Platform.OS === 'web' ? { onContextMenu: openMenu } : {})}
+        // A phone's browser also reports a long press as a right click: the long press handles it there.
+        {...(Platform.OS === 'web' ? { onContextMenu: card ? (e: any) => e?.preventDefault?.() : openMenu } : {})}
         style={({ hovered, pressed }: any) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -503,7 +519,9 @@ export function ChatRow({
           marginHorizontal: card ? 0 : -8,
           ...chatRowSkin({ selected: !!selected, card: !!card, pressed, hovered }),
         })}>
-        <ConversationAvatar conversation={c} meId={user?.id} size={card ? 52 : 48} ringBg={selected ? colors.surface : colors.canvas} />
+        <View ref={avatarRef} collapsable={false}>
+          <ConversationAvatar conversation={c} meId={user?.id} size={card ? 52 : 48} ringBg={selected ? colors.surface : colors.canvas} />
+        </View>
         <View style={{ flex: 1, gap: 4 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
             {!!c.secret && <Icon name="lock" size={13} color={colors.teal} />}

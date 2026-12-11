@@ -71,7 +71,14 @@ function ActiveCall() {
   const [controlsHidden, setControlsHidden] = useState(false);
   // They fade instead of snapping (user request), on phones as well as in the browser.
   const fade = useChromeFade(controlsHidden);
-  const chrome = fade ? { opacity: fade } : { opacity: controlsHidden ? 0 : 1, ...webTransition('opacity') };
+  // The bars also glide off their edge as they fade, the top one up and the dock down, instead of only
+  // going see-through where they stand (Flock Issues: they left the phone's screen stiffly).
+  const slideOff = (dy: number) =>
+    fade
+      ? { opacity: fade, transform: [{ translateY: fade.interpolate({ inputRange: [0, 1], outputRange: [dy, 0] }) }] }
+      : { opacity: controlsHidden ? 0 : 1, transform: [{ translateY: controlsHidden ? dy : 0 }], ...webTransition('opacity', 'transform') };
+  const chromeTop = slideOff(-24);
+  const chromeBottom = slideOff(32);
   /** I chose not to see my own camera (it still goes out to the others). */
   const [selfHidden, setSelfHidden] = useState(false);
   // One panel at a time.
@@ -327,7 +334,7 @@ function ActiveCall() {
       <SafeAreaView style={[{ flex: 1, justifyContent: 'space-between' }, stageEnd ? { marginEnd: stageEnd } : null]} pointerEvents="box-none">
         {/* Top status */}
         <Animated.View
-          style={[{ padding: 16, flexDirection: 'row', alignItems: 'flex-start', gap: 12 }, chrome]}
+          style={[{ padding: 16, flexDirection: 'row', alignItems: 'flex-start', gap: 12 }, chromeTop]}
           pointerEvents={chromePointer}
           onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)}>
           {/* The badges sit beside the timer on one line (user request), and wrap under it only when the
@@ -390,7 +397,7 @@ function ActiveCall() {
         {/* Bottom controls */}
         {/* Only the buttons set the stage's bottom space: notices and the raised-hand banner float above
             them over the video, so they never push the stage around. */}
-        <Animated.View style={[{ padding: wide ? 12 : 8, gap: 10, alignItems: 'center' }, chrome]} pointerEvents={chromePointer}>
+        <Animated.View style={[{ padding: wide ? 12 : 8, gap: 10, alignItems: 'center' }, chromeBottom]} pointerEvents={chromePointer}>
           {!!call.notice && !call.mediaBlocked && (
             <View style={[styles.glass, { paddingHorizontal: 14, paddingVertical: 8, maxWidth: '100%' }]}>
               <Notice text={call.notice} />
