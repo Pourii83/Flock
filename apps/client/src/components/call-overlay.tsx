@@ -238,7 +238,7 @@ function ActiveCall() {
   // Phones keep the essentials in the dock and the rest behind "More". Their buttons shrink a little
   // so five of them plus the hang-up button still fit on a small screen.
   // The front/back toggle joins the dock only when my floating preview (which carries it) isn't shown.
-  const dockSize = wide ? 54 : Math.max(34, Math.min(46, Math.floor((windowWidth - 125) / (canFlip && !selfViewShown ? 6 : 5))));
+  const dockSize = wide ? 54 : Math.max(34, Math.min(46, Math.floor((windowWidth - 125) / 5)));
   const raisedCount = (call.raised ? 1 : 0) + call.raisedBy.length;
   const raisedText =
     raisedCount > 1
@@ -481,10 +481,10 @@ function ActiveCall() {
                   </Pressable>
                 </DockTile>
               </View>
-              {(call.isGroup || (canFlip && !selfViewShown && !flipOnTile)) && (
+              {/* Flip lives only on my own picture (the self view or my tile), never in the dock (Flock Issues). */}
+              {call.isGroup && (
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  {call.isGroup && <DockPill hand label={call.raised ? t('Lower hand') : t('Raise hand')} active={call.raised} onPress={toggleRaiseHand} />}
-                  {canFlip && !selfViewShown && !flipOnTile && <DockPill icon="refresh-ccw" label={t('Flip')} onPress={flipCamera} />}
+                  <DockPill hand label={call.raised ? t('Lower hand') : t('Raise hand')} active={call.raised} onPress={toggleRaiseHand} />
                 </View>
               )}
             </View>
@@ -508,7 +508,6 @@ function ActiveCall() {
                   size={dockSize}
                 />
               </View>
-              {canFlip && !selfViewShown && <DockButton icon="refresh-ccw" active={false} onPress={flipCamera} label={t('Switch camera')} size={dockSize} />}
               {wide && (
                 <DockButton icon="monitor" active={call.sharingScreen} onPress={() => void toggleScreenShare()} label={call.sharingScreen ? t('Stop sharing') : t('Share screen')} size={dockSize} />
               )}

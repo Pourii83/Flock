@@ -624,6 +624,12 @@ export function glassControl(fill: string): object {
 /** Liquid Glass in the browser, where springs, lenses and refraction exist. */
 export const liquidWeb = () => look === 'glass' && Platform.OS === 'web';
 
+/**
+ * Rows of choices (filter pills, tab bars, the desktop rail) where one highlight slides to the chosen
+ * item instead of jumping: Liquid Glass and Telegram in the browser (Flock Issues).
+ */
+export const slidesHighlight = () => (look === 'glass' || look === 'telegram') && Platform.OS === 'web';
+
 /** A control's corner: Telegram's pills, the other themes' rounded squares (`square`, 16 by default). */
 export const controlRadius = (square: number = radius.lg) => (look === 'telegram' ? radius.pill : square);
 
@@ -644,6 +650,18 @@ export function hoverFill({ pressed, hovered }: { pressed?: boolean; hovered?: b
 /** A panel floating over the page (dialogs, menus, popovers, floating bars): frosted in Liquid Glass. */
 export function floatSurface({ corner = radius.xl, border = colors.surfaceHigh, fill = colors.panel }: { corner?: number; border?: string; fill?: string } = {}): object {
   return { backgroundColor: fill, ...material('float'), borderRadius: corner, borderWidth: 1, borderColor: border };
+}
+
+/**
+ * A floating card washed with a colour (the join-call card's green): see-through frosted glass in
+ * Liquid Glass; elsewhere the wash lies over the solid panel, so the messages don't show through
+ * (Telegram, Flock Issues).
+ */
+export function tintedFloat(tint: string): object {
+  if (look === 'glass') return { backgroundColor: tint, ...material('float') };
+  return Platform.OS === 'web'
+    ? { backgroundColor: colors.panel, backgroundImage: `linear-gradient(${tint}, ${tint})` }
+    : { backgroundColor: colors.panel };
 }
 
 /** The conversation's column on desktop: Telegram's narrow centred one (plus `extra`), or 900. */
@@ -1077,6 +1095,12 @@ export function applyTheme(next: ThemeMode) {
       ::-webkit-scrollbar-thumb { background: ${colors.surfaceHighest}; border-color: ${colors.base}; }
       ${glass ? '::-webkit-scrollbar-thumb { border-color: transparent; background-clip: padding-box; }' : ''}
       ${glass ? LIQUID_CSS : ''}
+      /* Phone sizes: no page keeps room for a scrollbar, as the chat already doesn't (Flock Issues),
+         so every page lines up the same. The chat list's thin bar below still shows while it moves. */
+      @media (max-width: 899px) { /* below WIDE_BREAKPOINT */
+        * { scrollbar-width: none; }
+        *::-webkit-scrollbar { width: 0; height: 0; }
+      }
       /* Mobile scrolling lists: ultra-thin overlay scrollbar that disappears when idle and reserves no width. */
       [data-mobile-scroll] { scrollbar-width: none; }
       [data-mobile-scroll]::-webkit-scrollbar { width: 3px; height: 3px; }
@@ -1277,8 +1301,13 @@ export type TypeVariant = keyof typeof type;
  * scrolling list ends with this much room to clear it. Zero everywhere else.
  */
 export function tabBarRoom(): number {
-  return (look === 'glass' || look === 'telegram') && Dimensions.get('window').width < WIDE_BREAKPOINT ? 96 : 0;
+  if (Dimensions.get('window').width >= WIDE_BREAKPOINT) return 0;
+  return look === 'glass' ? 96 : look === 'telegram' ? 80 : 0;
 }
+
+/** The phone tab bar's size: Telegram's slimmer dock (smaller icons and labels), or the regular one. */
+export const tabBarSize = () =>
+  look === 'telegram' ? { icon: 22, label: 11, labelLine: 13, pad: 4, itemPad: 4, gap: 2, side: 20 } : { icon: 24, label: 12, labelLine: 16, pad: 5, itemPad: 6, gap: 4, side: 14 };
 
 /** Width at which the app switches to the desktop 3-column layout. */
 export const WIDE_BREAKPOINT = 900;

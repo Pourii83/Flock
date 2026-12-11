@@ -594,12 +594,12 @@ export function Composer({
     }
     if (!assets.length) return;
     const prev = stagedRef.current;
-    // Photos and videos join the album being prepared; any other file replaces it and goes alone.
-    const album = assets.every(isVisualMedia) && prev.every((p) => isVisualMedia(p.asset));
-    const wanted = album ? [...prev.map((p) => p.asset), ...assets] : assets.slice(0, 1);
-    if (album && wanted.length > maxFiles) setUploadError(t('Up to {n} files in one message', { n: num(maxFiles) }));
-    const keep = album ? prev.slice(0, maxFiles) : [];
-    const added = assets.slice(0, Math.max(0, (album ? maxFiles : 1) - keep.length)).map((asset) => ({ asset, preview: assetPreview(asset) }));
+    // Everything joins what is being prepared, files too (Flock Issues: of two dropped files only one
+    // was sent). Photos and videos alone go as one album; with other files each goes as its own message.
+    const wanted = [...prev.map((p) => p.asset), ...assets];
+    if (wanted.length > maxFiles) setUploadError(t('Up to {n} files in one message', { n: num(maxFiles) }));
+    const keep = prev.slice(0, maxFiles);
+    const added = assets.slice(0, Math.max(0, maxFiles - keep.length)).map((asset) => ({ asset, preview: assetPreview(asset) }));
     // Release the previews of whatever was dropped from the album.
     if (typeof URL !== 'undefined') prev.filter((p) => !keep.includes(p)).forEach((p) => p.preview?.startsWith('blob:') && URL.revokeObjectURL(p.preview));
     const next = [...keep, ...added];
@@ -635,13 +635,24 @@ export function Composer({
     setUploadError('');
     setProgress(0);
     try {
-      await chatStore.sendFiles(
-        conversation.id,
-        staged.map((s) => s.asset),
-        replyTo,
-        text.trim(),
-        (f) => setProgress(f),
-      );
+      const assets = staged.map((s) => s.asset);
+      if (assets.every(isVisualMedia)) {
+        await chatStore.sendFiles(conversation.id, assets, replyTo, text.trim(), (f) => setProgress(f));
+      } else {
+        // Files with other files: one message each, in order, the reply on the first and the caption
+        // on the last (as Telegram sends a group of documents).
+        for (let i = 0; i < assets.length; i++) {
+          await chatStore.sendFiles(
+            conversation.id,
+            [assets[i]!],
+            i === 0 ? replyTo : null,
+            i === assets.length - 1 ? text.trim() : '',
+            (f) => setProgress((i + f) / assets.length),
+          );
+          // Sent: off the list, so a failure further on doesn't send it again on retry.
+          setStaged((prev) => prev.slice(1));
+        }
+      }
       cancelStaged();
       setText('');
       onClearReply();
@@ -699,11 +710,10 @@ export function Composer({
   };
   const pickFile = async () => {
     setUploadError('');
-    const picked = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: false, base64: false });
+    const picked = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: maxFiles > 1, base64: false });
     if (picked.canceled) return;
-    const asset = picked.assets[0];
     // Any file (image, zip, document, …) waits in the composer for Send/Cancel, like Telegram.
-    if (asset) await stageAssets([asset]);
+    if (picked.assets.length) await stageAssets(picked.assets);
   };
 
   /** Send button / Enter: saves an edit, uploads staged attachments, or sends the typed message. */

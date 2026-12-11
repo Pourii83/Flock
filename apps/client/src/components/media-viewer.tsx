@@ -105,6 +105,9 @@ function MarkdownPreview({ text }: { text: string }) {
  * Telegram-style viewer for image/video/text attachments: the media pops into the middle of a dimmed
  * screen. Supports image zoom, `.txt`/`.md` previews, video speed, and multi-photo galleries.
  */
+/** Until when a step back is the one a closing viewer took itself, not the user's (see the history effect). */
+let ownBackUntil = 0;
+
 export function MediaViewer({
   media,
   gallery,
@@ -205,6 +208,13 @@ export function MediaViewer({
     closedByHistoryRef.current = false;
     window.history.pushState({ flockMediaViewer: true }, '');
     const onPop = () => {
+      // The step back a viewer takes when it closes arrives later. A viewer opened in between (a
+      // quick second tap, or another picture) heard it as Back and shut at once, so some pictures
+      // opened and closed over and over (Flock Issues): those steps are ours, not the user's.
+      if (Date.now() < ownBackUntil) {
+        ownBackUntil = 0;
+        return;
+      }
       closedByHistoryRef.current = true;
       onCloseRef.current();
     };
@@ -212,6 +222,8 @@ export function MediaViewer({
     return () => {
       window.removeEventListener('popstate', onPop);
       if (!closedByHistoryRef.current && (window.history.state as { flockMediaViewer?: boolean } | null)?.flockMediaViewer) {
+        // Expected within a moment; past that, a Back is the user's again.
+        ownBackUntil = Date.now() + 800;
         window.history.back();
       }
     };

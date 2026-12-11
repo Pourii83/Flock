@@ -603,8 +603,8 @@ class ChatStore {
   }
 
   /** Copies a message into another conversation ("forwarded from …"). */
-  async forwardMessage(message: Message, targetConversationId: string) {
-    const forwarded = await api.forwardMessage(message.id, targetConversationId);
+  async forwardMessage(message: Message, targetConversationId: string, hideSender = false) {
+    const forwarded = await api.forwardMessage(message.id, targetConversationId, hideSender);
     this.receiveMessage(forwarded);
     return forwarded;
   }

@@ -16,6 +16,8 @@ export function Tooltip({
   side = 'top',
   delay = 350,
   style,
+  lines = 2,
+  width = WIDTH,
 }: {
   label: string;
   children: ReactNode;
@@ -26,12 +28,16 @@ export function Tooltip({
   side?: 'top' | 'bottom' | 'end';
   delay?: number;
   style?: StyleProp<ViewStyle>;
+  /** How many lines the label may take (a chat's message preview: more than a control's name). */
+  lines?: number;
+  /** The widest the label gets. */
+  width?: number;
 }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [open, setOpen] = useState(false);
   const anchor = useRef<ComponentRef<typeof View>>(null);
   const createPortal = portal as (node: ReactNode, container: Element) => ReactNode;
-  const [rect, setRect] = useState<{ left: number; right: number; top: number; bottom: number; side: 'top' | 'bottom' | 'end' } | null>(null);
+  const [rect, setRect] = useState<{ left: number; right: number; top: number; bottom: number; side: 'top' | 'bottom' | 'end'; width: number } | null>(null);
 
   const clear = () => {
     if (timer.current) clearTimeout(timer.current);
@@ -49,7 +55,7 @@ export function Tooltip({
       const above = box.top >= ROOM;
       const below = window.innerHeight - box.bottom >= ROOM;
       const placed = side === 'end' ? 'end' : side === 'top' ? (above || !below ? 'top' : 'bottom') : below || !above ? 'bottom' : 'top';
-      setRect({ left: box.left, right: box.right, top: box.top, bottom: box.bottom, side: placed });
+      setRect({ left: box.left, right: box.right, top: box.top, bottom: box.bottom, side: placed, width });
       setOpen(true);
     }, delay);
   };
@@ -78,13 +84,13 @@ export function Tooltip({
         <div ref={fit} style={place(rect)}>
           <View
             style={{
-              maxWidth: WIDTH,
+              maxWidth: rect.width,
               ...floatSurface({ corner: radius.md }),
               paddingHorizontal: 10,
               paddingVertical: 5,
               ...(styles.shadow as object),
             }}>
-            <Text numberOfLines={2} style={{ color: colors.text, fontFamily: fonts.medium, fontSize: 12, lineHeight: 16 }}>
+            <Text numberOfLines={lines} style={{ color: colors.text, fontFamily: fonts.medium, fontSize: 12, lineHeight: 16, writingDirection: 'auto' } as object}>
               {label}
             </Text>
           </View>
@@ -116,15 +122,15 @@ const GAP = 6;
  * Beside: a row starting just past the control's end edge,
  * vertically centred on it.
  */
-function place(r: { left: number; right: number; top: number; bottom: number; side: 'top' | 'bottom' | 'end' }): Record<string, string | number> {
-  const base = { position: 'fixed', zIndex: 100000, pointerEvents: 'none', display: 'flex', width: WIDTH, direction: 'ltr' };
+function place(r: { left: number; right: number; top: number; bottom: number; side: 'top' | 'bottom' | 'end'; width: number }): Record<string, string | number> {
+  const base = { position: 'fixed', zIndex: 100000, pointerEvents: 'none', display: 'flex', width: r.width, direction: 'ltr' };
   if (r.side === 'end') {
     const toLeft = isRTL();
     return {
       ...base,
       top: (r.top + r.bottom) / 2,
       transform: 'translateY(-50%)',
-      left: toLeft ? Math.max(4, r.left - GAP - WIDTH) : Math.min(r.right + GAP, window.innerWidth - WIDTH - 4),
+      left: toLeft ? Math.max(4, r.left - GAP - r.width) : Math.min(r.right + GAP, window.innerWidth - r.width - 4),
       justifyContent: toLeft ? 'flex-end' : 'flex-start',
     };
   }
@@ -134,7 +140,7 @@ function place(r: { left: number; right: number; top: number; bottom: number; si
   return {
     ...base,
     width: 'max-content',
-    maxWidth: WIDTH,
+    maxWidth: r.width,
     left: (r.left + r.right) / 2,
     transform: 'translateX(-50%)',
     ...(r.side === 'top' ? { bottom: window.innerHeight - r.top + GAP } : { top: r.bottom + GAP }),

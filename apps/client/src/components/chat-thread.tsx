@@ -29,6 +29,7 @@ import { ThreadHeader } from './chat/header';
 import { BlockedBar, JoinCallBanner, PinnedBanner, ReadOnlyBar, SecretBanner } from './chat/banners';
 import { SearchPanel } from './chat/search-panel';
 import { FloatingDayPill, JumpToNewest, SelectionBar } from './chat/overlays';
+import { useDragSelect } from './chat/drag-select';
 
 function buildRows(messages: Message[]): Row[] {
   const rows: Row[] = [];
@@ -370,6 +371,22 @@ export function ChatThread({
   };
 
   // ---------- mobile multi-select ----------
+  // Telegram's drag to pick a run of messages (Flock Issues): mouse press-and-move, or hold and slide.
+  const selectionRef = useRef(selection);
+  useEffect(() => {
+    selectionRef.current = selection;
+  }, [selection]);
+  useDragSelect({
+    enabled: loadedMessages,
+    scope: conversationId,
+    node: () => (listRef.current as unknown as { getScrollableNode?: () => HTMLElement } | null)?.getScrollableNode?.(),
+    order: () => rowsRef.current.flatMap((row) => (row.type === 'message' && !row.message.pending && !row.message.failed ? [row.message.id] : [])),
+    get: () => selectionRef.current,
+    set: (ids) => {
+      selectionRef.current = ids;
+      setSelection(ids);
+    },
+  });
   const selectedMessages = messages.filter((m) => selection.includes(m.id));
   const clearSelection = () => setSelection([]);
   const toggleSelected = (id: string) => setSelection((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -585,6 +602,34 @@ export function ChatThread({
     },
     [],
   );
+  // Web: the user's own wheel, touch, drag or key ends a jump at once. Its re-aims (settle, the
+  // landing checks) otherwise pulled the list back to the message a moment after one scrolled away
+  // (Flock Issues: a pinned message or a day's start, then scrolling at once). A scroll the list is
+  // told to make fires none of these.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const node = (listRef.current as unknown as { getScrollableNode?: () => HTMLElement } | null)?.getScrollableNode?.();
+    if (!node) return;
+    const stop = () => {
+      timers.current.settle?.forEach(clearTimeout);
+      timers.current.settle = [];
+      clearTimeout(timers.current.walk);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(e.key)) stop();
+    };
+    const opts = { passive: true } as AddEventListenerOptions;
+    node.addEventListener('wheel', stop, opts);
+    node.addEventListener('touchstart', stop, opts);
+    node.addEventListener('pointerdown', stop, opts);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      node.removeEventListener('wheel', stop);
+      node.removeEventListener('touchstart', stop);
+      node.removeEventListener('pointerdown', stop);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [loadedMessages, conversationId]);
   // Back into a chat that was left scrolled up: return to that spot, not to the newest message. The
   // list keeps growing as rows lay out, so aim again a few times; a drag cancels it.
   useEffect(() => {
@@ -690,9 +735,10 @@ export function ChatThread({
           searchOpen={searchOpen}
           onToggleSearch={() => setSearchOpen((v) => !v)}
           pinnedBanner={flat ? pinnedBannerNode : null}
+          voiceBar={flat ? <VoiceBar embedded /> : null}
         />
       )}
-      <VoiceBar />
+      {(!flat || selection.length > 0) && <VoiceBar />}
       {!flat && !floatTop && pinnedBannerNode}
       {!floatTop && <JoinCallBanner conversation={conversation} desktop={desktop} />}
       {!floatTop && !!conversation.secret && <SecretBanner conversation={conversation} desktop={desktop} />}

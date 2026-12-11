@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
-import { barLift, chosenChip, colors, controlRadius, floatingPane, floatsPanes, liquidFull, liquidWeb, material, radius } from '@/theme';
+import { barLift, chosenChip, colors, controlRadius, floatingPane, floatsPanes, liquidFull, liquidWeb, material, radius, slidesHighlight, tabBarSize } from '@/theme';
 import { AppInfoDialog } from './app-info-dialog';
 import { Avatar } from './avatar';
 import { FlockMark } from './logo';
@@ -40,6 +40,8 @@ export function RailTabBar(props: BottomTabBarProps) {
   const [about, setAbout] = useState(false);
   // "profile" is a hidden tab (not in TABS): reached from the avatar, not from the icon list.
   const profileRoute = state.routes.find((r) => r.name === 'profile');
+  const glide = slidesHighlight();
+  const chosenAt = state.routes.filter((r) => TABS[r.name]).findIndex((r) => r.key === state.routes[state.index]?.key);
 
   return (
     <View
@@ -66,6 +68,26 @@ export function RailTabBar(props: BottomTabBarProps) {
           </Pressable>
         </Tooltip>
         <View style={{ gap: 14, alignItems: 'center' }}>
+          {glide && (
+            // Liquid Glass & Telegram on the web: the chosen tab's tile slides to the next one instead of
+            // jumping (Flock Issues), like the folders' highlight.
+            <View
+              pointerEvents="none"
+              style={{
+                position: 'absolute',
+                top: 0,
+                width: 52,
+                height: 52,
+                borderRadius: controlRadius(),
+                backgroundColor: colors.amber,
+                boxShadow: `0 0 18px ${colors.amberGlow}`,
+                ...material('tint'),
+                opacity: chosenAt < 0 ? 0 : 1,
+                transform: [{ translateY: Math.max(0, chosenAt) * (52 + 14) }],
+                ...({ transition: 'transform 380ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease' } as object),
+              }}
+            />
+          )}
           {state.routes.map((route, index) => {
             const tab = TABS[route.name];
             if (!tab) return null;
@@ -83,10 +105,10 @@ export function RailTabBar(props: BottomTabBarProps) {
                     borderRadius: controlRadius(),
                     alignItems: 'center',
                     justifyContent: 'center',
-                    backgroundColor: focused ? colors.amber : hovered ? colors.surface : 'transparent',
-                    ...(focused && Platform.OS === 'web' ? { boxShadow: `0 0 18px ${colors.amberGlow}` } : {}),
+                    backgroundColor: focused ? (glide ? 'transparent' : colors.amber) : hovered ? colors.surface : 'transparent',
+                    ...(focused && !glide && Platform.OS === 'web' ? { boxShadow: `0 0 18px ${colors.amberGlow}` } : {}),
                     // Liquid Glass: the chosen tab is tinted glass, a hovered one a clear lens.
-                    ...(focused ? material('tint') : hovered ? material('lens') : {}),
+                    ...(focused ? (glide ? {} : material('tint')) : hovered ? material('lens') : {}),
                   })}>
                   <Icon name={tab.icon} size={22} color={focused ? colors.onAmber : colors.textMuted} />
                   {route.name === 'index' && !focused && (
@@ -124,12 +146,13 @@ export function BottomTabBar(props: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
   const unread = useUnreadTotal();
   const floating = floatsPanes();
+  const size = tabBarSize();
   // Liquid Glass on the web: one pill slides under the chosen tab instead of each tab having its own.
   // In Full a clear lens rides with it: it shows while the pill moves (drawn out by its speed),
   // bends the icons it passes, and melts back into the pill as it lands. Holding a tab moves the
   // pill there and opens the lens over it (useSlidingHighlight, shared with Segmented).
-  const liquid = liquidWeb();
-  const full = liquid && liquidFull();
+  const liquid = slidesHighlight();
+  const full = liquidWeb() && liquidFull();
   const shown = state.routes.filter((r) => TABS[r.name]);
   const chosen = Math.max(0, shown.findIndex((r) => r.key === state.routes[state.index]?.key));
   const { pill, drop, itemLayout, pressIn, pressOut } = useSlidingHighlight(chosen, { lens: full });
@@ -143,12 +166,12 @@ export function BottomTabBar(props: BottomTabBarProps) {
             {
               // Floating: out of the layout, so the page runs on under it (user request).
               position: 'absolute',
-              start: 14,
-              end: 14,
+              start: size.side,
+              end: size.side,
               bottom: Math.max(insets.bottom, 10),
               zIndex: 20,
               flexDirection: 'row',
-              padding: 5,
+              padding: size.pad,
               borderRadius: radius.pill,
               borderWidth: 1,
               borderColor: colors.border,
@@ -165,7 +188,7 @@ export function BottomTabBar(props: BottomTabBarProps) {
       }>
       <View style={{ flex: 1, flexDirection: 'row' }}>
       {liquid && (
-        <View ref={pill} pointerEvents="none" style={[highlight as object, { backgroundColor: colors.surfaceHighest, ...material('inset') }]} />
+        <View ref={pill} pointerEvents="none" style={[highlight as object, chosenChip()]} />
       )}
       {state.routes.map((route, index) => {
         const tab = TABS[route.name];
@@ -189,10 +212,10 @@ export function BottomTabBar(props: BottomTabBarProps) {
               ...({ '--lq-rest': colors.textMuted } as object),
               flex: 1,
               alignItems: 'center',
-              gap: 4,
+              gap: floating ? size.gap : 4,
               ...(floating
                 ? {
-                    paddingVertical: 6,
+                    paddingVertical: size.itemPad,
                     borderRadius: radius.pill,
                     backgroundColor: 'transparent',
                     ...(focused && !liquid ? chosenChip() : {}),
@@ -200,10 +223,10 @@ export function BottomTabBar(props: BottomTabBarProps) {
                 : {}),
             }}>
             <View>
-              <Icon name={tab.icon} size={24} color={tint} />
+              <Icon name={tab.icon} size={floating ? size.icon : 24} color={tint} />
               {route.name === 'index' && <UnreadBadge count={unread} style={{ position: 'absolute', top: -8, end: -14 }} />}
             </View>
-            <T variant="label" color={focused ? colors.amberText : colors.textMuted}>
+            <T variant="label" color={focused ? colors.amberText : colors.textMuted} style={floating ? { fontSize: size.label, lineHeight: size.labelLine } : undefined}>
               {t(tab.label)}
             </T>
           </Pressable>

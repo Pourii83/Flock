@@ -21,7 +21,9 @@ import { useIsWide } from '@/hooks/use-layout';
 import { ServerField, useServerField } from '@/components/server-field';
 import { useBranding } from '@/lib/brand';
 import { checkServer, isInstalledApp, useServerUrl } from '@/lib/config';
-import { clearMediaCache, type CacheSelection } from '@/lib/media-cache';
+import { canInstallApp, installApp } from '@/lib/pwa-install';
+import { clearMediaCache, mediaCacheSizes, type CacheSelection } from '@/lib/media-cache';
+import { bytesLabel } from '@/components/chat/shared';
 import {
   androidPush,
   notificationsSupported,
@@ -510,6 +512,8 @@ function CacheSettings() {
   const [clearing, setClearing] = useState(false);
   const [done, setDone] = useState(false);
   const anySelected = selected.images || selected.videos || selected.voice || selected.files;
+  // How much each kind takes now (Flock Issues), measured again after clearing.
+  const [sizes, setSizes] = useState(() => mediaCacheSizes());
 
   const toggle = (key: keyof CacheSelection) => {
     setDone(false);
@@ -522,6 +526,7 @@ function CacheSettings() {
     setDone(false);
     try {
       await clearMediaCache(selected, clearVideoThumbCache);
+      setSizes(mediaCacheSizes());
       setDone(true);
     } finally {
       setClearing(false);
@@ -538,7 +543,7 @@ function CacheSettings() {
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {CACHE_CATEGORIES.map((cat) => (
-          <ChoiceChip key={cat.key} kind="checkbox" icon={cat.icon} label={t(cat.label)} selected={selected[cat.key]} onPress={() => toggle(cat.key)} />
+          <ChoiceChip key={cat.key} kind="checkbox" icon={cat.icon} label={`${t(cat.label)} · ${bytesLabel(sizes[cat.key])}`} selected={selected[cat.key]} onPress={() => toggle(cat.key)} />
         ))}
       </View>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
@@ -726,6 +731,8 @@ function SettingsBody() {
           <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
           {/* The repository link lives in the About dialog only (user request). */}
           <ActionRow icon="info" label={t('About {name}', { name: brand.appName })} onPress={() => setAbout(true)} />
+          {/* In a browser tab: add the app to the home screen, also after its tip was closed (Flock Issues). */}
+          {canInstallApp() && <ActionRow icon="download" label={t('Install Flock')} onPress={() => void installApp()} />}
         </View>
       </SettingsSection>
 

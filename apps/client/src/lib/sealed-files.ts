@@ -73,7 +73,14 @@ export async function sealFile(asset: DocumentPickerAsset, caption: string | und
 export const isLocalUrl = (url: string) => /^(blob:|file:|data:|content:)/.test(url);
 
 const opened = new Map<string, Promise<string>>();
-const openedMeta = new Map<string, { category: 'image' | 'video' | 'audio' | 'file'; urlPromise: Promise<string> }>();
+const openedMeta = new Map<string, { category: 'image' | 'video' | 'audio' | 'file'; urlPromise: Promise<string>; size?: number }>();
+
+/** Bytes of opened secret-chat files kept on this device, by category. */
+export function sealedCacheSizes() {
+  const out = { image: 0, video: 0, audio: 0, file: 0 };
+  for (const entry of openedMeta.values()) out[entry.category] += entry.size ?? 0;
+  return out;
+}
 
 function mimeCategory(mime: string): 'image' | 'video' | 'audio' | 'file' {
   if (mime.startsWith('image/')) return 'image';
@@ -108,6 +115,8 @@ export function openSealed(messageId: string, url: string, key: { k: string; n: 
       const cipher = new Uint8Array(await res.arrayBuffer());
       const plain = nacl.secretbox.open(cipher, fromBase64(key.n), fromBase64(key.k));
       if (!plain) throw new Error(t('This file could not be decrypted'));
+      const meta = openedMeta.get(messageId);
+      if (meta) meta.size = plain.length;
       if (Platform.OS === 'web') return URL.createObjectURL(new Blob([plain as BlobPart], { type: mime }));
       const safe = name.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(-100) || 'file';
       const out = new File(Paths.cache, `${messageId.slice(0, 8)}-${safe}`);

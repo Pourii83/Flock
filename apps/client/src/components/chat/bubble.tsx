@@ -380,7 +380,13 @@ export function Bubble({
           {hasAvatarCol && <View style={{ width: 34 }}>{last && <Avatar user={sender} size={34} showPresence={false} />}</View>}
           {mine && hoverControls}
           <Animated.View
-            style={[{ flexShrink: 1 }, !desktop && { transform: [{ translateX: swipeX }] }]}
+            style={[
+              { flexShrink: 1 },
+              !desktop && { transform: [{ translateX: swipeX }] },
+              // A sideways finger is ours (swipe to reply), not the browser's: some phones' browsers took
+              // it for their own gesture and the swipe never arrived (Flock Issues: direct chats).
+              !desktop && web ? ({ touchAction: 'pan-y' } as object) : null,
+            ]}
             {...(!desktop ? swipeReply.responder.panHandlers : {})}>
             <Pressable
               onPress={selectionMode ? toggleSelection : m.failed ? () => chatStore.retry(m) : !desktop ? openAtTouch : undefined}
@@ -505,6 +511,12 @@ export function Bubble({
   );
 }
 
+/** Each photo's and video's shape, once known, by file: a frame drawn again starts at it. */
+const mediaRatios = new Map<string, number>();
+/** How tall (3:5) or wide (2:1) a media frame may get; beyond that the picture is cropped. */
+const MIN_RATIO = 0.6;
+const MAX_RATIO = 2;
+
 export function AttachmentCard({
   message,
   mine,
@@ -534,7 +546,16 @@ export function AttachmentCard({
   const [error, setError] = useState('');
   const [viewIndex, setViewIndex] = useState<number | null>(null);
   // The video's own proportions (known once its first frame is read); 16:9 until then.
-  const [videoRatio, setVideoRatio] = useState(16 / 9);
+  const [videoRatio, setVideoRatio] = useState(() => (attachment.url && mediaRatios.get(attachment.url)) || 16 / 9);
+  // A photo's frame takes the picture's own shape once it is known (Flock Issues), kept per file so a
+  // row drawn again doesn't jump from 4:3 to it.
+  const [imageRatio, setImageRatio] = useState(() => (attachment.url && mediaRatios.get(attachment.url)) || 4 / 3);
+  const noteRatio = (w: number, h: number, set: (r: number) => void) => {
+    if (!(w > 0 && h > 0)) return;
+    const r = Math.min(MAX_RATIO, Math.max(MIN_RATIO, w / h));
+    if (attachment.url) mediaRatios.set(attachment.url, r);
+    set(r);
+  };
   if (!attachment) return <T color={mine ? colors.onAmberSoft : colors.textMuted}>{t('File unavailable')}</T>;
   if (message.secret === 'locked') return <T color={mine ? colors.onAmberSoft : colors.textMuted}>{message.body}</T>;
   if (attachment.sealed && !attachment.expired && !attachment.url)
@@ -681,14 +702,19 @@ export function AttachmentCard({
           <View style={[{ position: 'relative', overflow: 'hidden', backgroundColor: colors.surface }, frameRadius]}>
             <Pressable onPress={() => setViewIndex(0)} accessibilityLabel={attachment.name} style={{ width: '100%' }}>
               {image ? (
-                <Image source={attachmentSource(attachment.url)} style={{ width: '100%', aspectRatio: 4 / 3, backgroundColor: colors.surface }} contentFit="cover" />
+                <Image
+                  source={attachmentSource(attachment.url)}
+                  style={{ width: '100%', aspectRatio: imageRatio, backgroundColor: colors.surface }}
+                  contentFit="cover"
+                  onLoad={(e) => noteRatio(e.source.width, e.source.height, setImageRatio)}
+                />
               ) : (
                 <View style={{ width: '100%', aspectRatio: videoRatio, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, overflow: 'hidden' }}>
                   <VideoThumb
                     url={attachment.url}
                     size={attachment.size}
                     mimeType={attachment.mimeType}
-                    onSize={(w, h) => h > 0 && setVideoRatio(Math.min(2, Math.max(0.75, w / h)))}
+                    onSize={(w, h) => noteRatio(w, h, setVideoRatio)}
                   />
                   {/* A soft scrim keeps the play button readable over any frame. */}
                   <View pointerEvents="none" style={{ position: 'absolute', inset: 0, backgroundColor: 'rgba(0,0,0,0.18)' }} />

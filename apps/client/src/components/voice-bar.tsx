@@ -215,7 +215,7 @@ function VolumeSlider({ value, onChange }: { value: number; onChange: (value: nu
   );
 }
 
-export function VoiceBar() {
+export function VoiceBar({ embedded }: { /** Inside the chat's floating header card (Telegram), under its row: no bar of its own. */ embedded?: boolean } = {}) {
   const now = useVoice();
   const wide = useIsWide();
   const router = useRouter();
@@ -312,10 +312,9 @@ export function VoiceBar() {
         paddingHorizontal: 10,
         paddingVertical: 8,
         gap: 6,
-        borderBottomWidth: 1,
-        borderBottomColor: colors.hairline,
-        backgroundColor: colors.rail,
-        ...material('chrome'),
+        ...(embedded
+          ? { borderTopWidth: 1, borderTopColor: colors.hairline }
+          : { borderBottomWidth: 1, borderBottomColor: colors.hairline, backgroundColor: colors.rail, ...material('chrome') }),
         zIndex: 15,
       }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>

@@ -18,6 +18,7 @@ import { ContextMenu, type ContextMenuItem } from './context-menu';
 import { EmojiPickerModal } from './emoji-picker';
 import { Button, Icon, IconButton, T, noOutline, persianFont } from './ui';
 import { FlockLoader } from './loader';
+import { SwitchRow } from './controls';
 
 /** Group/channel owners can delete other people's texts and files (the server checks the same). */
 export function canOwnerRemove(conversation: Conversation, message: Message) {
@@ -411,13 +412,16 @@ export function ForwardDialog({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const targets = conversations.filter((c) => !c.secret && c.id !== currentConversationId);
+  // Off: the copy goes out as if written here, with no "Forwarded from" over it (as Telegram's
+  // "Hide sender name", Flock Issues).
+  const [showSender, setShowSender] = useState(true);
 
   const forwardTo = async (conversationId: string) => {
     if (busyId) return;
     setBusyId(conversationId);
     setError('');
     try {
-      for (const message of messages) await chatStore.forwardMessage(message, conversationId);
+      for (const message of messages) await chatStore.forwardMessage(message, conversationId, !showSender);
       onClose();
     } catch (e) {
       const text = e instanceof Error ? e.message : t('Could not forward the message');
@@ -463,6 +467,9 @@ export function ForwardDialog({
               </T>
             </View>
             <IconButton name="x" label={t('Close')} onPress={onClose} />
+          </View>
+          <View style={{ paddingHorizontal: 10, paddingTop: 8 }}>
+            <SwitchRow label={t('Show sender name')} value={showSender} onChange={setShowSender} />
           </View>
           {!!error && (
             <View style={{ paddingHorizontal: 18, paddingTop: 10 }}>

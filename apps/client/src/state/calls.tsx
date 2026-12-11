@@ -1694,15 +1694,21 @@ export function CallProvider({ children }: { children: ReactNode }) {
       signal({ type: 'net', q: localNet });
 
       // Everyone else: what they last reported; a dropped link is poor whatever they said; someone who
-      // doesn't report (an older app) falls back to the link measurement.
+      // doesn't report (an older app) falls back to the link measurement. But while my own connection
+      // is the weak one, a bad link or a late report says nothing about them: their reports reach me
+      // late on my slow line, and falling back to the link showed everyone as weak along with me
+      // (Flock Issues). Then they keep what they last said.
       const now = Date.now();
+      const mineWeak = own >= rank.fair;
       setCall((current) => {
         const remotes = current.remotes.map((r) => {
           const report = netReports.current.get(r.userId);
           const link = links.get(r.userId);
           const pc = peers.current.get(r.userId)?.pc;
           const dropped = pc?.iceConnectionState === 'disconnected' || pc?.iceConnectionState === 'failed';
-          const net: NetQuality | undefined = dropped ? 'poor' : report && now - report.at < 7000 ? report.q : link;
+          const fresh = !!report && now - report.at < 7000;
+          const net: NetQuality | undefined =
+            dropped && !mineWeak ? 'poor' : fresh ? report!.q : mineWeak ? report?.q : link;
           return net !== r.net ? { ...r, net } : r;
         });
         if (current.localNet === localNet && remotes.every((r, i) => r === current.remotes[i])) return current;

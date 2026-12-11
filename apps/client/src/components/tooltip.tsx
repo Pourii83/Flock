@@ -10,6 +10,8 @@ export function Tooltip({
   side?: 'top' | 'bottom' | 'end';
   delay?: number;
   style?: StyleProp<ViewStyle>;
+  lines?: number;
+  width?: number;
 }) {
   return <>{children}</>;
 }

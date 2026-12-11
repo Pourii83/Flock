@@ -534,7 +534,8 @@ export function createRouter(realtime) {
         body: src.body,
         attachment: copied.attachment,
         attachments: copied.attachments,
-        forwardedFrom: src.forwarded_from ?? sender?.display_name ?? '',
+        // "Hide sender name": a plain copy, with no "Forwarded from" line.
+        forwardedFrom: req.body?.hideSender === true ? null : (src.forwarded_from ?? sender?.display_name ?? ''),
       });
       await realtime.notifyMessage(message);
       res.status(201).json(message);

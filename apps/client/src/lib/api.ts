@@ -308,8 +308,8 @@ export const api = {
   deleteMessage: (messageId: string) =>
     request<{ ok: true; messageId: string }>('DELETE', `/messages/${messageId}`),
   /** Copies a message into another conversation I'm in, noting the original sender. */
-  forwardMessage: (messageId: string, conversationId: string) =>
-    request<Message>('POST', `/messages/${messageId}/forward`, { conversationId }),
+  forwardMessage: (messageId: string, conversationId: string, hideSender = false) =>
+    request<Message>('POST', `/messages/${messageId}/forward`, { conversationId, ...(hideSender ? { hideSender: true } : {}) }),
   /** Pins, unpins (`on: false`) or toggles (omitted) a message. */
   pinMessage: (messageId: string, on?: boolean) =>
     request<{ messageId: string; pinnedAt: number | null }>('POST', `/messages/${messageId}/pin`, { on }),

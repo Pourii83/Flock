@@ -56,6 +56,7 @@ export function ThreadHeader({
   searchOpen,
   onToggleSearch,
   pinnedBanner,
+  voiceBar,
 }: {
   conversation: Conversation;
   desktop: boolean;
@@ -65,6 +66,8 @@ export function ThreadHeader({
   searchOpen?: boolean;
   onToggleSearch?: () => void;
   pinnedBanner?: ReactNode;
+  /** Telegram: the voice player, inside the same floating card, under the title row. */
+  voiceBar?: ReactNode;
 }) {
   const { user } = useAuth();
   const { startCall } = useCalls();
@@ -171,6 +174,7 @@ export function ThreadHeader({
             ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 6px -1px rgba(0, 0, 0, 0.22)' } as object) : { elevation: 3 }),
           }}>
           {headerRow}
+          {voiceBar}
           {pinnedBanner}
         </View>
       </View>

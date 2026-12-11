@@ -1,7 +1,7 @@
 import { getSwipeLoop } from '@/lib/chat-prefs';
 import { DESK_SLIDE, SLIDE_DISTANCE, SLIDE_SPRING, slideIn, slideOpacity, slideSide } from '@/lib/page-slide';
 import { compareConversations } from '@/lib/conversation-order';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { Children, cloneElement, isValidElement, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -16,7 +16,7 @@ import { plainPreview, systemText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { barLift, clear, colors, controlRadius, desktopGlide, floatsPanes, fonts, liquidFull, liquidWeb, material, radius, tabBarRoom } from '@/theme';
+import { barLift, chosenChip, clear, colors, controlRadius, desktopGlide, floatsPanes, fonts, liquidFull, liquidWeb, material, radius, slidesHighlight, tabBarRoom } from '@/theme';
 import { chatRowInk, chatRowSkin } from '@/skins/chat-row';
 import { ConversationAvatar, MegaphoneIcon, isSavedConversation } from './avatar';
 import { TabItem } from './controls';
@@ -24,6 +24,7 @@ import { useSlidingHighlight } from './controls/sliding';
 import { Button, Chip, CHIP_HEIGHT, Icon, IconButton, PushPin, SearchBar, T, Tooltip, UnreadBadge } from './ui';
 import { VideoThumb } from './video-thumb';
 import { VoiceBar } from './voice-bar';
+import { InstallTip } from './install-tip';
 import { MobileHeader } from './shell';
 import { t, num, isRTL } from '@/lib/i18n';
 import { FlockLoader } from './loader';
@@ -406,6 +407,10 @@ function ChatPreviewContent({ c, onClose, onOpen }: { c: Conversation; onClose: 
 }
 
 
+/** How much of a chat's last message its hover label shows. */
+const HOVER_CHARS = 128;
+const clip = (text: string, n: number) => (text.length > n ? `${text.slice(0, n).trimEnd()}…` : text);
+
 export function ChatRow({
   c,
   selected,
@@ -463,8 +468,10 @@ export function ChatRow({
     { icon: 'check-circle', label: t('Mark as read'), disabled: !unread, onPress: () => chatStore.markRead(c.id) },
   ];
 
-  return (
-    <>
+  // Desktop: hovering a chat shows the start of its last message (Flock Issues), the row being one line.
+  const last = c.lastMessage;
+  const hoverText = !card && !typing && last?.kind === 'text' ? clip(plainPreview(last.body).replace(/\s+/g, ' ').trim(), HOVER_CHARS) : '';
+  const row = (
       <Pressable
         onPress={() => onPress()}
         // Long-press on a phone opens the same peek (its actions live in the preview).
@@ -473,6 +480,7 @@ export function ChatRow({
         accessibilityRole="button"
         accessibilityLabel={name}
         ref={rowRef}
+        {...(Platform.OS === 'web' ? ({ dataSet: { chatRow: '1' } } as object) : {})}
         {...(Platform.OS === 'web' ? { onContextMenu: openMenu } : {})}
         style={({ hovered, pressed }: any) => ({
           flexDirection: 'row',
@@ -515,6 +523,17 @@ export function ChatRow({
           </View>
         </View>
       </Pressable>
+  );
+
+  return (
+    <>
+      {hoverText ? (
+        <Tooltip label={hoverText} side="end" delay={600} lines={6} width={300} style={{ alignSelf: 'stretch' }}>
+          {row}
+        </Tooltip>
+      ) : (
+        row
+      )}
       <ContextMenu point={menu} items={items} title={name} onClose={() => setMenu(null)} />
       <ChatPreviewDialog
         c={c}
@@ -650,8 +669,8 @@ function ChipRow({
   // Liquid Glass on the web: one highlight slides under the chosen chip, inside the scrolling content
   // so it scrolls with the chips (the tab bar's, useSlidingHighlight). It may swell only into the 4px
   // the content keeps above and below the chips: the scroll box clips the rest.
-  const slide = capsule && liquidWeb();
-  const lens = slide && liquidFull();
+  const slide = capsule && slidesHighlight();
+  const lens = slide && liquidWeb() && liquidFull();
   const { pill, drop, itemLayout, pressIn, pressOut } = useSlidingHighlight(activeIndex ?? 0, { lens, tall: 8 / CHIP_HEIGHT - 0.02 });
   const highlight = { position: 'absolute', left: 0, top: 0, borderRadius: radius.pill, willChange: 'transform, width, opacity' } as const;
   return (
@@ -685,7 +704,7 @@ function ChipRow({
         }}
         scrollEventThrottle={16}
         contentContainerStyle={[{ gap: capsule ? 2 : 8 }, slide ? { paddingVertical: 4 } : null, contentStyle]}>
-        {slide && <View ref={pill} pointerEvents="none" style={[highlight as object, { backgroundColor: colors.surfaceHighest, ...material('inset') }]} />}
+        {slide && <View ref={pill} pointerEvents="none" style={[highlight as object, chosenChip()]} />}
         {activeIndex === undefined
           ? children
           : Children.map(children, (child, index) => (
@@ -755,6 +774,23 @@ export function ChatList({
   const [refreshing, setRefreshing] = useState(false);
   const [pullOffset, setPullOffset] = useState(0);
   const listScrollY = useRef(0);
+  // Phones on the web: back on Chats from another tab, the list sometimes stayed blank, just the
+  // wallpaper (an installed PWA on a Xiaomi phone, Flock Issues): it had measured itself while the tab
+  // was hidden and drew no rows. If no row is on screen a moment after coming back, draw it afresh.
+  const [listEpoch, setListEpoch] = useState(0);
+  const listBox = useRef<ComponentRef<typeof View>>(null);
+  const listCount = useRef(0);
+  useFocusEffect(
+    useCallback(() => {
+      if (Platform.OS !== 'web') return;
+      const timer = setTimeout(() => {
+        const node = listBox.current as unknown as HTMLElement | null;
+        if (!node || node.clientHeight < 40 || !listCount.current) return;
+        if (!node.querySelector('[data-chat-row]')) setListEpoch((n) => n + 1);
+      }, 350);
+      return () => clearTimeout(timer);
+    }, []),
+  );
   const pullStartY = useRef<number | null>(null);
   const scrollFadeRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const bumpMobileScroll = useCallback(() => {
@@ -789,6 +825,9 @@ export function ChatList({
   const loaded = useChat((s) => s.loaded);
   const all = useChat((s) => s.conversations);
   const list = useFilteredConversations(query, filter);
+  useEffect(() => {
+    listCount.current = list.length;
+  }, [list.length]);
   const unreadCount = all.filter((c) => c.unreadCount > 0).length;
   const peopleCount = all.filter((c) => c.type === 'direct' && !isSavedConversation(c)).length;
   const groupCount = all.filter((c) => c.type === 'group').length;
@@ -988,6 +1027,7 @@ export function ChatList({
           {/* Phones: the list owns the screen, so the voice player sits here; inside a chat the thread
               shows it under the header. */}
           <VoiceBar />
+          <InstallTip />
         </>
       )}
       {header}
@@ -1000,6 +1040,7 @@ export function ChatList({
           </View>
         )}
         <Animated.View
+          ref={listBox}
           style={[{ flex: 1 }, (!desktop || deskSlide) && { transform: [{ translateX: swipeX }], opacity: swipeOpacity }]}
           {...(Platform.OS === 'web'
             ? ({
@@ -1025,6 +1066,7 @@ export function ChatList({
             </View>
           )}
           <FlatList
+            key={listEpoch}
             data={list}
             keyExtractor={(c) => c.id}
             {...(!desktop && Platform.OS === 'web' ? ({ dataSet: { mobileScroll: mobileScrolling ? 'active' : '1' } } as object) : {})}

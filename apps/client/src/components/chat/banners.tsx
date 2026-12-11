@@ -12,7 +12,7 @@ import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { useCalls } from '@/state/calls';
 import { chatStore, useChat } from '@/state/chat-store';
-import { chatColumn, colors, floatsPanes, floatSurface, material, radius } from '@/theme';
+import { chatColumn, colors, floatsPanes, floatSurface, material, radius, tintedFloat } from '@/theme';
 import { MegaphoneIcon } from '../avatar';
 import { Button, Icon, IconButton, PushPin, Tooltip, T } from '../ui';
 import { t, num, isRTL } from '@/lib/i18n';
@@ -300,7 +300,6 @@ export function JoinCallBanner({ conversation, desktop }: { conversation: Conver
         gap: 12,
         paddingHorizontal: 16,
         paddingVertical: 10,
-        backgroundColor: 'rgba(52, 211, 153, 0.14)',
         ...(floating
           ? {
               width: '100%',
@@ -308,9 +307,9 @@ export function JoinCallBanner({ conversation, desktop }: { conversation: Conver
               borderRadius: radius.xl,
               borderWidth: 1,
               borderColor: 'rgba(52, 211, 153, 0.28)',
-              ...material('float'),
+              ...tintedFloat('rgba(52, 211, 153, 0.14)'),
             }
-          : { borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }),
+          : { backgroundColor: 'rgba(52, 211, 153, 0.14)', borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }),
       }}>
       <View style={{ width: 34, height: 34, borderRadius: 17, backgroundColor: 'rgba(52, 211, 153, 0.18)', alignItems: 'center', justifyContent: 'center' }}>
         <Icon name={running.video ? 'video' : 'phone'} size={16} color={colors.online} />
