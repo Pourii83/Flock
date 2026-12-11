@@ -17,6 +17,9 @@ export default function TabsLayout() {
       screenListeners={{ transitionStart: () => markPaging(true), transitionEnd: () => markPaging(false) }}
       screenOptions={{
         headerShown: false,
+        // Every page is built at the start (as a hidden page): a page built only when first opened
+        // appeared in place, without the slide the others have (Flock Issues).
+        lazy: false,
         tabBarPosition: wide ? 'left' : 'bottom',
         sceneStyle: pageStyle(),
         // Phones: the pages slide like the chat filters do (one spring, the mirror going back).
