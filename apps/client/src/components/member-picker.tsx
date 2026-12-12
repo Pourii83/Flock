@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { FlatList, Pressable, View } from 'react-native';
+import { FlatList, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { api } from '@/lib/api';
 import { t } from '@/lib/i18n';

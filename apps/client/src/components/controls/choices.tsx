@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { Platform, Pressable, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Platform, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { num } from '@/lib/i18n';
 import { colors, glassControl, LIQUID_EASE, material, nestedRadius, radius } from '@/theme';

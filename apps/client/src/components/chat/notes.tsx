@@ -1,8 +1,8 @@
 import {
   Platform,
-  Pressable,
   View,
 } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { clock } from '@/lib/format';
 import { callLine, parseCallLog } from '@/lib/call-log';

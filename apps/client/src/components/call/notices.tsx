@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Animated, Easing, Platform, Pressable, StyleSheet, View } from 'react-native';
+import { Animated, Easing, Platform, StyleSheet, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { useCalls, type CallChatMessage } from '@/state/calls';
 import { colors, floatSurface, radius } from '@/theme';

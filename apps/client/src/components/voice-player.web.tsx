@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { api, getAuthHeaders } from '@/lib/api';
 import { isLocalUrl } from '@/lib/sealed-files';

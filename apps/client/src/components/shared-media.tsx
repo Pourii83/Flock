@@ -2,7 +2,8 @@
 // conversation. Read-only views of messages that already exist; nothing here sends or changes data.
 import { Image } from 'expo-image';
 import { useEffect, useState } from 'react';
-import { Linking, Platform, Pressable, View } from 'react-native';
+import { Linking, Platform, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { router } from 'expo-router';
 

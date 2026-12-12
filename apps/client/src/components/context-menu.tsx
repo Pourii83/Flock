@@ -1,7 +1,8 @@
 // App-styled context menu used for message long-press/right-click and sidebar chat menus.
 // Positions itself at the press point, clamped to the window, and closes on a scrim press.
 import { useRef, useState, type ReactNode } from 'react';
-import { Modal, Pressable, View, useWindowDimensions } from 'react-native';
+import { Modal, View, useWindowDimensions } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { colors, floatSurface, hoverFill, LIQUID_EASE, liquidFull, liquidWeb, material, nestedRadius, radius } from '@/theme';
 import { Icon, PushPin, T, type IconName } from './ui';

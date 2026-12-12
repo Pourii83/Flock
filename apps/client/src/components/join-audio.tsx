@@ -5,7 +5,8 @@
 // before picking one. Nothing is recorded.
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { Platform, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { t } from '@/lib/i18n';
 import { callAudio, ROUTE_PREFIX, type AudioDeviceChoice } from '@/lib/native-media';

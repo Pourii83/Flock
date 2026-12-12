@@ -1,5 +1,6 @@
 import { type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { useIsWide } from '@/hooks/use-layout';
 import { colors, hoverFill, material, radius } from '@/theme';

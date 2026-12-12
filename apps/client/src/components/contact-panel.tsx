@@ -1,7 +1,8 @@
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Platform, Pressable, ScrollView, View } from 'react-native';
+import { ActivityIndicator, Platform, ScrollView, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { useIsWide } from '@/hooks/use-layout';
 import { deleteChat } from '@/lib/delete-chat';

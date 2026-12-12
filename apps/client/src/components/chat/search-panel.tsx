@@ -3,9 +3,9 @@ import {
   ActivityIndicator,
   FlatList,
   Platform,
-  Pressable,
   View,
 } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { dayAndTime } from '@/lib/format';
 import type { Message } from '@/lib/types';

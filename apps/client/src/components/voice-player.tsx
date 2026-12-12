@@ -1,7 +1,8 @@
 import { useEvent } from 'expo';
 import { useVideoPlayer } from 'expo-video';
 import { useState } from 'react';
-import { ActivityIndicator, Pressable, View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { attachmentSource } from '@/lib/attachments';
 import { t } from '@/lib/i18n';

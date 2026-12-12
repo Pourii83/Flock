@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Platform, View, type GestureResponderEvent, type ViewInstance } from 'react-native';
+import { Animated, Platform, View, type GestureResponderEvent, type ViewInstance } from 'react-native';
 
 import { clamp, lerp, prefersReducedMotion, Spring, SPRINGS, useFrameJob } from '@/lib/spring';
-import { colors, glassControl, liquidFull, liquidWeb, material } from '@/theme';
+import { colors, glassControl, liquidFull, liquidPhone, liquidWeb, material } from '@/theme';
 import { sliderSkin } from '@/skins/slider';
 
 type SliderProps = {
@@ -28,6 +28,14 @@ function PlainSlider({ value, onChange, onCommit, label, step = 0.01 }: SliderPr
   const latest = useRef(value);
   const [dragging, setDragging] = useState(false);
   const v = Math.max(0, Math.min(1, value));
+  // Liquid Glass Full on a phone: the knob is the web's white glass pill, which swells while held and
+  // wobbles back when let go.
+  const liquid = liquidPhone();
+  const [grow] = useState(() => new Animated.Value(0));
+  const hold = (on: boolean) => {
+    if (!liquid || prefersReducedMotion()) return;
+    Animated.spring(grow, { toValue: on ? 1 : 0, useNativeDriver: true, ...(on ? { stiffness: 420, damping: 26 } : { stiffness: 240, damping: 9, mass: 0.8 }) }).start();
+  };
 
   const update = (pageX: number, snap: boolean) => {
     const raw = Math.max(0, Math.min(1, (pageX - bounds.current.x) / bounds.current.width));
@@ -40,6 +48,7 @@ function PlainSlider({ value, onChange, onCommit, label, step = 0.01 }: SliderPr
   const start = (e: GestureResponderEvent) => {
     const pageX = e.nativeEvent.pageX;
     setDragging(true);
+    hold(true);
     // Measure on every grab: the panel may have scrolled or moved since the last layout.
     track.current?.measureInWindow((x: number, _y: number, width: number) => {
       bounds.current = { x, width: width || 1 };
@@ -48,15 +57,17 @@ function PlainSlider({ value, onChange, onCommit, label, step = 0.01 }: SliderPr
   };
   const finish = () => {
     setDragging(false);
+    hold(false);
     const snapped = Math.round((Math.round(latest.current / step) * step) * 1000) / 1000;
     latest.current = snapped;
     onChange(snapped);
     onCommit?.(snapped);
   };
 
-  const thumb = dragging ? 22 : 18;
+  const thumb = liquid ? 18 : dragging ? 22 : 18;
   const skin = sliderSkin(thumb);
-  const { thumbW, trackH } = skin;
+  const { trackH } = skin;
+  const thumbW = liquid ? 34 : skin.thumbW;
   const smoothCss = Platform.OS === 'web' && !dragging ? ({ transition: 'left 90ms ease-out, width 90ms ease-out' } as object) : null;
   return (
     <View
@@ -114,7 +125,7 @@ function PlainSlider({ value, onChange, onCommit, label, step = 0.01 }: SliderPr
         ]}>
         <View style={[{ width: `${v * 100}%`, height: '100%', backgroundColor: colors.amber, borderRadius: trackH / 2 }, skin.fill, smoothCss]} />
       </View>
-      <View
+      <Animated.View
         pointerEvents="none"
         style={[
           {
@@ -126,6 +137,16 @@ function PlainSlider({ value, onChange, onCommit, label, step = 0.01 }: SliderPr
             borderRadius: thumb / 2,
             ...skin.knob,
           },
+          liquid
+            ? {
+                backgroundColor: '#FFFFFF',
+                borderColor: 'rgba(255, 255, 255, 0.9)',
+                transform: [
+                  { scaleX: grow.interpolate({ inputRange: [0, 1], outputRange: [1, 1.45] }) },
+                  { scaleY: grow.interpolate({ inputRange: [0, 1], outputRange: [1, 1.6] }) },
+                ],
+              }
+            : null,
           smoothCss,
         ]}
       />

@@ -1,6 +1,7 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { useEffect, useState } from 'react';
-import { Animated, Easing, Platform, Pressable, useWindowDimensions, View } from 'react-native';
+import { Animated, Easing, Platform, useWindowDimensions, View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useCalls } from '@/state/calls';

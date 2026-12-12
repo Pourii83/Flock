@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
-import { Pressable, type TextInputInstance } from 'react-native';
+import { type TextInputInstance } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { AuthCard, AuthLayout } from '@/components/auth-layout';
 import { Button, Field, Icon } from '@/components/ui';

@@ -2,7 +2,8 @@ import * as Clipboard from 'expo-clipboard';
 import * as ExpoCrypto from 'expo-crypto';
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Platform, ScrollView, View, useWindowDimensions } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { Segmented, SwitchRow } from '@/components/controls';
 import { ModalFrame } from '@/components/modal-frame';

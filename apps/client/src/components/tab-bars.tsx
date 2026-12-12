@@ -1,11 +1,12 @@
 import type { BottomTabBarProps } from 'expo-router/tabs';
 import { useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Animated, I18nManager, Platform, Pressable, View, type LayoutChangeEvent } from 'react-native';
+import { AccessibilityInfo, Animated, I18nManager, Platform, View, type LayoutChangeEvent } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
-import { barLift, chosenChip, colors, controlRadius, floatingPane, floatsPanes, liquidFull, liquidWeb, material, radius, slidesHighlight, tabBarSize } from '@/theme';
+import { barLift, chosenChip, colors, controlRadius, floatingPane, floatsPanes, liquidFull, liquidPhone, liquidWeb, material, radius, slidesHighlight, tabBarSize } from '@/theme';
 import { AppInfoDialog } from './app-info-dialog';
 import { Avatar } from './avatar';
 import { FlockMark } from './logo';
@@ -202,7 +203,10 @@ export function BottomTabBar(props: BottomTabBarProps) {
             { position: 'absolute', left: 0, top: 0, bottom: 0, width: slots.width, borderRadius: radius.pill },
             chosenChip(),
             // The profile page (opened from the avatar) is not a tab: no pill then.
-            { opacity: shown.some((r) => r.key === state.routes[state.index]?.key) ? 1 : 0, transform: [{ translateX: slots.x }] },
+            {
+              opacity: shown.some((r) => r.key === state.routes[state.index]?.key) ? 1 : 0,
+              transform: [{ translateX: slots.x }, { scaleX: slots.swell.interpolate({ inputRange: [0, 1], outputRange: [1, 1.16] }) }, { scaleY: slots.swell.interpolate({ inputRange: [0, 1], outputRange: [1, 1.12] }) }],
+            },
           ]}
         />
       )}
@@ -272,6 +276,8 @@ export function BottomTabBar(props: BottomTabBarProps) {
 function usePhonePill(on: boolean, chosen: number) {
   const [row, setRow] = useState({ width: 0, count: 0 });
   const [x] = useState(() => new Animated.Value(0));
+  // Liquid Glass Full: the pill swells like a drop while it travels and settles with a wobble.
+  const [swell] = useState(() => new Animated.Value(0));
   const placed = useRef(false);
   const rtl = Platform.OS !== 'web' && I18nManager.isRTL;
   const count = row.count;
@@ -288,14 +294,22 @@ function usePhonePill(on: boolean, chosen: number) {
     void AccessibilityInfo.isReduceMotionEnabled().then((still) => {
       if (cancelled) return;
       if (still) x.setValue(to);
-      else Animated.spring(x, { toValue: to, useNativeDriver: true, stiffness: 420, damping: 34, mass: 1 }).start();
+      else {
+        Animated.spring(x, { toValue: to, useNativeDriver: true, stiffness: 420, damping: 34, mass: 1 }).start();
+        if (liquidPhone())
+          Animated.sequence([
+            Animated.timing(swell, { toValue: 1, duration: 110, useNativeDriver: true }),
+            Animated.spring(swell, { toValue: 0, useNativeDriver: true, stiffness: 240, damping: 9, mass: 0.8 }),
+          ]).start();
+      }
     });
     return () => {
       cancelled = true;
     };
-  }, [on, chosen, width, count, rtl, x]);
+  }, [on, chosen, width, count, rtl, x, swell]);
   return {
     x,
+    swell,
     width,
     rowLayout: (e: LayoutChangeEvent) => setRow({ width: e.nativeEvent.layout.width, count: Object.keys(TABS).length }),
   };

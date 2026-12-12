@@ -3,9 +3,9 @@ import {
   Animated,
   Easing,
   Platform,
-  Pressable,
   View,
 } from 'react-native';
+import { Pressable } from '@/components/pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { chatColumn, chatSkin, colors, hoverFill, material, radius } from '@/theme';

@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Platform, type LayoutChangeEvent, type ViewInstance } from 'react-native';
 
 import { clamp, prefersReducedMotion, Spring, SPRINGS, useFrameJob } from '@/lib/spring';
-import { isGlass } from '@/theme';
+import { isGlass, liquidPhone } from '@/theme';
 
 type Rect = { x: number; y: number; w: number; h: number };
 
@@ -69,7 +69,7 @@ export function useSlidingHighlight(
   const [still, setStill] = useState<Rect | null>(null);
   // Phones: the same box on springs, so the highlight glides to a new choice instead of jumping
   // there (it only moved in one frame before). Size and place are layout props: JS-driven.
-  const [glide] = useState(() => ({ x: new Animated.Value(0), y: new Animated.Value(0), w: new Animated.Value(0), h: new Animated.Value(0) }));
+  const [glide] = useState(() => ({ x: new Animated.Value(0), y: new Animated.Value(0), w: new Animated.Value(0), h: new Animated.Value(0), swell: new Animated.Value(0) }));
   const calm = useRef(false);
   useEffect(() => {
     if (web) return;
@@ -137,11 +137,20 @@ export function useSlidingHighlight(
         (Object.keys(to) as (keyof typeof to)[]).forEach((k) => glide[k].setValue(to[k]));
         return;
       }
-      Animated.parallel(
-        (Object.keys(to) as (keyof typeof to)[]).map((k) =>
+      Animated.parallel([
+        ...(Object.keys(to) as (keyof typeof to)[]).map((k) =>
           Animated.spring(glide[k], { toValue: to[k], useNativeDriver: false, stiffness: 420, damping: 34, mass: 1 }),
         ),
-      ).start();
+        // Liquid Glass Full: it swells like a drop on the way and settles with a wobble.
+        ...(liquidPhone()
+          ? [
+              Animated.sequence([
+                Animated.timing(glide.swell, { toValue: 1, duration: 110, useNativeDriver: false }),
+                Animated.spring(glide.swell, { toValue: 0, useNativeDriver: false, stiffness: 240, damping: 9, mass: 0.8 }),
+              ]),
+            ]
+          : []),
+      ]).start();
       return;
     }
     const slide = liquid ? SPRINGS.slide : SPRINGS.glide;
@@ -219,7 +228,7 @@ export function useSlidingHighlight(
     drop,
     /** Android: where the highlight sits (the web places it itself). */
     still,
-    /** Phones: `still` on springs, for an Animated.View's left, top, width and height. */
+    /** Phones: `still` on springs, for an Animated.View's left, top, width and height; `swell` (0…1) for its scale. */
     glide,
     itemLayout: (i: number) => (e: LayoutChangeEvent) => {
       const { x, y, width, height } = e.nativeEvent.layout;

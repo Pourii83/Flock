@@ -1,6 +1,7 @@
 import { Link } from 'expo-router';
 import { useRef, useState } from 'react';
-import { Pressable, View, type TextInputInstance } from 'react-native';
+import { View, type TextInputInstance } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { AuthCard, AuthLayout } from '@/components/auth-layout';
 import { ServerField, useServerField } from '@/components/server-field';

@@ -435,8 +435,10 @@ function glassTokens(m: ThemeMode): Partial<Palette> {
   const a = (web: number, native: number) => `rgba(${tint}, ${solid ? 0.95 : blurs ? clampA(web * scale) : phone(native)})`;
   // The bars on phones (no blur there): Full is see-through like the rest of the glass and follows
   // the opacity slider; Lite stays nearly solid, so the page under the floating tab bar never shows
-  // through its labels (Flock Issues).
-  const bars = (web: number, native: number) => (Platform.OS !== 'web' && !solid && glassQuality !== 'full' ? `rgba(${tint}, ${native})` : a(web, native * 0.84));
+  // through its labels (Flock Issues). Even Full keeps 78 %: lower, the page's text read between the
+  // tab labels.
+  const bars = (web: number, native: number) =>
+    Platform.OS === 'web' || solid ? a(web, native) : `rgba(${tint}, ${glassQuality !== 'full' ? native : Math.max(0.78, phone(native * 0.84))})`;
   const ink = isDark ? '255, 255, 255' : '15, 23, 42';
   return {
     canvas: 'transparent',
@@ -483,7 +485,8 @@ export function material(kind: Material): object {
   // Phones get the same glass as Lite on the web, rim, sheen and glow (React Native draws gradients
   // and inset shadows), without the blur. Before, they got nothing and Liquid Glass on Android was
   // just see-through panes (Flock Issues).
-  if (Platform.OS !== 'web') return surface(kind);
+  // The '--lq' mark tells components/pressable.tsx which controls squish (the web's CSS reads it too).
+  if (Platform.OS !== 'web') return { ...surface(kind), '--lq': kind };
   return { ...surface(kind), '--lq': kind };
 }
 
@@ -637,6 +640,11 @@ export function glassControl(fill: string): object {
 
 /** Liquid Glass in the browser, where springs, lenses and refraction exist. */
 export const liquidWeb = () => look === 'glass' && Platform.OS === 'web';
+/**
+ * Liquid Glass Full on a phone: the motion of the web's Liquid Glass, done with native springs
+ * (components/pressable.tsx squishes glass controls, the sliding highlights swell as they travel).
+ */
+export const liquidPhone = () => look === 'glass' && Platform.OS !== 'web' && !glassIsSolid() && glassQuality === 'full';
 
 /**
  * Rows of choices (filter pills, tab bars, the desktop rail) where one highlight slides to the chosen
@@ -648,7 +656,7 @@ export const slidesHighlight = () => (look === 'glass' || look === 'telegram') &
 export const controlRadius = (square: number = radius.lg) => (look === 'telegram' ? radius.pill : square);
 
 /** A press's give: a small scale, except in Liquid Glass on the web, where a spring squishes it instead. */
-export const pressScale = (pressed: boolean, scale = 0.94): object => (pressed && !liquidWeb() ? { transform: [{ scale }] } : {});
+export const pressScale = (pressed: boolean, scale = 0.94): object => (pressed && !liquidWeb() && !liquidPhone() ? { transform: [{ scale }] } : {});
 
 /**
  * The fill of a plain pressable surface: `base` at rest, one step up on hover, two when pressed (a

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Pressable, View } from 'react-native';
+import { View } from 'react-native';
+import { Pressable } from '@/components/pressable';
 
 import { api } from '@/lib/api';
 import { isLocalUrl } from '@/lib/sealed-files';
