@@ -1,7 +1,7 @@
 {
   "name": "flock-desktop",
   "productName": "Flock",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Flock desktop app (Electron shell around the React Native Web build)",
   "main": "main.js",
   "private": true,
