@@ -21,7 +21,7 @@ Three themes, Liquid Glass and Telegram beside the classic look, and many rounds
 
 ### 📞 Calls
 - A redesigned call screen and dock, Discord-style screen sharing with a preview, and more call reactions.
-- **Picture-in-picture** opens again after the first time. The controls glide away and come back smoothly.
+- The call controls glide away and come back smoothly.
 - Call tiles always fit the screen (in Firefox two people could spill under the controls).
 - A blocked microphone no longer stops you from joining. Meeting guests can pick and test their microphone and speaker.
 
