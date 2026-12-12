@@ -1,5 +1,6 @@
 import { router, Stack } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { Platform, View } from 'react-native';
 
 import { useIsWide } from '@/hooks/use-layout';
 import { takePendingInvite } from '@/lib/pending-invite';
@@ -16,7 +17,7 @@ export default function AppLayout() {
     ? ({ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } } as const)
     : ({ presentation: 'modal', animation: 'slide_from_bottom' } as const);
   return (
-    <Stack screenOptions={{ headerShown: false, contentStyle: pageStyle() }}>
+    <Stack screenOptions={{ headerShown: false, contentStyle: pageStyle() }} screenLayout={Platform.OS === 'web' ? undefined : PhonePage}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="chat/[id]" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="info/[id]" options={{ animation: 'slide_from_right' }} />
@@ -26,4 +27,13 @@ export default function AppLayout() {
       <Stack.Screen name="admin" options={sheet} />
     </Stack>
   );
+}
+
+/**
+ * Phones: every screen of this stack sits on the page, wallpaper included. contentStyle alone goes to
+ * the native screen view, which keeps only the colour, so in Liquid Glass a conversation opened on a
+ * phone had a flat background instead of the wallpaper (Flock Issues).
+ */
+function PhonePage({ children }: { children: ReactNode }) {
+  return <View style={[{ flex: 1 }, pageStyle()]}>{children}</View>;
 }

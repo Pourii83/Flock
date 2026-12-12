@@ -13,8 +13,8 @@ import { useFonts } from 'expo-font';
 import { DarkTheme, DefaultTheme, router, Stack, ThemeProvider, usePathname } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useRef, useState } from 'react';
-import { Platform, View } from 'react-native';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
+import { AccessibilityInfo, Animated, Easing, Platform, StyleSheet, View } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { CallOverlay } from '@/components/call-overlay';
@@ -26,7 +26,7 @@ import { loadServerUrl } from '@/lib/config';
 import { loadLang, useLang } from '@/lib/i18n';
 import { installMiddleScroll } from '@/lib/middle-scroll';
 import { loadNoisePreference } from '@/lib/noise';
-import { appRevealed } from '@/lib/settings-scroll';
+import { appRevealed, coverGone, coverShown, FADE_MS, setSnapshotTarget, useRemountCover } from '@/lib/settings-scroll';
 import { CallProvider } from '@/state/calls';
 import { AuthProvider, useAuth } from '@/state/auth';
 import { loadChatPrefs } from '@/lib/chat-prefs';
@@ -140,6 +140,44 @@ function RootStack() {
 }
 
 /**
+ * Phones: the picture of the screen taken just before a theme, accent or language change, held over
+ * the app while it repaints underneath and then faded into the new look (the web fades a copy of the
+ * page the same way).
+ */
+function RemountCover() {
+  const { uri, fading } = useRemountCover();
+  const [opacity] = useState(() => new Animated.Value(1));
+  useEffect(() => {
+    if (!uri) return;
+    if (!fading) {
+      opacity.setValue(1);
+      return;
+    }
+    let cancelled = false;
+    void AccessibilityInfo.isReduceMotionEnabled().then((still) => {
+      if (cancelled) return;
+      if (still) return coverGone();
+      Animated.timing(opacity, { toValue: 0, duration: FADE_MS, easing: Easing.bezier(0.4, 0, 0.2, 1), useNativeDriver: true }).start(() => coverGone());
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [uri, fading, opacity]);
+  if (Platform.OS === 'web' || !uri) return null;
+  return (
+    <Animated.Image
+      source={{ uri }}
+      onLoad={coverShown}
+      fadeDuration={0}
+      pointerEvents="none"
+      style={[StyleSheet.absoluteFill, { opacity }]}
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+    />
+  );
+}
+
+/**
  * Language-dependent UI. Keyed by language so a switch re-renders every screen
  * (and flips layout direction) without touching the session or an ongoing call.
  */
@@ -154,19 +192,25 @@ function LocalizedApp() {
   useEffect(() => {
     if (typeof document !== 'undefined') document.title = brand.appName;
   }, [brand.appName]);
+  const snapshotRef = useRef<ComponentRef<typeof View>>(null);
+  useEffect(() => setSnapshotTarget(snapshotRef), []);
   return (
     // Native layout flips via Yoga's `direction`; react-native-web needs the HTML `dir` attribute.
     // Keyed by theme, language, accent and app name too: colors and copy are read at render, so a
     // change repaints (and re-translates) every screen.
     <ThemeProvider value={navigationTheme(mode)}>
       <StatusBar style={mode === 'light' ? 'dark' : 'light'} />
-      <View key={`${lang}-${mode}-${accent}-${look}-${brand.appName}`} {...({ dir } as object)} style={[{ flex: 1, direction: dir }, pageStyle()]}>
-        <PathTracker />
-        <RootStack />
-        <CallOverlay />
-        <VoiceSession />
-        <ConfirmDialogHost />
+      {/* Not keyed: the box a phone takes its picture of before a theme change (see RemountCover). */}
+      <View ref={snapshotRef} collapsable={false} style={{ flex: 1 }}>
+        <View key={`${lang}-${mode}-${accent}-${look}-${brand.appName}`} {...({ dir } as object)} style={[{ flex: 1, direction: dir }, pageStyle()]}>
+          <PathTracker />
+          <RootStack />
+          <CallOverlay />
+          <VoiceSession />
+          <ConfirmDialogHost />
+        </View>
       </View>
+      <RemountCover />
     </ThemeProvider>
   );
 }

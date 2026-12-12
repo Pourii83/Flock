@@ -28,8 +28,7 @@ export function LanguagePicker({ compact }: { compact?: boolean }) {
       }))}
       value={lang}
       onChange={(code) => {
-        markRemount();
-        setLang(code);
+        void markRemount().then(() => setLang(code));
       }}
     />
   );

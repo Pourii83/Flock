@@ -1,6 +1,7 @@
 import { router } from 'expo-router';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Platform, Pressable, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
@@ -100,10 +101,14 @@ export function PaneBrand({ style }: { style?: object }) {
 export function MobileHeader({ title: pageTitle, pill, pillColor, actions }: { title?: string; pill?: string; pillColor?: string; actions?: ReactNode }) {
   const { user } = useAuth();
   const [about, setAbout] = useState(false);
+  const insets = useSafeAreaInsets();
   const aboutLabel = t('About {name}', { name: t('Flock') });
   // Like Telegram: while the app is not live, the page title says what it is waiting for.
   const status = useNetworkStatus();
   const title = status !== 'online' ? t(SHORT_STATUS_LABEL[status]) : pageTitle;
+  // The header runs up under the status bar (its screen pads the top for it), so the strip above it
+  // has the header's colour instead of the page's (user request, Liquid Glass on Android).
+  const top = Platform.OS === 'web' ? 0 : insets.top;
   return (
     <View
       style={{
@@ -111,8 +116,10 @@ export function MobileHeader({ title: pageTitle, pill, pillColor, actions }: { t
         alignItems: 'center',
         paddingHorizontal: 16,
         paddingVertical: 8,
+        marginTop: -top,
+        paddingTop: 8 + top,
         gap: 8,
-        minHeight: 56,
+        minHeight: 56 + top,
         backgroundColor: headerFill(),
         ...material('chrome'),
         borderBottomWidth: 1,

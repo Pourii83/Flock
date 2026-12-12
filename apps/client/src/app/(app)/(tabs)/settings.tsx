@@ -167,13 +167,11 @@ function AccentPicker() {
   const [rowWidth, setRowWidth] = useState(320);
   const apply = () => {
     if (!valid) return;
-    markRemount();
-    void setAccent(trimmed);
+    void markRemount().then(() => setAccent(trimmed));
   };
   const pick = (next: string) => {
     setHex(next.toUpperCase());
-    markRemount();
-    void setAccent(next);
+    void markRemount().then(() => setAccent(next));
   };
 
   const defaultHex = (isTelegram() ? TELEGRAM_DEFAULT_ACCENT : DEFAULT_ACCENT).toUpperCase();

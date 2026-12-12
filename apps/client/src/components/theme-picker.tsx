@@ -55,10 +55,11 @@ export function ThemePicker() {
             selected={active}
             onPress={() => {
               setValue(o.value);
-              markRemount();
-              void setThemePreference(o.value);
               // The app root remounts to repaint; come back to Settings afterwards.
-              setTimeout(() => router.navigate('/settings'), 0);
+              void markRemount().then(() => {
+                void setThemePreference(o.value);
+                setTimeout(() => router.navigate('/settings'), 0);
+              });
             }}
             style={{ flex: 1, flexBasis: 0, minWidth: 0 }}>
             <View style={{ height: 64, borderRadius: radius.md, overflow: 'hidden', flexDirection: 'row', borderWidth: 1, borderColor: colors.border }}>

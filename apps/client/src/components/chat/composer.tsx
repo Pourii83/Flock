@@ -334,6 +334,18 @@ export function Composer({
     setInputMore(up && down ? 'both' : up ? 'top' : down ? 'bottom' : 'none');
   };
   const insets = useSafeAreaInsets();
+  // With the keyboard up the bottom of the screen is the keyboard, not the gesture bar: no room for it
+  // under the composer, or an empty strip sat between the two (Android).
+  const [keyboardUp, setKeyboardUp] = useState(false);
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const show = Keyboard.addListener('keyboardDidShow', () => setKeyboardUp(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setKeyboardUp(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
   const hasStaged = staged.length > 0;
   const canSend = !uploading && !savingEdit && (text.trim().length > 0 || (hasStaged && !editing) || editing?.kind === 'file');
   // Voice messages (web/desktop): with nothing typed, the send button becomes a microphone.
@@ -855,7 +867,7 @@ export function Composer({
         // Phones: like Telegram, the box runs almost edge to edge and close to the bottom.
         paddingHorizontal: desktop ? 24 : 8,
         paddingTop: desktop ? 10 : 8,
-        paddingBottom: desktop ? 18 : Math.max(insets.bottom, 8),
+        paddingBottom: desktop ? 18 : keyboardUp ? 8 : Math.max(insets.bottom, 8),
         // Floating (Liquid Glass, web): no bar at all, only the text box and its panels float over the
         // messages as glass (user request, like Telegram).
         backgroundColor: floating ? 'transparent' : desktop ? colors.canvas : colors.barDeep,

@@ -136,9 +136,10 @@ function QualityPicker() {
 
 /** Repaint the app and come back to Settings at the same spot (like the light/dark picker). */
 function repaint(change: () => Promise<void>) {
-  markRemount();
-  void change();
-  setTimeout(() => router.navigate('/settings'), 0);
+  void markRemount().then(() => {
+    void change();
+    setTimeout(() => router.navigate('/settings'), 0);
+  });
 }
 
 /** Flock / Liquid Glass as preview cards, and Liquid Glass's transparency switch. */

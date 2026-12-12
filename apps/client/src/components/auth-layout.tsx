@@ -1,7 +1,7 @@
 import Constants from 'expo-constants';
 import { LinearGradient } from 'expo-linear-gradient';
-import type { ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, View } from 'react-native';
+import { useEffect, useRef, type ComponentRef, type ReactNode } from 'react';
+import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useIsWide } from '@/hooks/use-layout';
@@ -35,6 +35,25 @@ const FEATURES: { icon: IconName; tone: 'accent' | 'teal'; title: string; body: 
 /** Shared frame for login/register: centered mobile column or the desktop split hero. */
 export function AuthLayout({ title, subtitle, children }: { title: string; subtitle: string; children: ReactNode }) {
   const wide = useIsWide();
+  const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
+  // Android: once the keyboard is up, bring the field being typed in above it. Without this the
+  // form stayed under the keyboard on the sign-in screen (Flock Issues).
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const sub = Keyboard.addListener('keyboardDidShow', () => {
+      setTimeout(() => {
+        const input = TextInput.State.currentlyFocusedInput();
+        const inner = scrollRef.current?.getInnerViewRef();
+        if (!input || !inner) return;
+        input.measureLayout(
+          inner,
+          (_x, y) => scrollRef.current?.scrollTo({ y: Math.max(0, y - 160), animated: true }),
+          () => {},
+        );
+      }, 80);
+    });
+    return () => sub.remove();
+  }, []);
 
   const form = (
     <View style={{ width: '100%', maxWidth: 440, alignSelf: 'center', gap: 24 }}>
@@ -81,8 +100,11 @@ export function AuthLayout({ title, subtitle, children }: { title: string; subti
   );
 
   const scroll = (content: ReactNode) => (
-    <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
+    // Android edge-to-edge windows report the keyboard without resizing, so the frame shrinks itself
+    // (like the conversation screen).
+    <KeyboardAvoidingView behavior={Platform.select({ ios: 'padding' as const, android: 'height' as const })} style={{ flex: 1 }}>
       <ScrollView
+        ref={scrollRef}
         contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20, paddingVertical: 32 }}
         keyboardShouldPersistTaps="handled">
         {content}

@@ -437,8 +437,10 @@ function glassTokens(m: ThemeMode): Partial<Palette> {
     rail: isDark ? a(0.34, 0.82) : a(0.42, 0.84),
     surface: isDark ? a(0.4, 0.56) : a(0.48, 0.64),
     bubble: isDark ? a(0.46, 0.64) : a(0.62, 0.8),
-    bar: isDark ? a(0.46, 0.9) : a(0.54, 0.9),
-    barDeep: isDark ? a(0.52, 0.92) : a(0.6, 0.92),
+    // Phones have no blur behind the bars: nearly solid, or the text under the floating tab bar
+    // shows through its labels (Flock Issues).
+    bar: isDark ? a(0.46, 0.97) : a(0.54, 0.97),
+    barDeep: isDark ? a(0.52, 1) : a(0.6, 1),
     glass: isDark ? a(0.42, 0.82) : a(0.48, 0.86),
     panel: isDark ? a(0.62, 0.96) : a(0.68, 0.97),
     // When transparency is reduced, secondary controls keep solid opaque surfaces so badges/chevrons read clearly.
@@ -469,7 +471,11 @@ function glassTokens(m: ThemeMode): Partial<Palette> {
  */
 export type Material = 'chrome' | 'float' | 'card' | 'bubble' | 'tint' | 'lens' | 'gem' | 'pearl' | 'inset' | 'drop';
 export function material(kind: Material): object {
-  if (look !== 'glass' || Platform.OS !== 'web') return {};
+  if (look !== 'glass') return {};
+  // Phones get the same glass as Lite on the web, rim, sheen and glow (React Native draws gradients
+  // and inset shadows), without the blur. Before, they got nothing and Liquid Glass on Android was
+  // just see-through panes (Flock Issues).
+  if (Platform.OS !== 'web') return surface(kind);
   return { ...surface(kind), '--lq': kind };
 }
 
@@ -491,7 +497,7 @@ function surface(kind: Material): { backgroundImage?: string; [key: string]: unk
     ? 'linear-gradient(165deg, rgba(255, 255, 255, 0.11) 0%, rgba(255, 255, 255, 0.03) 32%, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.035) 100%)'
     : 'linear-gradient(165deg, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0.18) 34%, rgba(255, 255, 255, 0.04) 60%, rgba(255, 255, 255, 0.22) 100%)';
   const frost = (amount: number, sat: number) => {
-    if (solid) return {};
+    if (solid || Platform.OS !== 'web') return {};
     // Lite frosts only the bars and floating sheets. Every card, switch, chip and button blurring the
     // page behind it too made switching tabs stutter on mid-range phones (Flock Issues, Galaxy A26);
     // over the wallpaper's soft gradient an unblurred pane looks the same.

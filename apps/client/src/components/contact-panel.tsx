@@ -56,7 +56,11 @@ function Action({ icon, pin, label, onPress, active }: { icon?: IconName; pin?: 
         ...material('lens'),
         ...pressScale(pressed, 0.96),
       })}>
-      {pin ? <PushPin size={20} color={active ? colors.amberText : colors.text} /> : <Icon name={icon ?? 'circle'} size={20} color={active ? colors.amberText : colors.text} />}
+      {/* One box for both: the drawn pin and a font icon have different heights on phones, which put
+          the Pin label a few pixels above Mute and Call. */}
+      <View style={{ width: 24, height: 24, alignItems: 'center', justifyContent: 'center' }}>
+        {pin ? <PushPin size={20} color={active ? colors.amberText : colors.text} /> : <Icon name={icon ?? 'circle'} size={20} color={active ? colors.amberText : colors.text} />}
+      </View>
       <T variant="label" color={active ? colors.amberText : colors.textMuted}>
         {label}
       </T>
