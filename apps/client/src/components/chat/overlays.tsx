@@ -188,7 +188,8 @@ export function SelectionBar({
       <IconButton name="copy" label={t('Copy')} onPress={onCopy} size={36} iconSize={17} />
       <IconButton name="corner-up-right" label={t('Forward')} onPress={onForward} size={36} iconSize={17} />
       <IconButton name="bookmark" label={t('Saved Messages')} onPress={onSave} disabled={!single} size={36} iconSize={17} />
-      <Tooltip label={t('Pin')}>
+      {/* Centred like its neighbours: a tooltip's wrapper otherwise sits at the row's top (Flock Issues). */}
+      <Tooltip label={t('Pin')} style={{ alignSelf: 'center' }}>
         <Pressable
           onPress={onPin}
           disabled={!single}
