@@ -114,7 +114,8 @@ export function ChatThread({
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
     const onKey = (e: KeyboardEvent) => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return;
+      // The key's place, not its letter: on a Persian layout the same key gives "ب".
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (e.code !== 'KeyF' && e.key.toLowerCase() !== 'f')) return;
       e.preventDefault();
       setSearchOpen(true);
       // Already open: back into its field, with the words selected to type over.
@@ -124,8 +125,9 @@ export function ChatThread({
         field.select();
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // Captured first, so a focused field (the composer) can't keep the keys to itself.
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, []);
   const desktop = variant === 'desktop';
   const flat = chatSkin().chrome === 'flat';

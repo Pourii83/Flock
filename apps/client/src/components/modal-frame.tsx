@@ -4,7 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useIsWide } from '@/hooks/use-layout';
 import { t } from '@/lib/i18n';
-import { colors, pageStyle, radius } from '@/theme';
+import { colors, pageStyle, radius, frostedOnGlass } from '@/theme';
 import { IconButton, T } from './ui';
 
 /** Sheet used by New chat / New group / Add members: centered dialog on wide screens, full screen on phones. */
@@ -57,6 +57,9 @@ export function ModalFrame({
               height: maxWidth > 520 ? '90%' : '82%',
               maxHeight: maxWidth > 520 ? 980 : 740,
               backgroundColor: colors.rail,
+              // Liquid Glass: a frosted, nearly solid panel; its see-through rail fill let the page
+              // behind show through every line of the dialog (Flock Issues: server administration).
+              ...frostedOnGlass(),
               borderRadius: radius.xl,
               borderWidth: 1,
               borderColor: colors.hairline,
