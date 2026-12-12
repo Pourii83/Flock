@@ -85,9 +85,9 @@ btn.addEventListener('click', () => apply(document.documentElement.lang === 'fa'
 
 // Themes: one tab per look swaps the desktop and phone screenshots and the line under the tabs.
 const THEME_EN = {
-  glass: ['Frosted glass over a soft wallpaper drawn from your accent color.', 'Liquid Glass'],
-  telegram: ["Telegram's colors, bubbles and doodled wallpaper.", 'Telegram'],
   flock: ["Solid, calm surfaces: Flock's classic look.", 'Flock'],
+  telegram: ["Telegram's colors, bubbles and doodled wallpaper.", 'Telegram'],
+  glass: ['Frosted glass over a soft wallpaper drawn from your accent color.', 'Liquid Glass'],
 };
 const note = document.getElementById('theme-note');
 const desk = document.getElementById('shot-desk');

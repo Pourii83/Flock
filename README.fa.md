@@ -19,18 +19,18 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/persian.webp" alt="فلاک روی دسکتاپ با تم Liquid Glass: گفتگوی گروهی با رابط فارسی" width="100%" />
-  <br /><sub><b>Liquid Glass</b></sub>
+  <img src="docs/screenshots/theme-flock.webp" alt="فلاک روی دسکتاپ با تم پیش‌فرض: گفتگوی گروهی با پاسخ، واکنش و پیام صوتی" width="100%" />
+  <br /><sub><b>فلاک</b> (پیش‌فرض)</sub>
 </p>
 
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/theme-telegram.webp" alt="گفتگوی گروهی با تم تلگرام" /></td>
-    <td width="50%"><img src="docs/screenshots/theme-flock.webp" alt="گفتگوی گروهی با تم فلاک" /></td>
+    <td width="50%"><img src="docs/screenshots/persian.webp" alt="رابط فارسی با تم Liquid Glass" /></td>
   </tr>
   <tr>
     <td align="center"><sub><b>تلگرام</b></sub></td>
-    <td align="center"><sub><b>فلاک</b></sub></td>
+    <td align="center"><sub><b>Liquid Glass</b></sub></td>
   </tr>
 </table>
 

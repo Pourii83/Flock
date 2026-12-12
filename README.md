@@ -19,18 +19,18 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/theme-glass.webp" alt="Flock on desktop in the Liquid Glass theme: a group chat with replies, reactions and a voice message" width="100%" />
-  <br /><sub><b>Liquid Glass</b></sub>
+  <img src="docs/screenshots/theme-flock.webp" alt="Flock on desktop in its default theme: a group chat with replies, reactions and a voice message" width="100%" />
+  <br /><sub><b>Flock</b> (default)</sub>
 </p>
 
 <table>
   <tr>
     <td width="50%"><img src="docs/screenshots/theme-telegram.webp" alt="The same chat in the Telegram theme" /></td>
-    <td width="50%"><img src="docs/screenshots/theme-flock.webp" alt="The same chat in the Flock theme" /></td>
+    <td width="50%"><img src="docs/screenshots/theme-glass.webp" alt="The same chat in the Liquid Glass theme" /></td>
   </tr>
   <tr>
     <td align="center"><sub><b>Telegram</b></sub></td>
-    <td align="center"><sub><b>Flock</b></sub></td>
+    <td align="center"><sub><b>Liquid Glass</b></sub></td>
   </tr>
 </table>
 
