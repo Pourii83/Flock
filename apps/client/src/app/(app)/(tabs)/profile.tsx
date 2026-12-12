@@ -12,13 +12,13 @@ import { pickAvatar } from '@/lib/avatar-upload';
 import { confirm } from '@/lib/confirm';
 import { t } from '@/lib/i18n';
 import { useAuth } from '@/state/auth';
-import { chatStore, useChat } from '@/state/chat-store';
+import { chatStore } from '@/state/chat-store';
 import { colors, material, radius, tabBarRoom } from '@/theme';
 
 const USERNAME_RE = /^[a-zA-Z0-9_.]{3,24}$/;
 
 /** Profile photo with tap-to-change and remove. */
-function ProfilePhoto({ online }: { online: boolean }) {
+function ProfilePhoto() {
   const { user, setAvatar } = useAuth();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,7 +44,8 @@ function ProfilePhoto({ online }: { online: boolean }) {
   return (
     <View style={{ alignItems: 'center', gap: 8 }}>
       <Pressable onPress={change} disabled={busy} accessibilityRole="button" accessibilityLabel={t('Change profile photo')}>
-        <Avatar user={user ? { ...user, online } : null} size={96} ringBg={colors.surface} />
+        {/* No online dot: it sat exactly under the camera button and showed through its glass (Flock Issues). */}
+        <Avatar user={user} size={96} showPresence={false} />
         <View
           style={{
             position: 'absolute',
@@ -55,6 +56,11 @@ function ProfilePhoto({ online }: { online: boolean }) {
             borderRadius: 17,
             backgroundColor: colors.amber,
             ...material('tint'),
+            // The tint's accent glow made a halo round the button on the photo (Flock Issues): the rim and
+            // highlight stay, the outer glow goes.
+            ...(Platform.OS === 'web'
+              ? ({ boxShadow: 'inset 1px 1px 0 rgba(255, 255, 255, 0.7), inset -1px -1px 0 rgba(255, 255, 255, 0.22), inset 0 -3px 8px rgba(0, 0, 0, 0.14)' } as object)
+              : null),
             borderWidth: 3,
             borderColor: colors.surface,
             // The glass and its highlight stay inside the ring: painted under a see-through border (Liquid
@@ -119,7 +125,6 @@ function SavedMessagesRow() {
 
 function ProfileBody() {
   const { user, updateProfile } = useAuth();
-  const connected = useChat((s) => s.connected);
   const [displayName, setDisplayName] = useState(user?.displayName ?? '');
   const [username, setUsername] = useState(user?.username ?? '');
   const [title, setTitle] = useState(user?.title ?? '');
@@ -176,7 +181,7 @@ function ProfileBody() {
   return (
     <ScrollView contentContainerStyle={{ padding: 20, gap: 20, paddingBottom: 24 + tabBarRoom(), maxWidth: 720, width: '100%', alignSelf: 'center' }}>
       <Card style={{ alignItems: 'center', gap: 6, paddingVertical: 28, borderRadius: radius.xl }}>
-        <ProfilePhoto online={connected} />
+        <ProfilePhoto />
         <T variant="headline" style={{ marginTop: 10, fontSize: 26 }}>
           {user?.displayName}
         </T>

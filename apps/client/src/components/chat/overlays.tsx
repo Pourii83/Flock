@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import {
   Animated,
   Easing,
@@ -143,7 +143,10 @@ export function SelectionBar({
   onDelete,
   canDelete,
   card,
+  voiceBar,
 }: {
+  /** The playing voice message, inside the card under its row, as in the chat's header. */
+  voiceBar?: ReactNode;
   /** Telegram: the same floating rounded card as the chat's header, over the messages (Flock Issues). */
   card?: { desktop: boolean };
   canDelete: boolean;
@@ -161,16 +164,10 @@ export function SelectionBar({
   const insets = useSafeAreaInsets();
   const row = card
     ? {
-        width: '100%' as const,
-        maxWidth: card.desktop ? chatColumn() : undefined,
         // As tall as the chat's header row it stands in for, so the card doesn't jump.
         minHeight: 66,
         paddingHorizontal: 6,
         paddingVertical: 8,
-        backgroundColor: colors.surface,
-        ...material('chrome'),
-        borderRadius: radius.xl,
-        ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 6px -1px rgba(0, 0, 0, 0.22)' } as object) : { elevation: 3 }),
       }
     : {
         paddingHorizontal: 6,
@@ -215,7 +212,18 @@ export function SelectionBar({
   if (!card) return bar;
   return (
     <View style={{ paddingHorizontal: card.desktop ? 16 : 10, paddingTop: card.desktop ? 10 : insets.top + 8, alignItems: 'center' }} pointerEvents="box-none">
-      {bar}
+      <View
+        style={{
+          width: '100%',
+          maxWidth: card.desktop ? chatColumn() : undefined,
+          backgroundColor: colors.surface,
+          ...material('chrome'),
+          borderRadius: radius.xl,
+          ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 6px -1px rgba(0, 0, 0, 0.22)' } as object) : { elevation: 3 }),
+        }}>
+        {bar}
+        {voiceBar ? <View style={{ zIndex: 2 }}>{voiceBar}</View> : null}
+      </View>
     </View>
   );
 }

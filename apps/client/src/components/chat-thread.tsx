@@ -772,6 +772,7 @@ export function ChatThread({
           onPin={() => void pinSelected()}
           onDelete={() => void deleteSelected()}
           canDelete={selectedMessages.length > 0 && selectedMessages.every((m) => m.senderId === user?.id || (!!conversation && canOwnerRemove(conversation, m)))}
+          voiceBar={flat ? <VoiceBar embedded /> : null}
         />
       ) : (
         <ThreadHeader
@@ -786,7 +787,7 @@ export function ChatThread({
           voiceBar={flat ? <VoiceBar embedded /> : null}
         />
       )}
-      {(!flat || selection.length > 0) && <VoiceBar />}
+      {!flat && <VoiceBar />}
       {!flat && !floatTop && pinnedBannerNode}
       {!floatTop && <JoinCallBanner conversation={conversation} desktop={desktop} />}
       {!floatTop && !!conversation.secret && <SecretBanner conversation={conversation} desktop={desktop} />}
@@ -806,7 +807,8 @@ export function ChatThread({
           {topChrome}
         </View>
       ) : (
-        topChrome
+        // Above the messages: the voice bar's volume and speed cards hang down over them (Flock Issues).
+        <View style={{ zIndex: 9 }}>{topChrome}</View>
       )}
       {searchOpen && !floatTop && <SearchPanel conversationId={conversationId} onClose={closeSearch} onSelect={pickResult} />}
       {!!actionError && (

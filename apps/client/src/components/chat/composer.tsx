@@ -859,6 +859,49 @@ export function Composer({
       }
     : {};
 
+  // Telegram: the message being edited or answered sits inside the text box, on top of the line you
+  // type on, not in a panel of its own above it (Flock Issues).
+  const stripLabel = editing
+    ? t('Editing message')
+    : replyTo
+      ? replyQuote
+        ? t('Quoting {name}', { name: chatStore.memberName(conversation.id, replyTo.senderId) })
+        : t('Replying to {name}', { name: chatStore.memberName(conversation.id, replyTo.senderId) })
+      : null;
+  const strip = stripLabel ? (
+    <View {...appear} style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingTop: 8, paddingStart: 14, paddingEnd: 8 }}>
+      <View style={{ width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: colors.amber }} />
+      {!editing && !!replyTo && !replyQuote && <ReplyThumb attachment={replyTo.attachment} />}
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <T variant="label" color={colors.amberText} numberOfLines={1}>
+          {stripLabel}
+        </T>
+        <T variant="body" color={colors.textMuted} numberOfLines={1} style={!editing && replyQuote ? { fontStyle: 'italic' } : undefined}>
+          {editing ? editing.body : replyQuote ? `“${replyQuote}”` : replyTo ? replyText(replyTo) : ''}
+        </T>
+      </View>
+      {editing ? (
+        <Tooltip label={t('Cancel edit')}>
+          <IconButton
+            name="x"
+            label={t('Cancel edit')}
+            onPress={() => {
+              onCancelEdit();
+              setEditText(null);
+              inputRef.current?.focus();
+            }}
+            size={32}
+            iconSize={16}
+          />
+        </Tooltip>
+      ) : (
+        <IconButton name="x" label={t('Cancel reply')} onPress={onClearReply} size={32} iconSize={16} />
+      )}
+    </View>
+  ) : null;
+  const tall = !!strip || (!!text && inputHeight > 60);
+  const boxBorder = flat ? 1 : 1.5;
+
   return (
     <View
       style={{
@@ -879,49 +922,6 @@ export function Composer({
         // The record halo may reach past the screen's side; it is cut there instead of widening the page.
         ...(Platform.OS === 'web' ? ({ overflowX: 'clip' } as object) : {}),
       }}>
-      {editing && (
-        <View style={[{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderRadius: radius.lg, padding: 10, paddingStart: 14 }, glassPanel]}>
-          <View style={{ width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: colors.amber }} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <T variant="label" color={colors.amberText}>
-              {t('Editing message')}
-            </T>
-            <T variant="body" color={colors.textMuted} numberOfLines={1}>
-              {editing.body}
-            </T>
-          </View>
-          <Tooltip label={t('Cancel edit')}>
-            <IconButton
-              name="x"
-              label={t('Cancel edit')}
-              onPress={() => {
-                onCancelEdit();
-                setEditText(null);
-                inputRef.current?.focus();
-              }}
-              size={32}
-              iconSize={16}
-            />
-          </Tooltip>
-        </View>
-      )}
-      {replyTo && !editing && (
-        <View {...appear} style={[{ flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: colors.surface, borderRadius: radius.lg, padding: 10, paddingStart: 14 }, glassPanel]}>
-          <View style={{ width: 3, alignSelf: 'stretch', borderRadius: 2, backgroundColor: colors.amber }} />
-          {!replyQuote && <ReplyThumb attachment={replyTo.attachment} />}
-          <View style={{ flex: 1 }}>
-            <T variant="label" color={colors.amberText}>
-              {replyQuote
-                ? t('Quoting {name}', { name: chatStore.memberName(conversation.id, replyTo.senderId) })
-                : t('Replying to {name}', { name: chatStore.memberName(conversation.id, replyTo.senderId) })}
-            </T>
-            <T variant="body" color={colors.textMuted} numberOfLines={1} style={replyQuote ? { fontStyle: 'italic' } : undefined}>
-              {replyQuote ? `“${replyQuote}”` : replyText(replyTo)}
-            </T>
-          </View>
-          <IconButton name="x" label={t('Cancel reply')} onPress={onClearReply} size={32} iconSize={16} />
-        </View>
-      )}
       {hasStaged && (
         <View
           {...appear}
@@ -1048,20 +1048,26 @@ export function Composer({
         <View
           style={{
             flex: 1,
-            flexDirection: 'row',
-            // Icons stay on the bottom line while the text grows upward.
-            alignItems: 'flex-end',
             backgroundColor: colors.surface,
             ...glassPanel,
             // Single-line Telegram uses pill-rounded ends (26px); multi-line caps corners at 20px so tall boxes never bulge into ovals.
-            borderRadius: flat ? (!!text && inputHeight > 60 ? 20 : 26) : desktop ? radius.lg : !!text && inputHeight > 60 ? 18 : 24,
-            borderWidth: flat ? 1 : 1.5,
+            // A reply or edit strip on top makes the box two lines tall too.
+            borderRadius: flat ? (tall ? 20 : 26) : desktop ? radius.lg : tall ? 18 : 24,
+            borderWidth: boxBorder,
             borderColor: inputFocused ? colors.amber : colors.border,
-            // A recording or a ready clip fills the box edge to edge, with even space on both sides.
-            paddingStart: desktop ? COMPOSER_PAD : voice.recording || voiceClip ? 6 : 5,
-            paddingEnd: desktop ? COMPOSER_PAD : voice.recording || voiceClip ? 14 : 5,
             minHeight: 52,
           }}>
+          {strip}
+          <View
+            style={{
+              flexDirection: 'row',
+              // Icons stay on the bottom line while the text grows upward.
+              alignItems: 'flex-end',
+              // A recording or a ready clip fills the box edge to edge, with even space on both sides.
+              paddingStart: desktop ? COMPOSER_PAD : voice.recording || voiceClip ? 6 : 5,
+              paddingEnd: desktop ? COMPOSER_PAD : voice.recording || voiceClip ? 14 : 5,
+              minHeight: 52 - boxBorder * 2,
+            }}>
           {/* Every icon sits in a box as tall as one line of text, so it lines up with the text on
               the first line and stays on the bottom line as the message grows. */}
           {desktop && (
@@ -1291,6 +1297,7 @@ export function Composer({
             </Tooltip>
             </View>
           )}
+          </View>
         </View>
         {!desktop && (
           <View>
