@@ -659,23 +659,8 @@ export default function CallsScreen() {
   if (!wide) {
     return (
       <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.canvas }}>
-        <MobileHeader
-          title={t('Calls')}
-          actions={
-            <Tooltip label={t('New Call')} side="bottom" style={{ alignSelf: 'center' }}>
-              <IconButton
-                name="phone-call"
-                label={t('New Call')}
-                onPress={() => router.push('/new-chat')}
-                bg={colors.amber}
-                activeBg={colors.amber}
-                color={colors.onAmber}
-                size={38}
-                iconSize={17}
-              />
-            </Tooltip>
-          }
-        />
+        {/* No "new call" button: it only opened New chat, and every row has its own call-back (Flock Issues). */}
+        <MobileHeader title={t('Calls')} />
         <CallsList />
       </SafeAreaView>
     );

@@ -211,6 +211,8 @@ export function SecretBanner({ conversation, desktop }: { conversation: Conversa
         gap: 8,
         paddingHorizontal: 16,
         paddingVertical: 10,
+        // Floating over the messages, a bare see-through tint let them show through the note (Flock
+        // Issues): the tint lies over the theme's panel fill, as on the running-call banner.
         backgroundColor: colors.tealTint,
         ...(floating
           ? {
@@ -219,7 +221,7 @@ export function SecretBanner({ conversation, desktop }: { conversation: Conversa
               borderRadius: radius.xl,
               borderWidth: 1,
               borderColor: colors.border,
-              ...material('float'),
+              ...tintedFloat(colors.tealTint),
             }
           : { borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }),
       }}>

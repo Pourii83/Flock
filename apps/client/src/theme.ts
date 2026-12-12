@@ -680,7 +680,16 @@ export function floatSurface({ corner = radius.xl, border = colors.surfaceHigh, 
  * (Telegram, Flock Issues).
  */
 export function tintedFloat(tint: string): object {
-  if (look === 'glass') return { backgroundColor: tint, ...material('float') };
+  // Liquid Glass: the tint lies over the panel's fill, not on bare glass, so the messages passing
+  // behind don't show through the words (Flock Issues: the secret chat note).
+  if (look === 'glass') {
+    const glass = material('float') as { backgroundImage?: string };
+    return {
+      backgroundColor: colors.panel,
+      ...glass,
+      ...(Platform.OS === 'web' ? { backgroundImage: [glass.backgroundImage, `linear-gradient(${tint}, ${tint})`].filter(Boolean).join(', ') } : null),
+    };
+  }
   return Platform.OS === 'web'
     ? { backgroundColor: colors.panel, backgroundImage: `linear-gradient(${tint}, ${tint})` }
     : { backgroundColor: colors.panel };
