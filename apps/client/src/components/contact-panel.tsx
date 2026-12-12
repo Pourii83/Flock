@@ -273,7 +273,8 @@ function GroupHeader({ conversation, onViewAvatar }: { conversation: Conversatio
           }}
           disabled={(!conversation.avatarUrl && !canEdit) || !!busy}
           accessibilityLabel={conversation.avatarUrl ? t('View group photo') : t('Group photo')}>
-          <ConversationAvatar conversation={conversation} meId={undefined} size={96} ringBg={colors.surface} />
+          {/* The camera button covers the group mark's corner: the mark showed round it when pressed. */}
+          <ConversationAvatar conversation={conversation} meId={undefined} size={96} ringBg={colors.surface} kindBadge={!canEdit} />
         </Pressable>
         {canEdit && (
           <Pressable
@@ -291,6 +292,8 @@ function GroupHeader({ conversation, onViewAvatar }: { conversation: Conversatio
               ...material('tint'),
               borderWidth: 3,
               borderColor: colors.surface,
+              // As on the profile: the glass stays inside its ring.
+              ...(Platform.OS === 'web' ? ({ backgroundClip: 'padding-box', backgroundOrigin: 'padding-box' } as object) : null),
               alignItems: 'center',
               justifyContent: 'center',
             }}>

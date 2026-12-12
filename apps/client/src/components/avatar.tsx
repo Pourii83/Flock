@@ -128,11 +128,14 @@ export function ConversationAvatar({
   meId,
   size = 48,
   ringBg,
+  kindBadge = true,
 }: {
   conversation: Conversation;
   meId: string | undefined;
   size?: number;
   ringBg?: string;
+  /** The group/channel mark at the corner; off where another button sits on that corner. */
+  kindBadge?: boolean;
 }) {
   if (isSavedConversation(conversation)) return <SavedAvatar size={size} />;
   const others = conversation.members.filter((m) => m.id !== meId);
@@ -168,22 +171,24 @@ export function ConversationAvatar({
   return (
     <View style={{ width: size, height: size }}>
       {face}
-      <View
-        style={{
-          position: 'absolute',
-          end: -2,
-          bottom: -2,
-          width: badge,
-          height: badge,
-          borderRadius: badge / 2,
-          backgroundColor: colors.surfaceHigh,
-          borderWidth: 2,
-          borderColor: ringBg ?? colors.canvas,
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}>
-        {channel ? <MegaphoneIcon size={badge * 0.58} color={colors.amberText} /> : <Icon name="users" size={badge * 0.58} color={colors.amberText} />}
-      </View>
+      {kindBadge && (
+        <View
+          style={{
+            position: 'absolute',
+            end: -2,
+            bottom: -2,
+            width: badge,
+            height: badge,
+            borderRadius: badge / 2,
+            backgroundColor: colors.surfaceHigh,
+            borderWidth: 2,
+            borderColor: ringBg ?? colors.canvas,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}>
+          {channel ? <MegaphoneIcon size={badge * 0.58} color={colors.amberText} /> : <Icon name="users" size={badge * 0.58} color={colors.amberText} />}
+        </View>
+      )}
     </View>
   );
 }
