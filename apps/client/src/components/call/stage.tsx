@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Animated, Easing, Image, PanResponder, Platform, Pressable, ScrollView, View } from 'react-native';
+import { Animated, Easing, Image, PanResponder, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useIsWide } from '@/hooks/use-layout';
@@ -399,15 +399,22 @@ export function tileLayout(n: number, width: number, height: number, gap: number
 /** Everyone as tiles, me first (Google Meet style). */
 export function TileGrid({ people, version, padStyle, onOpenScreen, onFlip }: { people: Person[]; version: number; padStyle: object; onOpenScreen: (id: string) => void; onFlip?: () => void }) {
   const [area, setArea] = useState({ width: 0, height: 0 });
+  // Never larger than the window, even if a measurement goes stale, so tiles cannot spill under
+  // the dock or off the screen.
+  const win = useWindowDimensions();
   const gap = 10;
-  const { w, h } = tileLayout(people.length, area.width, area.height, gap);
+  const { w, h } = tileLayout(people.length, Math.min(area.width, win.width), Math.min(area.height, win.height), gap);
   return (
     <Animated.View style={[{ flex: 1, paddingHorizontal: 10 }, padStyle]}>
-      <View
-        style={{ flex: 1, flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', justifyContent: 'center', gap }}
-        onLayout={(e) => setArea({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
-        {area.width > 0 &&
-          people.map((p) => <Tile key={p.id} p={p} width={w} height={h} version={version} onOpenScreen={p.screen ? () => onOpenScreen(p.id) : undefined} onFlip={p.self ? onFlip : undefined} />)}
+      {/* The box that is measured holds no tiles: they sit in a layer over it. With the tiles inside,
+          Firefox let the box grow to fit them, the tiles were sized from that taller box, and so on:
+          two people overflowed the screen under the dock (Flock Issues). */}
+      <View style={{ flex: 1 }} onLayout={(e) => setArea({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
+        <View
+          style={[StyleSheet.absoluteFill, { flexDirection: 'row', flexWrap: 'wrap', alignContent: 'center', justifyContent: 'center', gap }]}>
+          {area.width > 0 &&
+            people.map((p) => <Tile key={p.id} p={p} width={w} height={h} version={version} onOpenScreen={p.screen ? () => onOpenScreen(p.id) : undefined} onFlip={p.self ? onFlip : undefined} />)}
+        </View>
       </View>
     </Animated.View>
   );

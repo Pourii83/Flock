@@ -62,7 +62,9 @@ function RootStack() {
   // Captured once on mount: the fresh navigator lands on the root immediately after mounting, so
   // reading the module value again on later renders would lose the screen the user came from.
   const restoreTo = useRef(currentPath);
-  const [fontsLoaded] = useFonts({
+  // A font that fails to load (a browser rejecting the file) must not leave the app blank: go on
+  // with the system font instead.
+  const [fontsReady, fontError] = useFonts({
     // The icon font loads with the text fonts, so no icon pops in late the first time it appears.
     ...Feather.font,
     Inter_400Regular,
@@ -74,6 +76,7 @@ function RootStack() {
     Vazirmatn_600SemiBold,
     Vazirmatn_700Bold,
   });
+  const fontsLoaded = fontsReady || !!fontError;
 
   useEffect(() => {
     if (ready && fontsLoaded) SplashScreen.hideAsync().catch(() => {});

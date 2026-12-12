@@ -128,7 +128,8 @@ export async function enterPip(stream: MediaStream | null, { auto = false }: { a
   // Issues). The press still counts for the second try (it is a few hundred ms later at most).
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      if (attempt > 0) disposePipVideo();
+      // Never throw away the video that is in the window right now.
+      if (attempt > 0 && document.pictureInPictureElement !== document.getElementById('flock-pip-video')) disposePipVideo();
       const video = videoFor(stream);
       if (document.pictureInPictureElement === video) return true;
       // Ready already (the usual case now, the stream stays attached): ask at once, still inside the
@@ -148,6 +149,10 @@ export async function enterPip(stream: MediaStream | null, { auto = false }: { a
       return true;
     } catch (error) {
       console.warn('Picture-in-picture refused:', error);
+      // Opened by leaving the tab: without a press a second try is refused too, and replacing the
+      // hidden video then left the next request (the button, or the next tab switch) with a video
+      // that had no frame yet, so picture-in-picture worked only once (Flock Issues).
+      if (auto) break;
     }
   }
   return false;
@@ -195,6 +200,10 @@ export function useAutoPip(stream: MediaStream | null, active: boolean) {
   useEffect(() => {
     if (!pipSupported || !active) return;
     // (Android has no automatic route: the button puts the video fullscreen first.)
+    // The hidden video is ready before it is needed: a shared screen that is not changing sends
+    // frames rarely, and a video made at the moment of the request waited too long for its first
+    // frame, so the browser no longer counted the press or the tab switch.
+    if (stream) videoFor(stream);
     const session = (navigator as Navigator & { mediaSession?: MediaSession }).mediaSession;
     let registered = false;
     try {
@@ -204,8 +213,12 @@ export function useAutoPip(stream: MediaStream | null, active: boolean) {
       // Older browsers don't know this action.
     }
     const onVisibility = () => {
-      if (document.visibilityState === 'hidden') void enterPip(stream, { auto: true });
-      else exitPip();
+      // Where the browser has its own automatic route (the Media Session action above), this one
+      // only raced it: refused without a press, and its retry replaced the hidden video under the
+      // window that had just opened.
+      if (document.visibilityState === 'hidden') {
+        if (!registered) void enterPip(stream, { auto: true });
+      } else exitPip();
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
