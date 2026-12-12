@@ -599,6 +599,13 @@ const fa: Record<string, string> = {
   'Remove {name} from this group?': '{name} از این گروه حذف شود؟',
   Remove: 'حذف',
   'Leave group': 'ترک گروه',
+  'Delete chat': 'حذف چت',
+  'Everything in Saved Messages will be deleted. This can’t be undone.': 'همه‌ی پیام‌های ذخیره‌شده پاک می‌شوند. این کار برگشت‌پذیر نیست.',
+  'Delete your chat with {name}? This can’t be undone.': 'چت شما با {name} حذف شود؟ این کار برگشت‌پذیر نیست.',
+  'Also delete for {name}': 'برای {name} هم حذف شود',
+  'You will leave this group and it will leave your list.': 'از این گروه خارج می‌شوید و از فهرست شما حذف می‌شود.',
+  'You will leave this channel and it will leave your list.': 'از این کانال خارج می‌شوید و از فهرست شما حذف می‌شود.',
+  'Delete for all members': 'برای همه‌ی اعضا حذف شود',
   Leave: 'ترک',
   'You are the owner. An admin (or the longest-standing member) will become the new owner.':
     'شما مالک گروه هستید. یکی از ادمین‌ها (یا قدیمی‌ترین عضو) مالک جدید می‌شود.',

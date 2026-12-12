@@ -1,4 +1,5 @@
 import { getSwipeLoop } from '@/lib/chat-prefs';
+import { deleteChat } from '@/lib/delete-chat';
 import { DESK_SLIDE, SLIDE_DISTANCE, SLIDE_SPRING, slideIn, slideOpacity, slideSide } from '@/lib/page-slide';
 import { compareConversations } from '@/lib/conversation-order';
 import { router, useFocusEffect } from 'expo-router';
@@ -400,6 +401,7 @@ function ChatPreviewContent({ c, onClose, onOpen }: { c: Conversation; onClose: 
         <Button title={c.pinned ? t('Unpin') : t('Pin')} variant="ghost" size="sm" onPress={() => void chatStore.setPinned(c.id, !c.pinned)} />
         <Button title={c.muted ? t('Unmute') : t('Mute')} variant="ghost" size="sm" onPress={() => void chatStore.setMuted(c.id, !c.muted)} />
         <Button title={t('Mark as read')} variant="ghost" size="sm" disabled={!c.unreadCount} onPress={() => chatStore.markRead(c.id)} />
+        <Button title={t('Delete chat')} variant="ghost" size="sm" onPress={() => void deleteChat(c).catch(() => {})} />
       </View>
       <Button title={t('Open chat')} icon="message-square" onPress={onOpen} />
     </View>
@@ -468,6 +470,7 @@ export function ChatRow({
     ...(c.pinned && canMoveUp ? [{ icon: 'arrow-up' as const, label: t('Move up'), onPress: () => void chatStore.movePinned(c.id, -1) }] : []),
     ...(c.pinned && canMoveDown ? [{ icon: 'arrow-down' as const, label: t('Move down'), onPress: () => void chatStore.movePinned(c.id, 1) }] : []),
     { icon: 'check-circle', label: t('Mark as read'), disabled: !unread, onPress: () => chatStore.markRead(c.id) },
+    { icon: 'trash-2', label: t('Delete chat'), danger: true, onPress: () => void deleteChat(c).catch(() => {}) },
   ];
 
   // Desktop: hovering a chat shows the start of its last message (Flock Issues), the row being one line.

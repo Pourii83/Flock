@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, ScrollView, View } from 'react-native';
 
 import { useIsWide } from '@/hooks/use-layout';
+import { deleteChat } from '@/lib/delete-chat';
 import { api } from '@/lib/api';
 import { pickAvatar } from '@/lib/avatar-upload';
 import { inviteLink } from '@/lib/config';
@@ -163,6 +164,7 @@ export function ConversationInfo({ conversationId, onClose }: { conversationId: 
 
         {isGroup && <LeaveGroup conversation={conversation} meId={user?.id} />}
         {peer && !conversation.isSaved && <BlockRow conversation={conversation} peer={peer} />}
+        {!isGroup && <DeleteChatRow conversation={conversation} />}
       </ScrollView>
     </>
   );
@@ -218,6 +220,52 @@ function BlockRow({ conversation, peer }: { conversation: Conversation; peer: Us
         )}
         <T variant="labelLg" color={blocked ? colors.text : colors.danger}>
           {blocked ? t('Unblock @{username}', { username: peer.username }) : t('Block @{username}', { username: peer.username })}
+        </T>
+      </Pressable>
+      {!!error && (
+        <T variant="bodySm" color={colors.danger}>
+          {error}
+        </T>
+      )}
+    </View>
+  );
+}
+
+/** Direct chats and Saved Messages: Delete chat, under Block (groups have Leave). */
+function DeleteChatRow({ conversation }: { conversation: Conversation }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const run = async () => {
+    setBusy(true);
+    setError('');
+    try {
+      await deleteChat(conversation);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : t('Something went wrong'));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <View style={{ gap: 6 }}>
+      <Pressable
+        onPress={() => void run()}
+        disabled={busy}
+        accessibilityRole="button"
+        accessibilityLabel={t('Delete chat')}
+        style={({ hovered }: any) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          paddingHorizontal: 14,
+          paddingVertical: 12,
+          borderRadius: radius.lg,
+          backgroundColor: hovered ? colors.dangerTint : 'transparent',
+          opacity: busy ? 0.6 : 1,
+        })}>
+        {busy ? <ActivityIndicator size="small" color={colors.danger} /> : <Icon name="trash-2" size={18} color={colors.danger} />}
+        <T variant="labelLg" color={colors.danger}>
+          {t('Delete chat')}
         </T>
       </Pressable>
       {!!error && (

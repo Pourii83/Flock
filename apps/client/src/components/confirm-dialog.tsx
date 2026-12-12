@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import { Modal, Platform, Pressable, View } from 'react-native';
 
-import { getActiveConfirm, resolveConfirm, subscribeConfirm } from '@/lib/confirm';
+import { getActiveConfirm, resolveConfirm, setConfirmOption, subscribeConfirm } from '@/lib/confirm';
 import { t } from '@/lib/i18n';
 import { colors, floatSurface } from '@/theme';
 import { Button, Icon, IconButton, T } from './ui';
@@ -54,6 +54,28 @@ export function ConfirmDialogHost() {
             <T variant="body" color={colors.textMuted}>
               {req.message}
             </T>
+            {req.option && (
+              <Pressable
+                onPress={() => setConfirmOption(!req.option!.checked)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: req.option.checked }}
+                style={{ flexDirection: 'row', alignItems: 'center', gap: 10, alignSelf: 'flex-start' }}>
+                <View
+                  style={{
+                    width: 20,
+                    height: 20,
+                    borderRadius: 5,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    backgroundColor: req.option.checked ? colors.amber : 'transparent',
+                    borderWidth: req.option.checked ? 0 : 2,
+                    borderColor: colors.surfaceHighest,
+                  }}>
+                  {req.option.checked && <Icon name="check" size={14} color={colors.onAmber} />}
+                </View>
+                <T variant="body">{req.option.label}</T>
+              </Pressable>
+            )}
             <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10 }}>
               <Button title={req.cancelLabel} variant="ghost" size="sm" onPress={() => resolveConfirm(false)} />
               <Button title={req.okLabel} variant={req.tone} size="sm" onPress={() => resolveConfirm(true)} />

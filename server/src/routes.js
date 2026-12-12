@@ -609,14 +609,66 @@ export function createRouter(realtime) {
     res.json(await repo.getConversation(req.params.id, req.userId));
   });
 
+  // Every read below starts after the time I deleted the chat for myself (if I did).
   r.get('/conversations/:id/messages', member, async (req, res) =>
-    res.json(await repo.listMessages(req.params.id, { before: req.query.before, limit: req.query.limit })),
+    res.json(
+      await repo.listMessages(req.params.id, {
+        before: req.query.before,
+        limit: req.query.limit,
+        since: await repo.clearedAt(req.params.id, req.userId),
+      }),
+    ),
   );
 
   // Search inside one conversation (newest match first); `before` limits it to older messages.
   r.get('/conversations/:id/search', member, async (req, res) =>
-    res.json(await repo.searchMessages(req.params.id, { q: req.query.q, before: req.query.before })),
+    res.json(
+      await repo.searchMessages(req.params.id, { q: req.query.q, before: req.query.before, since: await repo.clearedAt(req.params.id, req.userId) }),
+    ),
   );
+
+  /**
+   * Delete chat. Direct chats and Saved Messages: gone for me (history cleared, off my list until a
+   * new message comes), or with `everyone` (direct chats) deleted for both, files included. Groups and
+   * channels: I leave; the owner with `everyone` deletes it for all members.
+   */
+  r.delete('/conversations/:id', member, async (req, res) => {
+    const conv = await repo.getConversationRow(req.params.id);
+    if (!conv) return res.status(404).json({ error: 'Conversation not found' });
+    const everyone = req.body?.everyone === true || req.query.everyone === '1';
+    const role = await repo.getRole(conv.id, req.userId);
+    const removeAll = async () => {
+      const ids = await repo.memberIds(conv.id);
+      const paths = await repo.deleteConversation(conv.id);
+      for (const uid of ids) realtime.notifyRemoved(conv.id, uid);
+      for (const p of paths) await deleteStoredFile(p);
+    };
+    if (conv.type === 'direct') {
+      if (everyone && !conv.saved) await removeAll();
+      else {
+        await repo.clearForMember(conv.id, req.userId);
+        realtime.notifyRemoved(conv.id, req.userId);
+      }
+      return res.json({ ok: true });
+    }
+    if (everyone) {
+      if (role !== 'owner') return res.status(403).json({ error: 'Only the owner can delete this for everyone' });
+      await removeAll();
+      return res.json({ ok: true });
+    }
+    // Leaving, as the members route does it.
+    await repo.removeMember(conv.id, req.userId);
+    realtime.notifyRemoved(conv.id, req.userId);
+    if (await repo.getConversationRow(conv.id)) {
+      await systemMessage(conv.id, req.userId, { e: 'left' });
+      if (role === 'owner') {
+        const owner = await repo.ensureOwner(conv.id);
+        if (owner) await systemMessage(conv.id, owner.id, { e: 'owner' });
+      }
+      await realtime.notifyConversation(conv.id);
+    }
+    res.json({ ok: true });
+  });
 
   // Block (on: true) or unblock (on: false) a user; my devices get the refreshed one-to-one chat.
   r.post('/users/:id/block', async (req, res) => {
@@ -633,13 +685,14 @@ export function createRouter(realtime) {
   // Shared media, files, links and voice/audio for the info panel: counts, or one kind's list.
   r.get('/conversations/:id/shared', member, async (req, res) => {
     const type = String(req.query.type ?? '');
-    if (!type) return res.json(await repo.sharedCounts(req.params.id));
-    res.json(await repo.listShared(req.params.id, type, { before: req.query.before, limit: req.query.limit }));
+    const since = await repo.clearedAt(req.params.id, req.userId);
+    if (!type) return res.json(await repo.sharedCounts(req.params.id, since));
+    res.json(await repo.listShared(req.params.id, type, { before: req.query.before, limit: req.query.limit, since }));
   });
 
   // The conversation's pinned messages, newest pin first.
   r.get('/conversations/:id/pinned', member, async (req, res) =>
-    res.json(await repo.listPinnedMessages(req.params.id)),
+    res.json(await repo.listPinnedMessages(req.params.id, await repo.clearedAt(req.params.id, req.userId))),
   );
 
   /**

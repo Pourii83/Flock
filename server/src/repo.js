@@ -215,10 +215,10 @@ function serializeMessage(row) {
 /** Conversations for `meId`, optionally restricted to one id. One round trip per query, no N+1. */
 async function loadConversations(meId, onlyId) {
   const convs = await query(
-    `SELECT c.*, me.last_read_at, me.pinned, me.pin_rank, me.muted, me.role AS my_role,
+    `SELECT c.*, me.last_read_at, me.pinned, me.pin_rank, me.muted, me.role AS my_role, me.cleared_at,
        ki.public_key AS secret_initiator_key, ki.user_id AS secret_initiator_user, kr.public_key AS secret_recipient_key,
        (SELECT COUNT(*) FROM messages x
-          WHERE x.conversation_id = c.id AND x.created_at > me.last_read_at AND x.sender_id != $1) AS unread
+          WHERE x.conversation_id = c.id AND x.created_at > me.last_read_at AND x.created_at > me.cleared_at AND x.sender_id != $1) AS unread
      FROM conversations c
      JOIN members me ON me.conversation_id = c.id AND me.user_id = $1
      LEFT JOIN device_keys ki ON ki.id = c.secret_initiator_device
@@ -240,11 +240,12 @@ async function loadConversations(meId, onlyId) {
          ru.display_name AS reply_sender_name, r.attachment_name AS reply_attachment_name, r.attachment_mime AS reply_attachment_mime,
          r.attachment_path AS reply_attachment_path, r.attachment_expires_at AS reply_attachment_expires_at
        FROM messages m
+       JOIN members mine ON mine.conversation_id = m.conversation_id AND mine.user_id = $2
        LEFT JOIN messages r ON r.id = m.reply_to_id
        LEFT JOIN users ru ON ru.id = r.sender_id
-       WHERE m.conversation_id = ANY($1::uuid[])
+       WHERE m.conversation_id = ANY($1::uuid[]) AND m.created_at > mine.cleared_at
        ORDER BY m.conversation_id, m.created_at DESC`,
-      [ids],
+      [ids, meId],
     ),
     query('SELECT blocked_id FROM user_blocks WHERE blocker_id = $1', [meId]),
     query('SELECT blocker_id FROM user_blocks WHERE blocked_id = $1', [meId]),
@@ -308,6 +309,8 @@ async function loadConversations(meId, onlyId) {
       othersReadAt: others.length ? Math.max(...others.map((m) => m.member_read_at)) : 0,
       createdAt: c.created_at,
       updatedAt: last?.created_at ?? c.created_at,
+      // Deleted "for me": hidden from my list until a newer message arrives.
+      clearedAt: Number(c.cleared_at) || 0,
     };
   });
 }
@@ -326,7 +329,7 @@ export function compareConversations(a, b) {
 }
 
 export async function listConversations(meId) {
-  const list = await loadConversations(meId);
+  const list = (await loadConversations(meId)).filter((c) => !c.clearedAt || c.lastMessage);
   return list.sort(compareConversations);
 }
 
@@ -493,12 +496,34 @@ const pageSize = (value, fallback, max) => {
   return n > 0 ? Math.min(n, max) : fallback;
 };
 
-export async function listMessages(conversationId, { before, limit = 50 } = {}) {
+/** When this member deleted the chat for themself (0: never); their reads start after it. */
+export async function clearedAt(conversationId, userId) {
+  const row = await one('SELECT cleared_at FROM members WHERE conversation_id = $1 AND user_id = $2', [conversationId, userId]);
+  return Number(row?.cleared_at) || 0;
+}
+
+/** Delete chat for me: everything so far is gone for this member; the chat leaves their list. */
+export const clearForMember = (conversationId, userId) =>
+  query('UPDATE members SET cleared_at = $3, pinned = FALSE, pin_rank = NULL WHERE conversation_id = $1 AND user_id = $2', [conversationId, userId, now()]);
+
+/** Delete chat for everyone: the conversation, its messages and calls go; returns its stored files' paths. */
+export async function deleteConversation(conversationId) {
+  const rows = await query('SELECT attachment_path, attachment_items FROM messages WHERE conversation_id = $1', [conversationId]);
+  await query('DELETE FROM conversations WHERE id = $1', [conversationId]);
+  const paths = new Set();
+  for (const row of rows) {
+    if (row.attachment_path) paths.add(row.attachment_path);
+    if (Array.isArray(row.attachment_items)) for (const item of row.attachment_items) if (item?.path) paths.add(item.path);
+  }
+  return [...paths];
+}
+
+export async function listMessages(conversationId, { before, limit = 50, since = 0 } = {}) {
   const rows = await query(
     `${MESSAGE_SELECT}
-     WHERE m.conversation_id = $1 AND m.created_at < $2
+     WHERE m.conversation_id = $1 AND m.created_at < $2 AND m.created_at > $4
      ORDER BY m.created_at DESC LIMIT $3`,
-    [conversationId, Number(before) > 0 ? Number(before) : Number.MAX_SAFE_INTEGER, pageSize(limit, 50, 200)],
+    [conversationId, Number(before) > 0 ? Number(before) : Number.MAX_SAFE_INTEGER, pageSize(limit, 50, 200), since],
   );
   return withReactions(rows.reverse().map(serializeMessage));
 }
@@ -532,16 +557,16 @@ export async function setPinned(messageId, on) {
 }
 
 /** Messages whose text or file name contains `q` (newest first). Excludes system/call noise. */
-export async function searchMessages(conversationId, { q, before, limit = 50 } = {}) {
+export async function searchMessages(conversationId, { q, before, limit = 50, since = 0 } = {}) {
   const term = String(q || '').trim().slice(0, 200);
   if (!term) return [];
   const beforeMs = Number(before);
   const rows = await query(
     `${MESSAGE_SELECT}
-     WHERE m.conversation_id = $1 AND m.created_at < $2 AND m.kind IN ('text', 'file')
+     WHERE m.conversation_id = $1 AND m.created_at < $2 AND m.created_at > $5 AND m.kind IN ('text', 'file')
        AND (m.body ILIKE $3 OR m.attachment_name ILIKE $3)
      ORDER BY m.created_at DESC LIMIT $4`,
-    [conversationId, Number.isFinite(beforeMs) && beforeMs > 0 ? beforeMs : Number.MAX_SAFE_INTEGER, `%${likeEscape(term)}%`, pageSize(limit, 50, 50)],
+    [conversationId, Number.isFinite(beforeMs) && beforeMs > 0 ? beforeMs : Number.MAX_SAFE_INTEGER, `%${likeEscape(term)}%`, pageSize(limit, 50, 50), since],
   );
   return withReactions(rows.map(serializeMessage));
 }
@@ -556,36 +581,36 @@ const SHARED_WHERE = {
 };
 
 /** How many of each shared kind a conversation has: { media, files, links, audio }. */
-export async function sharedCounts(conversationId) {
+export async function sharedCounts(conversationId, since = 0) {
   const row = await one(
     `SELECT ${Object.entries(SHARED_WHERE).map(([k, w]) => `COUNT(*) FILTER (WHERE ${w}) AS ${k}`).join(', ')}
-     FROM messages m WHERE m.conversation_id = $1`,
-    [conversationId],
+     FROM messages m WHERE m.conversation_id = $1 AND m.created_at > $2`,
+    [conversationId, since],
   );
   return Object.fromEntries(Object.keys(SHARED_WHERE).map((k) => [k, Number(row?.[k] ?? 0)]));
 }
 
 /** One shared kind of a conversation, newest first; `before` pages back. */
-export async function listShared(conversationId, type, { before, limit = 60 } = {}) {
+export async function listShared(conversationId, type, { before, limit = 60, since = 0 } = {}) {
   const where = SHARED_WHERE[type];
   if (!where) return [];
   const beforeMs = Number(before);
   const rows = await query(
     `${MESSAGE_SELECT}
-     WHERE m.conversation_id = $1 AND m.created_at < $2 AND ${where}
+     WHERE m.conversation_id = $1 AND m.created_at < $2 AND m.created_at > $4 AND ${where}
      ORDER BY m.created_at DESC LIMIT $3`,
-    [conversationId, Number.isFinite(beforeMs) && beforeMs > 0 ? beforeMs : Number.MAX_SAFE_INTEGER, pageSize(limit, 60, 100)],
+    [conversationId, Number.isFinite(beforeMs) && beforeMs > 0 ? beforeMs : Number.MAX_SAFE_INTEGER, pageSize(limit, 60, 100), since],
   );
   return rows.map(serializeMessage);
 }
 
 /** Pinned messages of a conversation in chat order (oldest first), not pin order. */
-export async function listPinnedMessages(conversationId) {
+export async function listPinnedMessages(conversationId, since = 0) {
   const rows = await query(
     `${MESSAGE_SELECT}
-     WHERE m.conversation_id = $1 AND m.pinned_at IS NOT NULL
+     WHERE m.conversation_id = $1 AND m.pinned_at IS NOT NULL AND m.created_at > $2
      ORDER BY m.created_at ASC, m.id LIMIT 200`,
-    [conversationId],
+    [conversationId, since],
   );
   return withReactions(rows.map(serializeMessage));
 }

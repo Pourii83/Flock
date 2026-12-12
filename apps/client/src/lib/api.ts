@@ -263,6 +263,8 @@ export const api = {
   inviteInfo: (code: string) => request<InviteInfo>('GET', `/invite/${encodeURIComponent(code)}`),
   joinInvite: (code: string) => request<Conversation>('POST', `/invite/${encodeURIComponent(code)}/join`),
   addMembers: (id: string, userIds: string[]) => request<Conversation>('POST', `/conversations/${id}/members`, { userIds }),
+  /** Delete chat: for me (direct chats, Saved Messages; groups: leave), or `everyone` (the other person / all members). */
+  deleteConversation: (id: string, everyone: boolean) => request<{ ok: true }>('DELETE', `/conversations/${id}`, { everyone }),
   /** Removes a member, or leaves when `userId` is yourself. */
   removeMember: (id: string, userId: string) => request<{ ok: true }>('DELETE', `/conversations/${id}/members/${userId}`),
   setMemberRole: (id: string, userId: string, role: 'admin' | 'member' | 'owner') =>

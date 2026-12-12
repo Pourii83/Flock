@@ -121,6 +121,8 @@ export async function migrate() {
     ALTER TABLE conversations ADD COLUMN IF NOT EXISTS description TEXT NOT NULL DEFAULT '';
     ALTER TABLE conversations ADD COLUMN IF NOT EXISTS avatar_path TEXT;
     ALTER TABLE members ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'member';
+    -- Delete chat "for me": messages up to this time are gone for this member only (0: none).
+    ALTER TABLE members ADD COLUMN IF NOT EXISTS cleared_at BIGINT NOT NULL DEFAULT 0;
 
     -- Original, temporary chat attachments. The message remains after the bytes expire.
     ALTER TABLE messages ADD COLUMN IF NOT EXISTS attachment_name TEXT;
