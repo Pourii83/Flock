@@ -269,8 +269,13 @@ export function Bubble({
   );
   // Hover actions belong to the desktop layout; phones use swipe-left to reply and long-press selection instead.
   // Align to bottom of bubble so tall text/media bubbles keep Reply & More handy next to the cursor line.
-  const hoverControls = web && desktop && menuable && !selectionMode && (
-    <View style={{ flexDirection: 'row', alignSelf: 'flex-end', marginBottom: 4, gap: 4 }}>
+  // Kept (hidden) while selecting: the room it holds beside the bubble stays, so picking messages never
+  // makes a bubble wider (Flock Issues).
+  const hoverControls = web && desktop && menuable && (
+    <View
+      pointerEvents={selectionMode ? 'none' : 'auto'}
+      aria-hidden={selectionMode || undefined}
+      style={{ flexDirection: 'row', alignSelf: 'flex-end', marginBottom: 4, gap: 4, opacity: selectionMode ? 0 : 1 }}>
       {canAct && hoverButton('corner-up-left', t('Reply'), onReply)}
       {hoverButton('more-horizontal', t('Message actions'), openFromButton)}
     </View>
@@ -317,7 +322,9 @@ export function Bubble({
         // A picked message tints its whole row edge to edge, like Telegram.
         marginHorizontal: desktop ? -32 : -14,
         paddingHorizontal: desktop ? 32 : 14,
+        // The tint reaches a little under the bubble without pushing the next row down.
         paddingBottom: selectionMode ? 3 : 0,
+        marginBottom: selectionMode ? -3 : 0,
         // A message a reply, pin or search jumped to glows in the selection's tint across its row for
         // a moment, then fades (Flock Issues).
         backgroundColor: selected || highlighted ? colors.amberTint : selectionMode && hovered ? colors.surface : 'transparent',
@@ -332,16 +339,16 @@ export function Bubble({
           : {}),
       }}>
       {selectionMode && (
-        // Bottom-aligned tick beside the message so tall messages keep selection ticks reachable.
+        // Bottom-aligned tick at the row's start edge, so tall messages keep it reachable. Laid over the
+        // row's edge rather than beside the message: selecting never resizes a bubble (Flock Issues).
         <View
           style={{
+            position: 'absolute',
+            start: desktop ? 4 : 8,
+            bottom: (!skin.metaInBubble ? 24 : 6) + 3,
             width: 24,
             height: 24,
             borderRadius: 12,
-            alignSelf: 'flex-end',
-            marginBottom: !skin.metaInBubble ? 24 : 6,
-            // Always at the row's start edge; my own bubbles still sit at the other end.
-            marginEnd: mine ? 'auto' : 0,
             alignItems: 'center',
             justifyContent: 'center',
             backgroundColor: selected ? colors.amber : 'transparent',
@@ -369,7 +376,15 @@ export function Bubble({
           <Icon name="corner-up-left" size={14} color={colors.amberText} />
         </Animated.View>
       )}
-      <View style={{ maxWidth: desktop ? '76%' : '82%', alignItems: mine ? 'flex-end' : 'flex-start', gap: 6 }}>
+      <View
+        style={{
+          maxWidth: desktop ? '76%' : '82%',
+          alignItems: mine ? 'flex-end' : 'flex-start',
+          gap: 6,
+          // A phone's edge has no room for the tick: someone else's message slides over by its width
+          // (moved, not resized).
+          ...(selectionMode && !desktop && !mine ? { transform: [{ translateX: isRTL() ? -30 : 30 }] } : null),
+        }}>
         {showSender && (
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'baseline', paddingHorizontal: 4, paddingStart: hasAvatarCol ? 48 : 4 }}>
             <T variant="labelLg">{sender?.displayName ?? t('Someone')}</T>
