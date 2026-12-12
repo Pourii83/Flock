@@ -1,6 +1,6 @@
 import { router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Pressable, ScrollView, View, type TextInputInstance } from 'react-native';
+import { ActivityIndicator, Platform, Pressable, ScrollView, View, type TextInputInstance } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
@@ -56,6 +56,9 @@ function ProfilePhoto({ online }: { online: boolean }) {
             ...material('tint'),
             borderWidth: 3,
             borderColor: colors.surface,
+            // The glass and its highlight stay inside the ring: painted under a see-through border (Liquid
+            // Glass) they made a muddled edge (Flock Issues).
+            ...(Platform.OS === 'web' ? ({ backgroundClip: 'padding-box', backgroundOrigin: 'padding-box' } as object) : null),
             alignItems: 'center',
             justifyContent: 'center',
           }}>

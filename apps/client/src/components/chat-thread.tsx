@@ -78,11 +78,27 @@ export function ChatThread({
   const hasMore = useChat((s) => !!s.hasMore[conversationId]);
   const latestPin = usePinned(conversationId);
   const pinnedList = usePinnedList(conversationId);
-  // Several pins: the banner shows one at a time; tapping it jumps there and moves to the next older pin.
-  const [pinIndex, setPinIndex] = useState(0);
+  // Several pins (Telegram, Flock Issues): the banner shows the nearest pin above what is on screen,
+  // the one scrolling up reaches next. Tapping it jumps there, and with that pin now on screen the
+  // banner moves on to the next one up; scrolling back down brings it back. With no pin above the
+  // view (past the oldest), it starts again from the newest.
+  // `viewTop`: when the topmost message on screen was sent (null: not known yet, the newest end).
+  // Kept with its chat, so another chat starts from its newest pin.
+  const [viewTopOf, setViewTopOf] = useState<{ id: string; at: number } | null>(null);
+  const viewTop = viewTopOf?.id === conversationId ? viewTopOf.at : null;
+  const viewChat = useRef(conversationId);
+  useEffect(() => {
+    viewChat.current = conversationId;
+  }, [conversationId]);
   const pinCount = pinnedList.length;
-  // Pins arrive in chat order; show the newest first and step back through the older ones.
-  const pinned = pinCount ? pinnedList[pinCount - 1 - (pinIndex % pinCount)]! : latestPin;
+  // Pins arrive in chat order (oldest first).
+  let pinAt = pinCount - 1;
+  if (viewTop != null) {
+    while (pinAt >= 0 && pinnedList[pinAt]!.createdAt >= viewTop) pinAt--;
+    if (pinAt < 0) pinAt = pinCount - 1;
+  }
+  const pinIndex = pinCount - 1 - pinAt; // 0 = the newest
+  const pinned = pinCount ? pinnedList[pinAt]! : latestPin;
   const { user } = useAuth();
   // Channels are broadcast-only: only the owner and admins get a composer.
   const myRole = conversation?.members.find((m) => m.id === user?.id)?.role;
@@ -94,6 +110,23 @@ export function ChatThread({
   const [editing, setEditing] = useState<Message | null>(null);
   const [menu, setMenu] = useState<{ message: Message; point: { x: number; y: number } } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
+  // Ctrl+F (Cmd+F) in an open chat opens its own search, not the browser's find bar (Flock Issues).
+  useEffect(() => {
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return;
+      e.preventDefault();
+      setSearchOpen(true);
+      // Already open: back into its field, with the words selected to type over.
+      const field = document.querySelector<HTMLInputElement>(`input[placeholder="${t('Search in this conversation')}"]`);
+      if (field) {
+        field.focus();
+        field.select();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
   const desktop = variant === 'desktop';
   const flat = chatSkin().chrome === 'flat';
   // Liquid Glass (web): the composer floats over the thread; the list keeps this much room under it.
@@ -345,11 +378,21 @@ export function ChatThread({
   const [onViewable] = useState(() => ({ viewableItems }: { viewableItems: { item: Row; index?: number | null }[] }) => {
     let top: Row | null = null;
     let topIndex = -1;
+    let topMessage = -1;
+    let topMessageAt: number | null = null;
     for (const v of viewableItems) {
       if (v.index != null && v.index > topIndex) {
         topIndex = v.index;
         top = v.item;
       }
+      if (v.index != null && v.index > topMessage && v.item.type !== 'day') {
+        topMessage = v.index;
+        topMessageAt = v.item.message.createdAt;
+      }
+    }
+    if (topMessageAt != null) {
+      const at = topMessageAt;
+      setViewTopOf((v) => (v?.id === viewChat.current && v.at === at ? v : { id: viewChat.current, at }));
     }
     if (!top) return;
     if (top.type === 'day') {
@@ -689,8 +732,10 @@ export function ChatThread({
       conversation={conversation}
       position={pinCount > 1 ? { index: pinIndex % pinCount, total: pinCount } : null}
       onOpen={() => {
+        // The view is about to stand at this pin: the banner moves on to the next one up at once,
+        // not only when the list next reports what it shows (a jump can scroll without that).
+        setViewTopOf({ id: conversationId, at: pinned.createdAt });
         void jumpTo(pinned.id);
-        if (pinCount > 1) setPinIndex((i) => (i + 1) % pinCount);
       }}
       onUnpin={unpin}
     />
@@ -710,6 +755,7 @@ export function ChatThread({
     <>
       {selection.length > 0 ? (
         <SelectionBar
+          card={flat ? { desktop } : undefined}
           count={selection.length}
           single={selectedMessages.length === 1}
           onClose={clearSelection}

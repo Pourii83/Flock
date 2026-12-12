@@ -131,7 +131,11 @@ export function RailTabBar(props: BottomTabBarProps) {
             { borderRadius: radius.pill, alignItems: 'center', justifyContent: 'center' },
             Platform.OS === 'web' ? noOutline : undefined,
           ]}>
-          <Avatar user={user} size={44} ringBg={colors.canvas} ring={state.routes[state.index]?.name === 'profile' ? colors.amber : undefined} />
+          {/* One box with or without the ring (which adds 8): the picture stayed still only while the
+              profile was closed, and jumped up when the ring came (Flock Issues). */}
+          <View style={{ width: 52, height: 52, alignItems: 'center', justifyContent: 'center' }}>
+            <Avatar user={user} size={44} ringBg={colors.canvas} ring={state.routes[state.index]?.name === 'profile' ? colors.amber : undefined} />
+          </View>
         </Pressable>
       </Tooltip>
       <AppInfoDialog visible={about} onClose={() => setAbout(false)} />

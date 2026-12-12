@@ -11,8 +11,8 @@ import { Icon, T, type IconName } from './ui';
 
 const OPTIONS: { value: ThemeStyle; label: string; hint: string; icon: IconName; tag: string }[] = [
   { value: 'classic', label: 'Flock', hint: 'Solid slate surfaces, calm and sharp', icon: 'square', tag: 'Solid' },
-  { value: 'glass', label: 'Liquid Glass', hint: 'Frosted glass over a soft wallpaper from your accent', icon: 'layers', tag: 'Glass' },
   { value: 'telegram', label: 'Telegram', hint: 'Telegram colors, bubble shape and doodled wallpaper.', icon: 'send', tag: 'Flat' },
+  { value: 'glass', label: 'Liquid Glass', hint: 'Frosted glass over a soft wallpaper from your accent', icon: 'layers', tag: 'Glass' },
 ];
 
 // Telegram's preview (Alireza Noorizadeh, PR #5): its chrome, doodled conversation and two bubbles.
@@ -219,6 +219,14 @@ export function StylePicker() {
       </View>
       {value === 'glass' && (
         <>
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'flex-start', paddingHorizontal: 4 }}>
+            <View style={{ marginTop: 2 }}>
+              <Icon name="info" size={14} color={colors.textMuted} />
+            </View>
+            <T variant="bodySm" color={colors.textMuted} style={{ flex: 1 }}>
+              {t('Liquid Glass draws a lot on the graphics chip: on devices with a weak GPU it can feel slow. Lite glass or another theme is lighter.')}
+            </T>
+          </View>
           <SwitchRow
             framed
             label={t('Reduce transparency')}

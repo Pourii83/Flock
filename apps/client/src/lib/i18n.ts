@@ -734,6 +734,8 @@ const fa: Record<string, string> = {
   'Light or dark, and the accent color.': 'روشن یا تیره، و رنگ اصلی.',
   'Liquid Glass': 'لیکوئید گلس',
   'Solid slate surfaces, calm and sharp': 'سطح‌های یکدست و آرام، با لبه‌های واضح',
+  'Liquid Glass draws a lot on the graphics chip: on devices with a weak GPU it can feel slow. Lite glass or another theme is lighter.':
+    'Liquid Glass کار زیادی از پردازنده‌ی گرافیکی می‌کشد: روی دستگاه‌هایی با GPU ضعیف ممکن است کند به نظر برسد. شیشه‌ی سبک (Lite) یا تم دیگر سبک‌تر است.',
   'Frosted glass over a soft wallpaper from your accent': 'شیشه‌ی مات روی پس‌زمینه‌ای نرم از رنگ اصلی شما',
   Solid: 'یکدست',
   Glass: 'شیشه',

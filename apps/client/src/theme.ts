@@ -688,8 +688,8 @@ export const softShadow = (css: string): object => (look === 'glass' ? {} : { bo
 /** Liquid Glass: a surface over the messages is frosted panel you can read on; other themes keep their own fill. */
 export const frostedOnGlass = (): object => (look === 'glass' ? { backgroundColor: colors.panel, ...material('float') } : {});
 
-/** Desktop: pages and chat folders glide in a short way when switched (Telegram). */
-export const desktopGlide = () => look === 'telegram';
+/** Desktop: pages and chat folders glide in a short way when switched (Telegram and Liquid Glass). */
+export const desktopGlide = () => look === 'telegram' || look === 'glass';
 
 /** The fill of a phone screen's top bar. */
 export const headerFill = () => (look === 'telegram' ? colors.surface : look === 'glass' ? colors.barDeep : colors.canvas);

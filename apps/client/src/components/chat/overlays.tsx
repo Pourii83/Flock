@@ -8,7 +8,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { chatSkin, colors, hoverFill, material, radius } from '@/theme';
+import { chatColumn, chatSkin, colors, hoverFill, material, radius } from '@/theme';
 import { Icon, IconButton, PushPin, Tooltip, T } from '../ui';
 import { t, num } from '@/lib/i18n';
 
@@ -142,7 +142,10 @@ export function SelectionBar({
   onPin,
   onDelete,
   canDelete,
+  card,
 }: {
+  /** Telegram: the same floating rounded card as the chat's header, over the messages (Flock Issues). */
+  card?: { desktop: boolean };
   canDelete: boolean;
   count: number;
   single: boolean;
@@ -156,22 +159,33 @@ export function SelectionBar({
 }) {
   // Sits below the status bar / notch like the thread header it replaces, and a bit taller to tap.
   const insets = useSafeAreaInsets();
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 2,
+  const row = card
+    ? {
+        width: '100%' as const,
+        maxWidth: card.desktop ? chatColumn() : undefined,
+        // As tall as the chat's header row it stands in for, so the card doesn't jump.
+        minHeight: 66,
+        paddingHorizontal: 6,
+        paddingVertical: 8,
+        backgroundColor: colors.surface,
+        ...material('chrome'),
+        borderRadius: radius.xl,
+        ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 6px -1px rgba(0, 0, 0, 0.22)' } as object) : { elevation: 3 }),
+      }
+    : {
         paddingHorizontal: 6,
         paddingTop: insets.top + 12,
         paddingBottom: 12,
         backgroundColor: colors.surface,
         borderBottomWidth: 1,
         borderBottomColor: colors.surfaceHigh,
-      }}>
+      };
+  const bar = (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2, ...row }}>
       <IconButton name="x" label={t('Cancel')} onPress={onClose} size={36} iconSize={18} />
-      <T variant="labelLg" numberOfLines={1} style={{ flex: 1, paddingHorizontal: 6 }}>
-        {t('{n} selected', { n: num(count) })}
+      <T variant="labelLg" numberOfLines={1} accessibilityLabel={t('{n} selected', { n: num(count) })} style={{ flex: 1, paddingHorizontal: 6, ...(card && !card.desktop ? { fontSize: 17 } : null) }}>
+        {/* A phone's card has room for the count only beside its seven buttons (Telegram shows it so). */}
+        {card && !card.desktop ? num(count) : t('{n} selected', { n: num(count) })}
       </T>
       <IconButton name="corner-up-left" label={t('Reply')} onPress={onReply} disabled={!single} size={36} iconSize={17} />
       <IconButton name="copy" label={t('Copy')} onPress={onCopy} size={36} iconSize={17} />
@@ -196,6 +210,12 @@ export function SelectionBar({
         </Pressable>
       </Tooltip>
       <IconButton name="trash-2" label={t('Delete')} onPress={onDelete} disabled={!canDelete} color={colors.danger} size={36} iconSize={17} style={{ opacity: canDelete ? 1 : 0.4 }} />
+    </View>
+  );
+  if (!card) return bar;
+  return (
+    <View style={{ paddingHorizontal: card.desktop ? 16 : 10, paddingTop: card.desktop ? 10 : insets.top + 8, alignItems: 'center' }} pointerEvents="box-none">
+      {bar}
     </View>
   );
 }

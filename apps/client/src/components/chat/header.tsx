@@ -170,12 +170,15 @@ export function ThreadHeader({
             backgroundColor: colors.surface,
             ...material('chrome'),
             borderRadius: radius.xl,
-            overflow: 'hidden',
+            // Not clipped: the voice bar's volume and speed cards hang out below the card, over the
+            // messages (Flock Issues). The pinned banner, last inside, keeps the round corners itself.
             ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 6px -1px rgba(0, 0, 0, 0.22)' } as object) : { elevation: 3 }),
           }}>
           {headerRow}
-          {voiceBar}
-          {pinnedBanner}
+          {voiceBar ? <View style={{ zIndex: 2 }}>{voiceBar}</View> : null}
+          {pinnedBanner ? (
+            <View style={{ borderBottomLeftRadius: radius.xl, borderBottomRightRadius: radius.xl, overflow: 'hidden' }}>{pinnedBanner}</View>
+          ) : null}
         </View>
       </View>
     );
