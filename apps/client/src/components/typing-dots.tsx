@@ -17,9 +17,10 @@ export function TypingDots({ color = colors.amber, size = 6 }: { color?: string;
         150,
         dots.map((dot) =>
           Animated.sequence([
-            Animated.timing(dot, { toValue: 1, duration: 300, useNativeDriver: driver }),
-            Animated.timing(dot, { toValue: 0, duration: 300, useNativeDriver: driver }),
-            Animated.delay(300),
+            // Not interactions: an endless loop holds lists' rendering back (see loader.tsx).
+            Animated.timing(dot, { toValue: 1, duration: 300, useNativeDriver: driver, isInteraction: false }),
+            Animated.timing(dot, { toValue: 0, duration: 300, useNativeDriver: driver, isInteraction: false }),
+            Animated.timing(dot, { toValue: 0, duration: 0, delay: 300, useNativeDriver: driver, isInteraction: false }),
           ]),
         ),
       ),

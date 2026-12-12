@@ -36,7 +36,9 @@ export function FlockLoader({ size = 48, color = colors.amberText, style }: { si
   const [time] = useState(() => new Animated.Value(0));
   const [still] = useState(prefersReducedMotion);
   useEffect(() => {
-    const loop = Animated.loop(Animated.timing(time, { toValue: 1, duration: ORBIT, easing: Easing.linear, useNativeDriver: Platform.OS !== 'web' }));
+    // isInteraction false: a loop that never ends would otherwise hold every list's next batch of rows
+    // back for as long as it spins (a page loading behind the chats left the list at its first ten).
+    const loop = Animated.loop(Animated.timing(time, { toValue: 1, duration: ORBIT, easing: Easing.linear, useNativeDriver: Platform.OS !== 'web', isInteraction: false }));
     loop.start();
     return () => loop.stop();
   }, [time, still]);
