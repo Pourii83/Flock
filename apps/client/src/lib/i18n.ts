@@ -1130,6 +1130,10 @@ const fa: Record<string, string> = {
     'شیشه‌ی مات با لبه‌ی براق، بدون جلوه و انیمیشن سنگین. روی گوشی و کامپیوترهای قدیمی‌تر هم روان است.',
   'The edges of the glass bend what is behind them like real glass, a light follows your mouse, and buttons squish and bounce when pressed. Needs a stronger graphics card; the bending shows in Chrome, Edge and the desktop app.':
     'لبه‌های شیشه مثل شیشه‌ی واقعی پشت‌شان را خم می‌کنند، نور دنبال ماوس می‌آید و دکمه‌ها با فشار دادن جمع می‌شوند و برمی‌گردند. کارت گرافیک قوی‌تری می‌خواهد؛ خم شدن لبه‌ها در Chrome، Edge و برنامه‌ی دسکتاپ دیده می‌شود.',
+  'The tab bar stays nearly solid, so the page under it never shows through its labels.':
+    'نوار پایین تقریباً مات می‌ماند تا صفحه‌ی زیرش از پشت نوشته‌هایش دیده نشود.',
+  'The tab bar is see-through like the rest of the glass; Glass opacity sets how much.':
+    'نوار پایین مثل بقیه‌ی شیشه‌ها شفاف است؛ میزانش را «کدری شیشه» تعیین می‌کند.',
   'Telegram Blue': 'آبی تلگرام',
   Default: 'پیش‌فرض',
   'Clear media cache': 'پاک کردن کش رسانه',

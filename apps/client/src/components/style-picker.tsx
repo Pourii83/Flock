@@ -112,7 +112,13 @@ const QUALITIES: { value: GlassQuality; label: string; description: string }[] =
   },
 ];
 
-/** Liquid Glass's two qualities as radio rows (web only: the Android app has neither). */
+/** On phones the two qualities differ only in how see-through the floating tab bar is (no blur there). */
+const PHONE_QUALITIES: { value: GlassQuality; label: string; description: string }[] = [
+  { value: 'lite', label: 'Lite', description: 'The tab bar stays nearly solid, so the page under it never shows through its labels.' },
+  { value: 'full', label: 'Full', description: 'The tab bar is see-through like the rest of the glass; Glass opacity sets how much.' },
+];
+
+/** Liquid Glass's two qualities as radio rows. */
 function QualityPicker() {
   const [value, setValue] = useState(getGlassQuality());
   return (
@@ -121,7 +127,7 @@ function QualityPicker() {
       <View style={{ marginTop: 4 }}>
         <RadioList
           label={t('Liquid effect')}
-          options={QUALITIES.map((o) => ({ value: o.value, label: t(o.label), description: t(o.description) }))}
+          options={(Platform.OS === 'web' ? QUALITIES : PHONE_QUALITIES).map((o) => ({ value: o.value, label: t(o.label), description: t(o.description) }))}
           value={value}
           onChange={(next) => {
             setValue(next);
@@ -287,7 +293,7 @@ export function StylePicker() {
               </T>
             </View>
           )}
-          {!solid && !forced && Platform.OS === 'web' && <QualityPicker />}
+          {!solid && !forced && <QualityPicker />}
         </>
       )}
     </View>

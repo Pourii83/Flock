@@ -1,6 +1,6 @@
 import type { BottomTabBarProps } from 'expo-router/tabs';
-import { useState } from 'react';
-import { Platform, Pressable, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { AccessibilityInfo, Animated, I18nManager, Platform, Pressable, View, type LayoutChangeEvent } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/state/auth';
@@ -161,6 +161,10 @@ export function BottomTabBar(props: BottomTabBarProps) {
   const chosen = Math.max(0, shown.findIndex((r) => r.key === state.routes[state.index]?.key));
   const { pill, drop, itemLayout, pressIn, pressOut } = useSlidingHighlight(chosen, { lens: full });
   const highlight = { position: 'absolute', left: 0, top: 0, borderRadius: radius.pill, willChange: 'transform, width, opacity' } as const;
+  // Phones: the same one pill sliding under the chosen tab, on a native-driven spring (the tabs used
+  // to each switch their own highlight in one frame, which the web does not).
+  const glide = floating && Platform.OS !== 'web';
+  const slots = usePhonePill(glide, chosen);
 
   return (
     <View
@@ -190,7 +194,18 @@ export function BottomTabBar(props: BottomTabBarProps) {
               paddingBottom: Math.max(insets.bottom, 12),
             }
       }>
-      <View style={{ flex: 1, flexDirection: 'row' }}>
+      <View style={{ flex: 1, flexDirection: 'row' }} onLayout={glide ? slots.rowLayout : undefined}>
+      {glide && slots.width > 0 && (
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            { position: 'absolute', left: 0, top: 0, bottom: 0, width: slots.width, borderRadius: radius.pill },
+            chosenChip(),
+            // The profile page (opened from the avatar) is not a tab: no pill then.
+            { opacity: shown.some((r) => r.key === state.routes[state.index]?.key) ? 1 : 0, transform: [{ translateX: slots.x }] },
+          ]}
+        />
+      )}
       {liquid && (
         <View ref={pill} pointerEvents="none" style={[highlight as object, chosenChip()]} />
       )}
@@ -222,7 +237,7 @@ export function BottomTabBar(props: BottomTabBarProps) {
                     paddingVertical: size.itemPad,
                     borderRadius: radius.pill,
                     backgroundColor: 'transparent',
-                    ...(focused && !liquid ? chosenChip() : {}),
+                    ...(focused && !liquid && !glide ? chosenChip() : {}),
                   }
                 : {}),
             }}>
@@ -248,3 +263,41 @@ export function BottomTabBar(props: BottomTabBarProps) {
     </View>
   );
 }
+
+/**
+ * Phones: where the sliding pill sits. The tabs share the row evenly, so one width fits them all and
+ * the pill only moves sideways (a native-driven spring; with reduced motion it jumps). Right to left,
+ * the first tab is on the right.
+ */
+function usePhonePill(on: boolean, chosen: number) {
+  const [row, setRow] = useState({ width: 0, count: 0 });
+  const [x] = useState(() => new Animated.Value(0));
+  const placed = useRef(false);
+  const rtl = Platform.OS !== 'web' && I18nManager.isRTL;
+  const count = row.count;
+  const width = count > 0 ? row.width / count : 0;
+  useEffect(() => {
+    if (!on || width <= 0) return;
+    const to = (rtl ? count - 1 - chosen : chosen) * width;
+    if (!placed.current) {
+      placed.current = true;
+      x.setValue(to);
+      return;
+    }
+    let cancelled = false;
+    void AccessibilityInfo.isReduceMotionEnabled().then((still) => {
+      if (cancelled) return;
+      if (still) x.setValue(to);
+      else Animated.spring(x, { toValue: to, useNativeDriver: true, stiffness: 420, damping: 34, mass: 1 }).start();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [on, chosen, width, count, rtl, x]);
+  return {
+    x,
+    width,
+    rowLayout: (e: LayoutChangeEvent) => setRow({ width: e.nativeEvent.layout.width, count: Object.keys(TABS).length }),
+  };
+}
+

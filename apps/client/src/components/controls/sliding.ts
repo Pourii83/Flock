@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Platform, type LayoutChangeEvent, type ViewInstance } from 'react-native';
+import { AccessibilityInfo, Animated, Platform, type LayoutChangeEvent, type ViewInstance } from 'react-native';
 
 import { clamp, prefersReducedMotion, Spring, SPRINGS, useFrameJob } from '@/lib/spring';
 import { isGlass } from '@/theme';
@@ -67,6 +67,16 @@ export function useSlidingHighlight(
   const arrived = useRef(true);
   // Android: no frame loop, just the chosen item's box, kept in state.
   const [still, setStill] = useState<Rect | null>(null);
+  // Phones: the same box on springs, so the highlight glides to a new choice instead of jumping
+  // there (it only moved in one frame before). Size and place are layout props: JS-driven.
+  const [glide] = useState(() => ({ x: new Animated.Value(0), y: new Animated.Value(0), w: new Animated.Value(0), h: new Animated.Value(0) }));
+  const calm = useRef(false);
+  useEffect(() => {
+    if (web) return;
+    void AccessibilityInfo.isReduceMotionEnabled().then((v) => {
+      calm.current = v;
+    });
+  }, [web]);
 
   const target = () => rects.current[held ?? index];
   const paint = () => {
@@ -122,6 +132,16 @@ export function useSlidingHighlight(
     if (!r) return;
     if (!web) {
       setStill(r);
+      const to = { x: r.x, y: r.y, w: r.w, h: r.h };
+      if (jump || calm.current) {
+        (Object.keys(to) as (keyof typeof to)[]).forEach((k) => glide[k].setValue(to[k]));
+        return;
+      }
+      Animated.parallel(
+        (Object.keys(to) as (keyof typeof to)[]).map((k) =>
+          Animated.spring(glide[k], { toValue: to[k], useNativeDriver: false, stiffness: 420, damping: 34, mass: 1 }),
+        ),
+      ).start();
       return;
     }
     const slide = liquid ? SPRINGS.slide : SPRINGS.glide;
@@ -199,6 +219,8 @@ export function useSlidingHighlight(
     drop,
     /** Android: where the highlight sits (the web places it itself). */
     still,
+    /** Phones: `still` on springs, for an Animated.View's left, top, width and height. */
+    glide,
     itemLayout: (i: number) => (e: LayoutChangeEvent) => {
       const { x, y, width, height } = e.nativeEvent.layout;
       rects.current[i] = { x, y, w: width, h: height };

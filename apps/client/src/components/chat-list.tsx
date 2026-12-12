@@ -690,9 +690,10 @@ function ChipRow({
   // Liquid Glass on the web: one highlight slides under the chosen chip, inside the scrolling content
   // so it scrolls with the chips (the tab bar's, useSlidingHighlight). It may swell only into the 4px
   // the content keeps above and below the chips: the scroll box clips the rest.
-  const slide = capsule && slidesHighlight();
+  // Phones too (Telegram and Liquid Glass): the chosen chip used to light up in one frame there.
+  const slide = capsule && (slidesHighlight() || Platform.OS !== 'web');
   const lens = slide && liquidWeb() && liquidFull();
-  const { pill, drop, itemLayout, pressIn, pressOut } = useSlidingHighlight(activeIndex ?? 0, { lens, tall: 8 / CHIP_HEIGHT - 0.02 });
+  const { pill, drop, still, glide, itemLayout, pressIn, pressOut } = useSlidingHighlight(activeIndex ?? 0, { lens, tall: 8 / CHIP_HEIGHT - 0.02 });
   const highlight = { position: 'absolute', left: 0, top: 0, borderRadius: radius.pill, willChange: 'transform, width, opacity' } as const;
   return (
     <View
@@ -725,7 +726,18 @@ function ChipRow({
         }}
         scrollEventThrottle={16}
         contentContainerStyle={[{ gap: capsule ? 2 : 8 }, slide ? { paddingVertical: 4 } : null, contentStyle]}>
-        {slide && <View ref={pill} pointerEvents="none" style={[highlight as object, chosenChip()]} />}
+        {slide &&
+          (Platform.OS === 'web' ? (
+            <View ref={pill} pointerEvents="none" style={[highlight as object, chosenChip()]} />
+          ) : (
+            <Animated.View
+              pointerEvents="none"
+              style={[
+                { position: 'absolute', borderRadius: radius.pill, left: glide.x, top: glide.y, width: glide.w, height: glide.h, opacity: still ? 1 : 0 },
+                chosenChip(),
+              ]}
+            />
+          ))}
         {activeIndex === undefined
           ? children
           : Children.map(children, (child, index) => (

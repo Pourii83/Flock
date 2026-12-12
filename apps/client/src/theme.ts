@@ -185,12 +185,15 @@ export const getGlassOpacity = () => glassOpacity;
 export const getGlassQuality = () => glassQuality;
 /** Full glass only on the web, and not when it is solid anyway. */
 export const liquidFull = () => look === 'glass' && Platform.OS === 'web' && !glassIsSolid() && glassQuality === 'full';
+
 /**
  * The quality a device gets until the user picks one: Full on a computer with a mouse and a few cores,
  * Lite on phones, tablets, small machines and when the system asks for less motion.
  */
 function defaultGlassQuality(): GlassQuality {
-  if (Platform.OS !== 'web' || typeof window === 'undefined' || !window.matchMedia) return 'lite';
+  // Phones: Full is only a see-through tab bar (no extra work), so it is the default there.
+  if (Platform.OS !== 'web') return 'full';
+  if (typeof window === 'undefined' || !window.matchMedia) return 'lite';
   const fine = window.matchMedia('(pointer: fine)').matches;
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const nav = typeof navigator === 'undefined' ? null : (navigator as Navigator & { deviceMemory?: number });
@@ -426,7 +429,14 @@ function glassTokens(m: ThemeMode): Partial<Palette> {
   const tint = isDark ? '22, 27, 42' : '255, 255, 255';
   const scale = glassOpacity / 0.5;
   const clampA = (v: number) => Math.max(0.16, Math.min(0.94, Math.round(v * 100) / 100));
-  const a = (web: number, native: number) => `rgba(${tint}, ${solid ? 0.95 : blurs ? clampA(web * scale) : native})`;
+  // Phones follow the glass opacity slider too (it did nothing there): their own values are what the
+  // default opacity gives, and they scale from there.
+  const phone = (native: number) => Math.max(0.2, Math.min(0.97, Math.round(native * (glassOpacity / DEFAULT_GLASS_OPACITY) * 100) / 100));
+  const a = (web: number, native: number) => `rgba(${tint}, ${solid ? 0.95 : blurs ? clampA(web * scale) : phone(native)})`;
+  // The bars on phones (no blur there): Full is see-through like the rest of the glass and follows
+  // the opacity slider; Lite stays nearly solid, so the page under the floating tab bar never shows
+  // through its labels (Flock Issues).
+  const bars = (web: number, native: number) => (Platform.OS !== 'web' && !solid && glassQuality !== 'full' ? `rgba(${tint}, ${native})` : a(web, native * 0.84));
   const ink = isDark ? '255, 255, 255' : '15, 23, 42';
   return {
     canvas: 'transparent',
@@ -437,10 +447,8 @@ function glassTokens(m: ThemeMode): Partial<Palette> {
     rail: isDark ? a(0.34, 0.82) : a(0.42, 0.84),
     surface: isDark ? a(0.4, 0.56) : a(0.48, 0.64),
     bubble: isDark ? a(0.46, 0.64) : a(0.62, 0.8),
-    // Phones have no blur behind the bars: nearly solid, or the text under the floating tab bar
-    // shows through its labels (Flock Issues).
-    bar: isDark ? a(0.46, 0.97) : a(0.54, 0.97),
-    barDeep: isDark ? a(0.52, 1) : a(0.6, 1),
+    bar: isDark ? bars(0.46, 0.97) : bars(0.54, 0.97),
+    barDeep: isDark ? bars(0.52, 1) : bars(0.6, 1),
     glass: isDark ? a(0.42, 0.82) : a(0.48, 0.86),
     panel: isDark ? a(0.62, 0.96) : a(0.68, 0.97),
     // When transparency is reduced, secondary controls keep solid opaque surfaces so badges/chevrons read clearly.

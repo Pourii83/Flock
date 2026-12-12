@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Platform, Pressable, View, type TextStyle } from 'react-native';
+import { Animated, Platform, Pressable, View, type TextStyle } from 'react-native';
 
 import { colors, liquidFull, liquidWeb, material, radius } from '@/theme';
 import { Icon, T, type IconName } from '../ui';
@@ -47,7 +47,7 @@ export function Segmented<V extends string>({
   const lens = liquidWeb() && liquidFull();
   // A value none of the segments stands for (a custom size typed elsewhere) lights none of them.
   const chosen = options.findIndex((o) => o.value === value);
-  const { pill, drop, still, itemLayout, pressIn, pressOut } = useSlidingHighlight(Math.max(0, chosen), { lens });
+  const { pill, drop, still, glide, itemLayout, pressIn, pressOut } = useSlidingHighlight(Math.max(0, chosen), { lens });
   const web = Platform.OS === 'web';
   const highlight = {
     position: 'absolute',
@@ -55,8 +55,11 @@ export function Segmented<V extends string>({
     left: -1,
     top: -1,
     borderRadius: radius.pill,
-    ...(web ? { willChange: 'transform, width' } : still ? { left: still.x - 1, top: still.y - 1, width: still.w, height: still.h } : { opacity: 0 }),
+    ...(web ? { willChange: 'transform, width' } : still ? {} : { opacity: 0 }),
   } as const;
+  // Phones: the highlight glides on springs (useSlidingHighlight's `glide`), from inside the border.
+  const moving = !web && still ? { left: Animated.subtract(glide.x, 1), top: Animated.subtract(glide.y, 1), width: glide.w, height: glide.h } : null;
+  const Pill = web ? View : Animated.View;
   return (
     <View
       accessibilityRole="radiogroup"
@@ -72,11 +75,12 @@ export function Segmented<V extends string>({
         borderColor: colors.surfaceHigh,
         alignSelf: fit ? 'center' : 'stretch',
       }}>
-      <View
-        ref={pill}
+      <Pill
+        ref={pill as never}
         pointerEvents="none"
         style={[
           highlight as object,
+          moving as object,
           accent ? { backgroundColor: colors.amber, ...material('tint') } : { backgroundColor: colors.surfaceHighest, ...material('inset') },
           chosen < 0 ? { display: 'none' } : null,
         ]}
