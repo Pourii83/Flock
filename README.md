@@ -19,21 +19,35 @@
 </div>
 
 <p align="center">
-  <img src="docs/screenshots/chats.png" alt="Flock on desktop: a group chat with replies and reactions" width="100%" />
+  <img src="docs/screenshots/theme-glass.webp" alt="Flock on desktop in the Liquid Glass theme: a group chat with replies, reactions and a voice message" width="100%" />
+  <br /><sub><b>Liquid Glass</b></sub>
 </p>
+
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshots/theme-telegram.webp" alt="The same chat in the Telegram theme" /></td>
+    <td width="50%"><img src="docs/screenshots/theme-flock.webp" alt="The same chat in the Flock theme" /></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>Telegram</b></sub></td>
+    <td align="center"><sub><b>Flock</b></sub></td>
+  </tr>
+</table>
+
+More screenshots, phones included, are in the [documentation](https://docs.flock.beer).
 
 ## Key Features
 
 - 💬 **Chats**: direct messages, groups and channels, with replies, reactions, file sharing (the admin sets the size limit) and read receipts
 - 🎙️ **Voice messages**: waveform, playback that keeps going between chats, 1×/1.5×/2× speed
-- 🔔 **Push notifications**: Web Push in browsers and the installed web app (PWA) on computers and phones, even when Flock is closed (native Android APK notifications are not yet available)
+- 🔔 **Notifications**: on Android (through Google or straight from your server) and through Web Push in browsers and the installed web app (PWA), even when Flock is closed
 - 🔗 **Invite links**: anyone can join a group or channel with one tap; the owner can revoke the link
 - 🔒 **Secret chats**: optional end-to-end encryption; the server only stores ciphertext
 - 📞 **Voice & video calls**: one-to-one or in groups, full-screen video, screen sharing and noise cancellation
 - 🎟️ **Meeting links**: guests join a call from their browser, no account needed
 - 🛡️ **Admin settings**: create accounts, sign-up, guest access, upload limits and file retention, right inside the app
 - ☁️ **One-click cloud**: deploy the whole app on Railway or Render, no terminal needed
-- 🎨 **Themes**: light and dark, with any accent color
+- 🎨 **Themes**: Flock, Telegram and Liquid Glass, each light or dark, with any accent color
 - 📱 **Every device**: installable web app (PWA), Android and Windows
 - 🌍 **i18n**: English and Persian (right to left)
 

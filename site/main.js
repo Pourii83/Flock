@@ -3,6 +3,7 @@ const FA = {
   brand: 'فلاک',
   'nav.features': 'امکانات',
   'nav.demo': 'دمو',
+  'nav.themes': 'تم‌ها',
   'nav.docs': 'مستندات',
   'hero.eyebrow': 'پیام‌رسان فلاک',
   'hero.title1': 'با هم بمانید،',
@@ -33,7 +34,15 @@ const FA = {
   'f5.t': 'سرور خودتان',
   'f5.d': 'نصب با داکر یا یک اسکریپت. پیام‌ها و فایل‌ها همان‌جایی می‌مانند که شما می‌خواهید.',
   'f6.t': 'همه‌ی دستگاه‌ها',
-  'f6.d': 'اندروید، ویندوز و وب‌اپ نصب‌شدنی، با یک صندوق پیام زنده. فارسی و انگلیسی.',
+  'f6.d': 'اندروید، ویندوز و وب‌اپ نصب‌شدنی، با یک صندوق پیام زنده و اعلان. فارسی و انگلیسی.',
+  'themes.title': 'سه ظاهر، یک برنامه',
+  'themes.lead': 'ظاهر را در تنظیمات انتخاب کنید: هر کدام تیره و روشن دارد، با هر رنگی که بخواهید، روی دسکتاپ و گوشی.',
+  'themes.glass': 'Liquid Glass',
+  'themes.telegram': 'تلگرام',
+  'themes.flock': 'فلاک',
+  'themes.glass.d': 'شیشهٔ مات روی پس‌زمینه‌ای نرم از رنگ اصلی شما.',
+  'themes.telegram.d': 'رنگ‌ها، حباب‌ها و پس‌زمینهٔ نقش‌دار تلگرام.',
+  'themes.flock.d': 'سطح‌های یکدست و آرام، ظاهر کلاسیک فلاک.',
   'demo.tag': 'دموی زنده',
   'demo.title': 'فلاک را در مرورگر امتحان کنید',
   'demo.lead': 'روی سرور دمو حساب بسازید، یک دوست را دعوت کنید و چند پیام بفرستید. آخرین نسخه روی آن اجرا می‌شود.',
@@ -73,6 +82,32 @@ try { saved = localStorage.getItem('flock.site.lang'); } catch {}
 const initial = saved || (/^fa\b/i.test(navigator.language || '') ? 'fa' : 'en');
 if (initial === 'fa') apply('fa');
 btn.addEventListener('click', () => apply(document.documentElement.lang === 'fa' ? 'en' : 'fa'));
+
+// Themes: one tab per look swaps the desktop and phone screenshots and the line under the tabs.
+const THEME_EN = {
+  glass: ['Frosted glass over a soft wallpaper drawn from your accent color.', 'Liquid Glass'],
+  telegram: ["Telegram's colors, bubbles and doodled wallpaper.", 'Telegram'],
+  flock: ["Solid, calm surfaces: Flock's classic look.", 'Flock'],
+};
+const note = document.getElementById('theme-note');
+const desk = document.getElementById('shot-desk');
+const phone = document.getElementById('shot-phone');
+for (const look of Object.keys(THEME_EN)) {
+  const pre = new Image();
+  pre.src = `/img/theme-${look}.webp`;
+}
+for (const tab of document.querySelectorAll('.theme-tabs [data-theme]')) {
+  tab.addEventListener('click', () => {
+    const look = tab.dataset.theme;
+    for (const t of document.querySelectorAll('.theme-tabs [data-theme]')) t.setAttribute('aria-selected', String(t === tab));
+    desk.src = `/img/theme-${look}.webp`;
+    phone.src = `/img/mobile-chat-${look}.webp`;
+    desk.alt = `Flock on the desktop in the ${THEME_EN[look][1]} theme: a group chat with replies, reactions and a voice message`;
+    note.dataset.i18n = `themes.${look}.d`;
+    EN.set(note, THEME_EN[look][0]);
+    note.textContent = document.documentElement.lang === 'fa' ? FA[`themes.${look}.d`] : THEME_EN[look][0];
+  });
+}
 
 for (const b of document.querySelectorAll('[data-copy]')) {
   b.addEventListener('click', async () => {

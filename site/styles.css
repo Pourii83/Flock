@@ -162,6 +162,21 @@ section h2 { font-size: clamp(28px, 3.6vw, 40px); line-height: 1.2; margin: 0 0 
 .copy code { font-family: ui-monospace, Consolas, monospace; font-size: 14px; }
 .copy-label { font-size: 13px; font-weight: 700; color: var(--on-amber); background: var(--amber); padding: 3px 10px; border-radius: 999px; }
 
+/* ---------- themes ---------- */
+.themes { padding: 0 0 80px; scroll-margin-top: 90px; }
+.theme-tabs { display: inline-flex; gap: 4px; padding: 4px; border-radius: 999px; background: var(--rail); border: 1px solid var(--hairline); }
+.theme-tabs button {
+  font: inherit; font-size: 15px; font-weight: 600; color: var(--muted); background: none; border: 0;
+  padding: 9px 20px; border-radius: 999px; cursor: pointer; transition: background .2s, color .2s;
+}
+.theme-tabs button:hover { color: var(--text); }
+.theme-tabs button[aria-selected="true"] { background: var(--amber); color: var(--on-amber); }
+.theme-note { color: var(--muted); font-size: 15px; margin: 14px 0 28px; min-height: 1.5em; }
+.shots { position: relative; padding-inline-end: 120px; }
+.shot-desk, .shot-phone { display: block; height: auto; border: 1px solid var(--hairline); box-shadow: 0 30px 80px rgba(0, 0, 0, .45); }
+.shot-desk { width: 100%; border-radius: 14px; }
+.shot-phone { position: absolute; inset-inline-end: 0; bottom: -40px; width: 22%; border-radius: 26px; }
+
 /* ---------- docs ---------- */
 .docs {
   display: flex; align-items: center; justify-content: space-between; gap: 32px;
@@ -182,6 +197,8 @@ section h2 { font-size: clamp(28px, 3.6vw, 40px); line-height: 1.2; margin: 0 0 
   .grid { grid-template-columns: repeat(2, 1fr); }
   .demo-card { grid-template-columns: 1fr; padding: 30px; }
   .docs { flex-direction: column; align-items: flex-start; }
+  .shots { padding-inline-end: 0; }
+  .shot-phone { display: none; }
 }
 @media (max-width: 600px) {
   .links { display: none; }
@@ -190,9 +207,11 @@ section h2 { font-size: clamp(28px, 3.6vw, 40px); line-height: 1.2; margin: 0 0 
   .lead { font-size: 17px; }
   .cta .btn, .docs-actions .btn { flex: 1 1 100%; }
   .demo-card { padding: 22px; border-radius: 22px; }
+  .theme-tabs { display: flex; }
+  .theme-tabs button { flex: 1; padding: 9px 8px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   .pulse { animation: none; }
-  .card, .btn { transition: none; }
+  .card, .btn, .theme-tabs button { transition: none; }
 }
