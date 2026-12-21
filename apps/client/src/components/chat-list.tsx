@@ -595,11 +595,19 @@ function ChipRow({
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const items = useRef<(ComponentRef<typeof View> | null)[]>([]);
   const itemX = useRef<number[]>([]);
-  useEffect(() => {
-    if (activeIndex === undefined) return;
-    const node = items.current[activeIndex] as unknown as { scrollIntoView?: (options: object) => void } | null;
-    if (Platform.OS === 'web' && node?.scrollIntoView) node.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
-    else scrollRef.current?.scrollTo({ x: Math.max(0, (itemX.current[activeIndex] ?? 0) - 16), animated: true });
+  useEffect(() => {
+    if (activeIndex === undefined) return;
+    if (Platform.OS === 'web') {
+      // Scroll only this row, never scrollIntoView: that also scrolls the page around it, and on a
+      // phone the Chats page ended up shifted sideways by the slide's distance (Flock Issues).
+      const scroller = (scrollRef.current as unknown as { getScrollableNode?: () => HTMLElement | null } | null)?.getScrollableNode?.();
+      const node = items.current[activeIndex] as unknown as HTMLElement | null;
+      if (!scroller || !node?.getBoundingClientRect) return;
+      const box = scroller.getBoundingClientRect();
+      const rect = node.getBoundingClientRect();
+      const delta = rect.left < box.left ? rect.left - box.left - 16 : rect.right > box.right ? rect.right - box.right + 16 : 0;
+      if (delta) scroller.scrollTo({ left: scroller.scrollLeft + delta, behavior: 'smooth' });
+    } else scrollRef.current?.scrollTo({ x: Math.max(0, (itemX.current[activeIndex] ?? 0) - 16), animated: true });
   }, [activeIndex]);
   // A mouse wheel or a drag scrolls the row sideways (user request: an easy scroll for the desktop tabs). Wheel only
   // while the row overflows and the wheel moves up/down; a sideways trackpad swipe keeps its own way.

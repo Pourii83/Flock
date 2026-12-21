@@ -359,6 +359,105 @@ export function ChatThread({
     rowsRef.current = rows;
     messagesRef.current = messages;
   });
+  // Telegram-style powder dissolve on the web: a deleted message stays for one short animation while
+  // it breaks into dust, while the real list places the rows after it straight away. The ghosts are
+  // display-only, so nothing else (jumps, selection, read markers) sees them.
+  type GhostRow = { id: string; row: Row; afterId?: string; beforeId?: string };
+  const rowKey = (r: Row) => (r.type === 'day' ? r.key : r.message.id);
+  const [ghostState, setGhostState] = useState<{ conv: string; rows: Row[]; ghosts: GhostRow[] }>(() => ({ conv: conversationId, rows, ghosts: [] }));
+  let ghosts = ghostState.ghosts;
+  if (ghostState.conv !== conversationId || ghostState.rows !== rows) {
+    // Detected while rendering (the same pattern as the dismissed screen state in the call overlay):
+    // rows that were here last time and are gone now get one ghost, anchored to a surviving neighbour.
+    const alive = new Set(rows.map(rowKey));
+    const kept =
+      Platform.OS === 'web' && ghostState.conv === conversationId
+        ? ghostState.ghosts.filter((g) => {
+            const anchor = g.afterId ?? g.beforeId;
+            return !anchor || alive.has(anchor);
+          })
+        : [];
+    const add: GhostRow[] = [];
+    if (Platform.OS === 'web' && ghostState.conv === conversationId) {
+      for (const row of ghostState.rows) {
+        if (row.type === 'day') continue;
+        const id = row.message.id;
+        if (alive.has(id) || row.message.pending || row.message.failed) continue;
+        if (kept.some((g) => g.id === id) || add.some((g) => g.id === id)) continue;
+        if (add.length >= 12) break;
+        const index = ghostState.rows.indexOf(row);
+        let afterId: string | undefined;
+        for (let i = index - 1; i >= 0; i -= 1) {
+          const key = rowKey(ghostState.rows[i]);
+          if (alive.has(key)) {
+            afterId = key;
+            break;
+          }
+        }
+        let beforeId: string | undefined;
+        if (!afterId) {
+          for (let i = index + 1; i < ghostState.rows.length; i += 1) {
+            const key = rowKey(ghostState.rows[i]);
+            if (alive.has(key)) {
+              beforeId = key;
+              break;
+            }
+          }
+        }
+        add.push({ id, row, afterId, beforeId });
+      }
+    }
+    ghosts = [...kept, ...add];
+    setGhostState({ conv: conversationId, rows, ghosts });
+  }
+  // Each ghost is removed after the 520ms dissolve has finished (a little longer keeps the last frame).
+  const ghostTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const scheduledGhosts = useRef(new Set<string>());
+  useEffect(() => {
+    for (const ghost of ghosts) {
+      if (scheduledGhosts.current.has(ghost.id)) continue;
+      scheduledGhosts.current.add(ghost.id);
+      const timer = setTimeout(() => {
+        scheduledGhosts.current.delete(ghost.id);
+        setGhostState((s) => {
+          const left = s.ghosts.filter((g) => g.id !== ghost.id);
+          return left.length === s.ghosts.length ? s : { ...s, ghosts: left };
+        });
+      }, 680);
+      ghostTimers.current.push(timer);
+    }
+  }, [ghosts]);
+  useEffect(
+    () => () => {
+      ghostTimers.current.forEach(clearTimeout);
+      ghostTimers.current = [];
+      scheduledGhosts.current.clear();
+    },
+    [],
+  );
+  const displayRows = useMemo(() => {
+    if (!ghosts.length) return rows;
+    const list = [...rows];
+    for (const ghost of ghosts) {
+      if (ghost.afterId) {
+        const at = list.findIndex((r) => rowKey(r) === ghost.afterId);
+        if (at >= 0) {
+          list.splice(at + 1, 0, ghost.row);
+          continue;
+        }
+      }
+      if (ghost.beforeId) {
+        const at = list.findIndex((r) => rowKey(r) === ghost.beforeId);
+        if (at >= 0) {
+          list.splice(at, 0, ghost.row);
+          continue;
+        }
+      }
+      list.push(ghost.row);
+    }
+    return list;
+  }, [rows, ghosts]);
+  const ghostIds = useMemo(() => new Set(ghosts.map((g) => g.id)), [ghosts]);
   // Floating date over the list while scrolling up: the day of the oldest row on screen (clickable to jump to day start).
   const [floatingDay, setFloatingDay] = useState<{ label: string; createdAt: number; firstMessageId: string } | null>(null);
   const [dayHovered, setDayHovered] = useState(false);
@@ -425,7 +524,8 @@ export function ChatThread({
     enabled: loadedMessages,
     scope: conversationId,
     node: () => (listRef.current as unknown as { getScrollableNode?: () => HTMLElement } | null)?.getScrollableNode?.(),
-    order: () => rowsRef.current.flatMap((row) => (row.type === 'message' && !row.message.pending && !row.message.failed ? [row.message.id] : [])),
+    order: () =>
+      rowsRef.current.flatMap((row) => (row.type !== 'day' && !row.message.pending && !row.message.failed ? [row.message.id] : [])),
     get: () => selectionRef.current,
     set: (ids) => {
       selectionRef.current = ids;
@@ -843,7 +943,7 @@ export function ChatThread({
           // Web: no scrollbar inside the thread, and a soft fade at the top edge while there is
           // older history above (both styled in theme.ts).
           {...(Platform.OS === 'web' ? ({ dataSet: { chatScroll: '1', scrolled: scrolledUp ? '1' : '0' } } as object) : {})}
-          data={rows}
+          data={displayRows}
           keyExtractor={(r) => (r.type === 'day' ? r.key : r.message.id)}
           onEndReached={() => hasMore && chatStore.loadOlder(conversationId)}
           onLayout={(e) => setListTop(e.nativeEvent.layout.y)}
@@ -878,42 +978,59 @@ export function ChatThread({
             alignSelf: 'center',
           }}
           ListFooterComponent={messages.length === 0 ? <EmptyThread conversation={conversation} /> : undefined}
-          renderItem={({ item }) =>
-            item.type === 'day' ? (
-              <DayDivider label={item.label} desktop={desktop} />
-            ) : item.type === 'system' ? (
-              <SystemNote
-                message={item.message}
-                meId={user?.id}
-                menuOpen={menu?.message.id === item.message.id}
-                onOpenMenu={(point) => setMenu({ message: item.message, point })}
-                onJumpTo={(id) => void jumpTo(id)}
-              />
-            ) : item.type === 'call' ? (
-              <CallNote
-                message={item.message}
-                meId={user?.id}
-                menuOpen={menu?.message.id === item.message.id}
-                onOpenMenu={(point) => setMenu({ message: item.message, point })}
-              />
-            ) : (
-              <Bubble
-                row={item}
-                conversation={conversation}
-                mine={item.message.senderId === user?.id}
-                desktop={desktop}
-                highlighted={highlightId === item.message.id}
-                highlightQuote={highlightId === item.message.id ? highlightQuote : null}
-                menuOpen={menu?.message.id === item.message.id}
-                selected={selection.includes(item.message.id)}
-                selectionMode={selection.length > 0}
-                onToggleSelect={() => toggleSelected(item.message.id)}
-                onReply={() => setReplyTo(item.message)}
-                onOpenMenu={(point) => setMenu({ message: item.message, point })}
-                onJumpTo={(id, quote) => void jumpTo(id, quote)}
-              />
-            )
-          }
+          renderItem={({ item }) => {
+            const node =
+              item.type === 'day' ? (
+                <DayDivider label={item.label} desktop={desktop} />
+              ) : item.type === 'system' ? (
+                <SystemNote
+                  message={item.message}
+                  meId={user?.id}
+                  menuOpen={menu?.message.id === item.message.id}
+                  onOpenMenu={(point) => setMenu({ message: item.message, point })}
+                  onJumpTo={(id) => void jumpTo(id)}
+                  desktop={desktop}
+                  selected={selection.includes(item.message.id)}
+                  selectionMode={selection.length > 0}
+                  onToggleSelect={() => toggleSelected(item.message.id)}
+                />
+              ) : item.type === 'call' ? (
+                <CallNote
+                  message={item.message}
+                  meId={user?.id}
+                  menuOpen={menu?.message.id === item.message.id}
+                  onOpenMenu={(point) => setMenu({ message: item.message, point })}
+                  desktop={desktop}
+                  selected={selection.includes(item.message.id)}
+                  selectionMode={selection.length > 0}
+                  onToggleSelect={() => toggleSelected(item.message.id)}
+                />
+              ) : (
+                <Bubble
+                  row={item}
+                  conversation={conversation}
+                  mine={item.message.senderId === user?.id}
+                  desktop={desktop}
+                  highlighted={highlightId === item.message.id}
+                  highlightQuote={highlightId === item.message.id ? highlightQuote : null}
+                  menuOpen={menu?.message.id === item.message.id}
+                  selected={selection.includes(item.message.id)}
+                  selectionMode={selection.length > 0}
+                  onToggleSelect={() => toggleSelected(item.message.id)}
+                  onReply={() => setReplyTo(item.message)}
+                  onOpenMenu={(point) => setMenu({ message: item.message, point })}
+                  onJumpTo={(id, quote) => void jumpTo(id, quote)}
+                />
+              );
+            // A message that was just deleted: keep its node and let the CSS dust animation play.
+            if (item.type !== 'day' && Platform.OS === 'web' && ghostIds.has(item.message.id))
+              return (
+                <View {...({ dataSet: { dissolve: '1' } } as object)}>
+                  {node}
+                </View>
+              );
+            return node;
+          }}
         />
       )}
       {floating && (

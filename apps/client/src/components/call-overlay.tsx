@@ -27,6 +27,7 @@ import { ChatToasts, MediaBlockedCard } from './call/notices';
 import { AudioDevicePanel, CallInvitePanel, CallQualityPanel, CameraPanel, MicPanel, MoreSheet, ReactionsPopover } from './call/popovers';
 import { CameraButton, DockButton, DockPill, DockTile, MicButton, OutputButton } from './call/dock';
 import { FloatingReaction, ScreenStage, SelfView, TileGrid } from './call/stage';
+import { WatchCard, WatchSharePanel } from './call/watch';
 
 export function CallOverlay() {
   const { call } = useCalls();
@@ -269,6 +270,7 @@ function ActiveCall() {
     { icon: 'eye-off', label: t('Hide call controls automatically'), active: autoHide, onPress: () => setAutoHideHere({ callId: call.callId, on: !autoHide }) },
     ...(canInvite ? [{ icon: 'user-plus' as const, label: t('Invite to call'), onPress: () => setPanel('invite') }] : []),
     ...(call.room ? [{ icon: 'link' as const, label: t('Copy meeting link'), onPress: () => void copyMeetingLink() }] : []),
+    { icon: 'tv' as const, label: t('Watch together'), active: !!call.sharedMedia, onPress: () => setPanel('watch') },
     { icon: 'minimize-2', label: t('Minimize call'), onPress: () => setMinimized(true), full: true },
   ];
   // Phone dock: six equal columns across the panel (every gap between buttons the same).
@@ -352,6 +354,19 @@ function ActiveCall() {
               <T variant="labelLg" style={{ fontSize: 16, flexShrink: 1 }} numberOfLines={1}>
                 {callName(call, single?.user)}
               </T>
+              <Tooltip label={t('Watch together')}>
+                <Pressable
+                  accessibilityLabel={t('Watch together')}
+                  onPress={() => setPanel((open) => (open === 'watch' ? null : 'watch'))}
+                  hitSlop={8}
+                  style={({ pressed }) => ({
+                    padding: 7,
+                    borderRadius: 16,
+                    backgroundColor: panel === 'watch' || call.sharedMedia ? colors.amberTint : pressed ? colors.surfaceHighest : colors.surfaceHigh,
+                  })}>
+                  <Icon name="tv" size={16} color={panel === 'watch' || call.sharedMedia ? colors.amberText : colors.text} />
+                </Pressable>
+              </Tooltip>
               <Tooltip label={t('Minimize call')}>
                 <Pressable
                   accessibilityLabel={t('Minimize call')}
@@ -566,6 +581,9 @@ function ActiveCall() {
         </Animated.View>
       </SafeAreaView>
 
+      {/* Watch together: the shared link's player floats over the stage while everyone watches. */}
+      <WatchCard top={insets.top + headerHeight + 8} endInset={stageEnd} />
+
       {selfViewShown && (
         <SelfView
           stage={stage}
@@ -623,6 +641,7 @@ function ActiveCall() {
       )}
       {panel === 'quality' && <CallQualityPanel onClose={() => setPanel(null)} bottom={dockHeight + insets.bottom} anchorX={wide ? qualX : null} stageWidth={stage.width} />}
       {panel === 'invite' && <CallInvitePanel onClose={() => setPanel(null)} />}
+      {panel === 'watch' && <WatchSharePanel onClose={() => setPanel(null)} />}
       {panel === 'audio' && <AudioDevicePanel onClose={() => setPanel(null)} bottom={dockHeight + insets.bottom} anchorX={outX} stageWidth={stage.width} />}
       {panel === 'cameras' && <CameraPanel onClose={() => setPanel(null)} bottom={dockHeight + insets.bottom} anchorX={camX} stageWidth={stage.width} />}
       {panel === 'reactions' && (

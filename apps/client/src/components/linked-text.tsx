@@ -4,7 +4,7 @@ import { Linking, Platform, StyleSheet, Text, View, type TextProps, type TextSty
 
 import { t } from '@/lib/i18n';
 import { parseInline, type Inline } from '@/lib/rich-text';
-import { fonts, radius } from '@/theme';
+import { colors, fonts, radius } from '@/theme';
 
 import { contentDirection, IconButton, persianFont, T } from './ui';
 
@@ -98,7 +98,11 @@ export function LinkedText({
           key={`${key}-${j}`}
           onPress={() => openUrl(part.text)}
           accessibilityRole="link"
-          style={[{ color: linkColor ?? color, textDecorationLine: 'underline' }, Platform.OS === 'web' ? ({ cursor: 'pointer' } as object) : null]}>
+          {...(Platform.OS === 'web' ? ({ dataSet: { flockLink: '1' } } as object) : {})}
+          style={[
+            { color: linkColor ?? colors.amberText, ...(Platform.OS === 'web' ? null : { textDecorationLine: 'underline' as const }) },
+            Platform.OS === 'web' ? ({ cursor: 'pointer' } as object) : null,
+          ]}>
           {part.text}
         </Text>
       ) : part.kind === 'mention' ? (
@@ -109,7 +113,8 @@ export function LinkedText({
             onMentionPress?.(part.text.slice(1));
           }}
           accessibilityRole="link"
-          style={[{ color: linkColor ?? color, fontFamily: fonts.semibold }, Platform.OS === 'web' ? ({ cursor: 'pointer' } as object) : null]}>
+          {...(Platform.OS === 'web' ? ({ dataSet: { flockLink: '1' } } as object) : {})}
+          style={[{ color: linkColor ?? colors.amberText, fontFamily: fonts.semibold }, Platform.OS === 'web' ? ({ cursor: 'pointer' } as object) : null]}>
           {part.text}
         </Text>
       ) : (

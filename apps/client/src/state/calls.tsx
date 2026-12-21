@@ -110,6 +110,25 @@ export type CallRemote = {
   screen: boolean;
 };
 
+export type CallMediaPermissions = { playPause: boolean; seek: boolean; mute: boolean };
+export type CallMediaKind = 'youtube' | 'video' | 'audio' | 'link';
+/** A link shared for "watch together" in a call: played in sync, with permissions set by its sharer. */
+export type CallMedia = {
+  id: string;
+  url: string;
+  kind: CallMediaKind;
+  title: string;
+  sharedBy: string;
+  sharedByName: string;
+  playing: boolean;
+  /** Seconds into the link when the state last changed. */
+  position: number;
+  /** Local clock time of that change (the server's clock is mapped to ours). */
+  updatedAt: number;
+  muted: boolean;
+  permissions: CallMediaPermissions;
+};
+
 export type CallState = {
   localSpeaking?: boolean;
   /** My own connection: weak when the links to most others are weak (it's then likely on my side). */
@@ -174,6 +193,8 @@ export type CallState = {
   guest: boolean;
   /** Set when this call is a meeting room opened from a link. */
   room: { code: string; ownerId: string; expiresAt: number | null } | null;
+  /** The link everyone is watching together in this call, if any. */
+  sharedMedia: CallMedia | null;
   audioDevices: AudioDeviceChoice[];
   audioInputId: string;
   audioOutputId: string;
@@ -221,6 +242,7 @@ const IDLE: CallState = {
   streamFps: 30,
   guest: false,
   room: null,
+  sharedMedia: null,
   audioDevices: [],
   audioInputId: 'default',
   audioOutputId: 'default',
@@ -237,6 +259,13 @@ type CallApi = {
   /** Joins a group call from a private temporary invitation. */
   joinInvitedCall: (callId: string) => Promise<void>;
   inviteGuests: (userIds: string[]) => Promise<User[]>;
+  /** Shares a link to watch together in this call (meeting room, group or direct call). */
+  shareMedia: (url: string, kind: CallMediaKind, title?: string) => Promise<CallMedia | null>;
+  /** Play/pause/seek/mute on the shared link, or a position heartbeat (sync). */
+  controlMedia: (action: 'play' | 'pause' | 'seek' | 'mute' | 'unmute' | 'sync', value?: number) => void;
+  /** The sharer decides what the others may do with the shared link. */
+  setMediaPermission: (permission: keyof CallMediaPermissions, allowed: boolean) => void;
+  stopMedia: () => void;
   /** Joins a meeting room by its link code; resolves with an error message if it couldn't. */
   joinRoom: (code: string, start?: JoinStart) => Promise<string | null>;
   /** Who I am in calls: my account, or my guest identity in a meeting room. */
@@ -297,6 +326,27 @@ export const STREAM_PRESETS: Record<StreamQuality, { width: number; height: numb
 
 const memberOf = (conversationId: string | null, userId: string) =>
   chatStore.state.conversations.find((c) => c.id === conversationId)?.members.find((m) => m.id === userId) ?? null;
+
+const MEDIA_KINDS: CallMediaKind[] = ['youtube', 'video', 'audio', 'link'];
+/** Maps the server's clock for a shared link to this device's clock, so drift counts right. */
+function normalizeMedia(raw: any, now?: number): CallMedia | null {
+  if (!raw || typeof raw.url !== 'string' || !raw.url) return null;
+  const offset = typeof now === 'number' && Number.isFinite(now) ? Date.now() - now : 0;
+  const perm = raw.permissions ?? {};
+  return {
+    id: String(raw.id ?? ''),
+    url: raw.url,
+    kind: MEDIA_KINDS.includes(raw.kind) ? raw.kind : 'link',
+    title: typeof raw.title === 'string' ? raw.title : '',
+    sharedBy: String(raw.sharedBy ?? ''),
+    sharedByName: typeof raw.sharedByName === 'string' ? raw.sharedByName : '',
+    playing: !!raw.playing,
+    position: Math.max(0, Number(raw.position) || 0),
+    updatedAt: (Number(raw.updatedAt) || Date.now()) + offset,
+    muted: !!raw.muted,
+    permissions: { playPause: perm.playPause !== false, seek: perm.seek !== false, mute: perm.mute !== false },
+  };
+}
 
 export function CallProvider({ children }: { children: ReactNode }) {
   const { user: account } = useAuth();
@@ -752,6 +802,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           // A direct call keeps the other person's name (older servers sent the caller's view of it).
           title: res.isGroup ? (res.title ?? callRef.current.title) : callRef.current.title,
           guest: !!res.guest,
+          ...(res.media !== undefined ? { sharedMedia: normalizeMedia(res.media, res.now) } : {}),
         });
         const ready = await mediaReady.current;
         for (const participant of (res.participants ?? []) as User[]) {
@@ -919,6 +970,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (callRef.current.callId === callId) cleanup();
     };
 
+    const onMedia = ({ callId, media, now }: { callId: string; media: unknown; now?: number }) => {
+      if (callRef.current.callId !== callId) return;
+      setCall((c) => ({ ...c, sharedMedia: normalizeMedia(media, now) }));
+    };
+
     // The server connection came back mid-call: take my place in the call again on this connection.
     // The call itself ends only if the server already gave up on me (after its grace period).
     const onReconnect = () => {
@@ -931,6 +987,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
           cleanup();
           return;
         }
+        if (res?.media !== undefined) patch({ sharedMedia: normalizeMedia(res.media, res.now) });
         // Links that died while I was away renegotiate from my side.
         for (const [userId, { pc }] of peers.current) {
           if (['connected', 'completed'].includes(pc.iceConnectionState)) continue;
@@ -951,6 +1008,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     socket.on('call:ring-stop', onRingStop);
     socket.on('call:signal', onSignal);
     socket.on('call:ended', onEnded);
+    socket.on('call:media', onMedia);
     socket.on('connect', onReconnect);
     return () => {
       socket.off('connect', onReconnect);
@@ -961,6 +1019,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       socket.off('call:ring-stop', onRingStop);
       socket.off('call:signal', onSignal);
       socket.off('call:ended', onEnded);
+      socket.off('call:media', onMedia);
     };
   }, [user, connected, cleanup, patch, setCall, closePeer, upsertRemote, handleSignal, signal]);
 
@@ -1133,7 +1192,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
         cleanup();
         return t(res.error || 'This meeting has ended');
       }
-      patch({ callId: res.callId, title: res.title || t('Meeting'), room: res.room });
+      patch({
+        callId: res.callId,
+        title: res.title || t('Meeting'),
+        room: res.room,
+        ...(res.media !== undefined ? { sharedMedia: normalizeMedia(res.media, res.now) } : {}),
+      });
       const ready = await mediaReady.current;
       // The tracks already follow it (see prepareMedia); the others still have to be told.
       if (ready && callRef.current.micMuted) signal({ type: 'muted', muted: true });
@@ -1781,6 +1845,68 @@ export function CallProvider({ children }: { children: ReactNode }) {
     for (const remote of callRef.current.remotes) await offerTo(remote.userId).catch((e) => console.warn('[flock] offer failed', e));
   }, [patch, prepareMedia, signal, offerTo]);
 
+  const shareMedia = useCallback(
+    async (url: string, kind: CallMediaKind, title?: string) => {
+      const callId = callRef.current.callId;
+      const socket = chatStore.socket;
+      if (!callId || !socket) return null;
+      const res = await new Promise<any>((resolve) => socket.emit('call:media:share', { callId, url, kind, title }, (answer: any) => resolve(answer)));
+      if (!res?.ok) {
+        throw new Error(t(res?.error === 'invalid link' ? 'Enter a valid link that starts with http:// or https://' : res?.error || 'Could not share this link'));
+      }
+      if (callRef.current.callId !== callId) return null;
+      const shared = normalizeMedia(res.media, res.now);
+      patch({ sharedMedia: shared });
+      return shared;
+    },
+    [patch],
+  );
+
+  const controlMedia = useCallback(
+    (action: 'play' | 'pause' | 'seek' | 'mute' | 'unmute' | 'sync', value?: number) => {
+      const { callId, sharedMedia } = callRef.current;
+      if (!callId || !sharedMedia) return;
+      const at = typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : undefined;
+      // Follow the change here at once; the server's broadcast then reaches the others.
+      setCall((c) => {
+        const cur = c.sharedMedia;
+        if (!cur) return c;
+        let next: CallMedia = cur;
+        if (action === 'play' || action === 'pause') next = { ...cur, playing: action === 'play', ...(at != null ? { position: at } : {}), updatedAt: Date.now() };
+        else if (action === 'seek') {
+          if (at == null) return c;
+          next = { ...cur, position: at, updatedAt: Date.now() };
+        } else if (action === 'mute' || action === 'unmute') next = { ...cur, muted: action === 'mute', updatedAt: Date.now() };
+        else if (action === 'sync') {
+          if (at == null) return c;
+          next = { ...cur, position: at, updatedAt: Date.now() };
+        }
+        return { ...c, sharedMedia: next };
+      });
+      chatStore.socket?.emit('call:media:control', { callId, action, value: at });
+    },
+    [setCall],
+  );
+
+  const setMediaPermission = useCallback(
+    (permission: keyof CallMediaPermissions, allowed: boolean) => {
+      const { callId, sharedMedia } = callRef.current;
+      if (!callId || !sharedMedia || sharedMedia.sharedBy !== user?.id) return;
+      setCall((c) =>
+        c.sharedMedia ? { ...c, sharedMedia: { ...c.sharedMedia, permissions: { ...c.sharedMedia.permissions, [permission]: !!allowed } } } : c,
+      );
+      chatStore.socket?.emit('call:media:permission', { callId, permission, allowed: !!allowed });
+    },
+    [setCall, user?.id],
+  );
+
+  const stopMedia = useCallback(() => {
+    const { callId, sharedMedia } = callRef.current;
+    if (!callId || !sharedMedia) return;
+    setCall((c) => ({ ...c, sharedMedia: null }));
+    chatStore.socket?.emit('call:media:stop', { callId });
+  }, [setCall]);
+
   const value = useMemo<CallApi>(
     () => ({
       call,
@@ -1790,6 +1916,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
       joinCall,
       joinInvitedCall,
       inviteGuests,
+      shareMedia,
+      controlMedia,
+      setMediaPermission,
+      stopMedia,
       joinRoom,
       self: user,
       accept,
@@ -1827,6 +1957,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
       joinCall,
       joinInvitedCall,
       inviteGuests,
+      shareMedia,
+      controlMedia,
+      setMediaPermission,
+      stopMedia,
       joinRoom,
       user,
       accept,

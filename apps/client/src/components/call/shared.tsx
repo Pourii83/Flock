@@ -104,7 +104,7 @@ export function useElapsed(since: number | null) {
   return since ? Math.max(0, Math.floor((now - since) / 1000)) : 0;
 }
 
-export type Panel = 'chat' | 'quality' | 'invite' | 'audio' | 'mic' | 'more' | 'reactions' | 'cameras' | null;
+export type Panel = 'chat' | 'quality' | 'invite' | 'audio' | 'mic' | 'more' | 'reactions' | 'cameras' | 'watch' | null;
 
 /** Where a dock button sits (horizontal centre in window coordinates) so its popover can open above it. */
 export function useAnchor() {

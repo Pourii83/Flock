@@ -173,15 +173,15 @@ function bezel(kind: Kind, w: number, h: number) {
   if (kind === 'drop') {
     // A clear drop is rim almost to the middle: it bends and magnifies what it sits on.
     const depth = Math.max(6, short * 0.5);
-    return { depth, bend: depth * 0.95, split: 0.22 };
+    return { depth, bend: depth * 0.95, split: 0 };
   }
   if (kind === 'lens') {
     // A small control is mostly rim, like a drop of water.
     const depth = Math.max(6, Math.min(18, short * 0.42));
-    return { depth, bend: depth * 0.85, split: 0.18 };
+    return { depth, bend: depth * 0.85, split: 0 };
   }
   const depth = Math.max(8, Math.min(kind === 'float' ? 24 : 20, short * 0.3));
-  return { depth, bend: depth * (kind === 'float' ? 1 : 0.9), split: w * h < 150_000 ? 0.1 : 0 };
+  return { depth, bend: depth * (kind === 'float' ? 1 : 0.9), split: 0 };
 }
 
 function makeFilter(key: string, kind: Kind, w: number, h: number, r: number) {

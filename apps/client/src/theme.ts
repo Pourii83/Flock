@@ -1197,6 +1197,21 @@ export function applyTheme(next: ThemeMode) {
       /* A sideways row held with the mouse (the chat filters): open hand, then closed while dragging. */
       [data-hdrag='grab'], [data-hdrag='grab'] * { cursor: grab !important; }
       [data-hdrag='grabbing'], [data-hdrag='grabbing'] * { cursor: grabbing !important; }
+      /* A link is tinted like other messengers and only underlines while the pointer is on it. */
+      [data-flock-link] { text-decoration: none !important; }
+      [data-flock-link]:hover { text-decoration: underline !important; }
+      /* A deleted message breaks into dust and drifts up, like Telegram's powder dissolve. */
+      [data-dissolve] {
+        pointer-events: none;
+        animation: flock-dissolve 520ms cubic-bezier(0.4, 0, 0.2, 1) forwards;
+        will-change: opacity, transform, filter;
+      }
+      @keyframes flock-dissolve {
+        0% { opacity: 1; transform: scale(1); filter: blur(0); -webkit-mask-image: radial-gradient(circle, #000 1.2px, transparent 1.6px); mask-image: radial-gradient(circle, #000 1.2px, transparent 1.6px); -webkit-mask-size: 1px 1px; mask-size: 1px 1px; }
+        40% { opacity: 0.9; transform: scale(0.985) translateY(-1px); filter: blur(0.4px); -webkit-mask-size: 5px 5px; mask-size: 5px 5px; }
+        100% { opacity: 0; transform: scale(0.9) translateY(-12px); filter: blur(6px); -webkit-mask-size: 16px 16px; mask-size: 16px 16px; }
+      }
+      @media (prefers-reduced-motion: reduce) { [data-dissolve] { animation: flock-fade 160ms ease-out reverse forwards; } }
       @keyframes flock-fade { from { opacity: 0; } to { opacity: 1; } }
       @keyframes flock-pop { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
       @keyframes flock-appear { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

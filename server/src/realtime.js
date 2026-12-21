@@ -60,6 +60,23 @@ export function createRealtime(httpServer, corsOrigin) {
   const publishState = (callId, c) => toMembers(c.conversationId, 'call:state', callState(callId, c));
 
   /**
+   * Watch together: one link shared inside a call, played in sync by everyone. The sharer can limit
+   * what the others may do (play/pause, seek, mute). Calls without a shared link have no `media`.
+   */
+  const mediaFor = (c) => ({ media: c.media ?? null, now: Date.now() });
+  function pushMedia(callId, c) {
+    const payload = { callId, ...mediaFor(c) };
+    for (const sid of c.participants.values()) io.to(sid).emit('call:media', payload);
+  }
+  /** The sharer left the call: their link goes away for everyone still in it. */
+  function dropMediaOf(callId, c, userId) {
+    if (c.media && c.media.sharedBy === userId) {
+      c.media = null;
+      pushMedia(callId, c);
+    }
+  }
+
+  /**
    * Puts the call in the conversation as a plaintext "call" message (metadata only, so it also works in
    * end-to-end encrypted chats). The sender is the caller; clients work out direction and wording.
    * A call the caller hung up while it was still ringing is logged as 'cancelled'.
@@ -112,12 +129,14 @@ export function createRealtime(httpServer, corsOrigin) {
         live.delete(callId);
         clearTimeout(c.timer);
       } else {
+        dropMediaOf(callId, c, userId);
         for (const sid of c.participants.values()) io.to(sid).emit('call:participant-left', { callId, userId });
       }
       return;
     }
     // Direct calls (and empty group calls) end; otherwise the rest keep talking.
     if (!c.isGroup || c.participants.size === 0) return finishCall(callId, 'missed', userId);
+    dropMediaOf(callId, c, userId);
     for (const sid of c.participants.values()) io.to(sid).emit('call:participant-left', { callId, userId });
     await publishState(callId, c);
   }
@@ -197,6 +216,7 @@ export function createRealtime(httpServer, corsOrigin) {
           participants: [...c.participants.keys()].filter((id) => id !== me).map((id) => c.people.get(id)),
           room: { code: room.code, ownerId: room.ownerId, expiresAt: room.expiresAt },
           me: meUser,
+          ...mediaFor(c),
         };
       }),
     );
@@ -344,6 +364,7 @@ export function createRealtime(httpServer, corsOrigin) {
           // Direct conversations are named after "the other person", seen from the caller: only groups have a shared title.
           title: c.isGroup ? c.title : undefined,
           guest: !member,
+          ...mediaFor(c),
         };
       }),
     );
@@ -381,6 +402,98 @@ export function createRealtime(httpServer, corsOrigin) {
       }),
     );
 
+    // ----- watch together: a shared link played in sync, with permissions set by the sharer -----
+    const MEDIA_KINDS = ['youtube', 'video', 'audio', 'link'];
+
+    socket.on(
+      'call:media:share',
+      guard(async ({ callId, url, kind, title }) => {
+        const c = live.get(callId);
+        if (!c || c.participants.get(me) !== socket.id) throw new Error('not in this call');
+        const link = typeof url === 'string' ? url.trim().slice(0, 2000) : '';
+        if (!/^https?:\/\//i.test(link)) throw new Error('invalid link');
+        const meUser = c.people?.get(me) ?? (guest ? repo.guestUser(me, guest.name) : repo.publicUser(await repo.getUserRow(me)));
+        c.media = {
+          id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
+          url: link,
+          kind: MEDIA_KINDS.includes(kind) ? kind : 'link',
+          title: typeof title === 'string' ? title.trim().slice(0, 200) : '',
+          sharedBy: me,
+          sharedByName: meUser?.displayName ?? '',
+          playing: false,
+          position: 0,
+          updatedAt: Date.now(),
+          muted: false,
+          permissions: { playPause: true, seek: true, mute: true },
+        };
+        pushMedia(callId, c);
+        return mediaFor(c);
+      }),
+    );
+
+    socket.on(
+      'call:media:control',
+      guard(async ({ callId, action, value, position }) => {
+        const c = live.get(callId);
+        if (!c || c.participants.get(me) !== socket.id) throw new Error('not in this call');
+        const m = c.media;
+        if (!m) return mediaFor(c);
+        const owner = m.sharedBy === me;
+        const perms = m.permissions ?? {};
+        const raw = value ?? position;
+        const at = raw != null && Number.isFinite(Number(raw)) ? Math.max(0, Number(raw)) : null;
+        if (action === 'play' || action === 'pause') {
+          if (!owner && !perms.playPause) throw new Error('not allowed');
+          m.playing = action === 'play';
+          if (at != null) m.position = at;
+        } else if (action === 'seek') {
+          if (!owner && !perms.seek) throw new Error('not allowed');
+          if (at != null) m.position = at;
+        } else if (action === 'mute' || action === 'unmute') {
+          if (!owner && !perms.mute) throw new Error('not allowed');
+          m.muted = action === 'mute';
+        } else if (action === 'sync') {
+          // Position heartbeat from whoever is playing (the sharer, or a viewer allowed to seek).
+          if (!owner && !perms.seek) throw new Error('not allowed');
+          if (at == null) return mediaFor(c);
+          m.position = at;
+        } else {
+          throw new Error('unknown media action');
+        }
+        m.updatedAt = Date.now();
+        pushMedia(callId, c);
+        return mediaFor(c);
+      }),
+    );
+
+    socket.on(
+      'call:media:permission',
+      guard(async ({ callId, permission, allowed }) => {
+        const c = live.get(callId);
+        if (!c || c.participants.get(me) !== socket.id) throw new Error('not in this call');
+        const m = c.media;
+        if (!m || m.sharedBy !== me) throw new Error('not allowed');
+        if (permission === 'playPause' || permission === 'seek' || permission === 'mute') {
+          m.permissions = { ...(m.permissions ?? {}), [permission]: allowed === true };
+          m.updatedAt = Date.now();
+          pushMedia(callId, c);
+        }
+        return mediaFor(c);
+      }),
+    );
+
+    socket.on(
+      'call:media:stop',
+      guard(async ({ callId }) => {
+        const c = live.get(callId);
+        if (!c || c.participants.get(me) !== socket.id) throw new Error('not in this call');
+        if (!c.media || c.media.sharedBy !== me) throw new Error('not allowed');
+        c.media = null;
+        pushMedia(callId, c);
+        return mediaFor(c);
+      }),
+    );
+
     // Back after a dropped connection: the same call continues on this new connection.
     socket.on(
       'call:rejoin',
@@ -393,7 +506,7 @@ export function createRealtime(httpServer, corsOrigin) {
         const previous = c.participants.get(me);
         if (previous && previous !== socket.id) io.to(previous).emit('call:ended', { callId, status: 'moved', by: me });
         c.participants.set(me, socket.id);
-        return { participants: [...c.participants.keys()].filter((id) => id !== me) };
+        return { participants: [...c.participants.keys()].filter((id) => id !== me), ...mediaFor(c) };
       }),
     );
 
