@@ -11,15 +11,16 @@ import { setImmersive } from '@/lib/immersive';
 import { useCallAutoHide } from '@/lib/chat-prefs';
 import { canSwitchCamera } from '@/lib/native-media';
 import { enterPip, pipAvailable, useAutoPip } from '@/lib/pip';
+import { isIos } from '@/lib/pwa-install';
 import { enterNativePip, nativePipSupported, useInNativePip, useNativeAutoPip } from '@/lib/native-pip';
 import { useCalls, type CallRemote } from '@/state/calls';
 import { colors, hoverFill, pageStyle, radius } from '@/theme';
 import { HandIcon, Icon, T, Tooltip } from './ui';
-import { GRoomPlayer } from './call/GRoomPlayer';
 import { CallChatPanel } from './call-chat';
 import { RemoteAudio } from './remote-audio';
 import { VideoView } from './video-view';
 import { num, t } from '@/lib/i18n';
+import { ANDROID_BROWSER } from './chat/shared';
 import { LevelMeter } from './call/level-meter';
 import { CALL_CHAT_DOCK_WIDTH, CONTROLS_HIDE_MS, MenuItem, NetBadge, Notice, Panel, Person, callName, netBadgeLabel, styles, useAnchor, useChromeFade, useElapsed, webTransition } from './call/shared';
 import { MiniCall, PipCall } from './call/mini';
@@ -28,6 +29,7 @@ import { ChatToasts, MediaBlockedCard } from './call/notices';
 import { AudioDevicePanel, CallInvitePanel, CallQualityPanel, CameraPanel, MicPanel, MoreSheet, ReactionsPopover } from './call/popovers';
 import { CameraButton, DockButton, DockPill, DockTile, MicButton, OutputButton } from './call/dock';
 import { FloatingReaction, ScreenStage, SelfView, TileGrid } from './call/stage';
+import { WatchCard, WatchSharePanel } from './call/watch';
 
 export function CallOverlay() {
   const { call } = useCalls();
@@ -86,7 +88,6 @@ function ActiveCall() {
   // One panel at a time.
   const [panel, setPanel] = useState<Panel>(null);
   // The chat can be pinned: it then docks to the side and the stage makes room for it.
-  const [mediaOpen, setMediaOpen] = useState(false);
   const [chatPinned, setChatPinned] = useState(false);
   const chatDocked = wide && chatPinned;
   const chatVisible = chatDocked || panel === 'chat';
@@ -247,9 +248,9 @@ function ActiveCall() {
   const canPip = (pipAvailable && !!pipStream) || (nativePipSupported && (!!pipStream || camOn));
   // Front/back toggle: phones (native), and browsers that see more than one camera.
   const canFlip = (canSwitchCamera || (Platform.OS === 'web' && call.videoDevices.length > 1)) && !call.cameraOff;
-  // A chevron on the camera button opens the camera list, like the mic and speaker buttons (web and
-  // desktop; the phone apps flip front/back instead). Picking a camera also turns it on.
-  const canSwitchCameras = Platform.OS === 'web';
+  // A chevron on the camera button opens the camera list, like the mic and speaker buttons. Computers
+  // only: phones, in the browser too, just flip front/back. Picking a camera also turns it on.
+  const canSwitchCameras = Platform.OS === 'web' && !ANDROID_BROWSER && !isIos();
   // Phones keep the essentials in the dock and the rest behind "More". Their buttons shrink a little
   // so five of them plus the hang-up button still fit on a small screen.
   // The front/back toggle joins the dock only when my floating preview (which carries it) isn't shown.
@@ -275,15 +276,15 @@ function ActiveCall() {
     // Lit while on; a press changes it for this call only, the default in Settings stays as it is.
     { icon: 'eye-off', label: t('Hide call controls automatically'), active: autoHide, onPress: () => setAutoHideHere({ callId: call.callId, on: !autoHide }) },
     ...(canInvite ? [{ icon: 'user-plus' as const, label: t('Invite to call'), onPress: () => setPanel('invite') }] : []),
-    ...(call.room && Platform.OS === 'web' ? [{ icon: 'play-circle' as const, label: t('Share media'), onPress: () => setMediaOpen(true) }] : []),
     ...(call.room ? [{ icon: 'link' as const, label: t('Copy meeting link'), onPress: () => void copyMeetingLink() }] : []),
+    { icon: 'tv' as const, label: t('Watch together'), active: !!call.sharedMedia, onPress: () => setPanel('watch') },
     { icon: 'minimize-2', label: t('Minimize call'), onPress: () => setMinimized(true), full: true },
   ];
   // Phone dock: six equal columns across the panel (every gap between buttons the same).
   const tileSize = Math.max(38, Math.min(50, Math.floor((Math.min(windowWidth, 520) - 16 - 20) / 6) - 12));
 
   // Phone, others' cameras still off (the grid): the flip button sits on my own tile instead of the dock.
-  const flipOnTile = !wide && canFlip && !selfHidden && !shownScreen && !(fullBleed && single);
+  const flipOnTile = (!wide || !canSwitchCameras) && canFlip && !selfHidden && !shownScreen && !(fullBleed && single);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }} onLayout={(e) => setStage({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>
@@ -360,6 +361,19 @@ function ActiveCall() {
               <T variant="labelLg" style={{ fontSize: 16, flexShrink: 1 }} numberOfLines={1}>
                 {callName(call, single?.user)}
               </T>
+              <Tooltip label={t('Watch together')}>
+                <Pressable
+                  accessibilityLabel={t('Watch together')}
+                  onPress={() => setPanel((open) => (open === 'watch' ? null : 'watch'))}
+                  hitSlop={8}
+                  style={({ pressed }) => ({
+                    padding: 7,
+                    borderRadius: 16,
+                    backgroundColor: panel === 'watch' || call.sharedMedia ? colors.amberTint : pressed ? colors.surfaceHighest : colors.surfaceHigh,
+                  })}>
+                  <Icon name="tv" size={16} color={panel === 'watch' || call.sharedMedia ? colors.amberText : colors.text} />
+                </Pressable>
+              </Tooltip>
               <Tooltip label={t('Minimize call')}>
                 <Pressable
                   accessibilityLabel={t('Minimize call')}
@@ -574,6 +588,9 @@ function ActiveCall() {
         </Animated.View>
       </SafeAreaView>
 
+      {/* Watch together: the shared link's player floats over the stage while everyone watches. */}
+      <WatchCard top={insets.top + headerHeight + 8} endInset={stageEnd} />
+
       {selfViewShown && (
         <SelfView
           stage={stage}
@@ -631,6 +648,7 @@ function ActiveCall() {
       )}
       {panel === 'quality' && <CallQualityPanel onClose={() => setPanel(null)} bottom={dockHeight + insets.bottom} anchorX={wide ? qualX : null} stageWidth={stage.width} />}
       {panel === 'invite' && <CallInvitePanel onClose={() => setPanel(null)} />}
+      {panel === 'watch' && <WatchSharePanel onClose={() => setPanel(null)} />}
       {panel === 'audio' && <AudioDevicePanel onClose={() => setPanel(null)} bottom={dockHeight + insets.bottom} anchorX={outX} stageWidth={stage.width} />}
       {panel === 'cameras' && <CameraPanel onClose={() => setPanel(null)} bottom={dockHeight + insets.bottom} anchorX={camX} stageWidth={stage.width} />}
       {panel === 'reactions' && (
@@ -645,7 +663,6 @@ function ActiveCall() {
           stageWidth={stage.width}
         />
       )}
-      {call.room && call.callId && <GRoomPlayer key={call.callId} callId={call.callId} me={user?.id} open={mediaOpen} close={() => setMediaOpen(false)} />}
       {call.mediaBlocked && <MediaBlockedCard />}
       {panel === 'mic' && <MicPanel onClose={() => setPanel(null)} bottom={dockHeight + insets.bottom} anchorX={micX} stageWidth={stage.width} />}
       {panel === 'more' && (

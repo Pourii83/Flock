@@ -34,7 +34,7 @@ export function onPhoneBrowser(): boolean {
   return !!w && canInstallApp() && (w.matchMedia?.('(pointer: coarse)').matches ?? false);
 }
 
-const isIos = () => /iphone|ipad|ipod/i.test(win()?.navigator.userAgent ?? '') || (win()?.navigator.platform === 'MacIntel' && (win()?.navigator.maxTouchPoints ?? 0) > 1);
+export const isIos = () => /iphone|ipad|ipod/i.test(win()?.navigator.userAgent ?? '') || (win()?.navigator.platform === 'MacIntel' && (win()?.navigator.maxTouchPoints ?? 0) > 1);
 
 /** Opens the browser's install prompt, or explains how to add the app where there is none. */
 export async function installApp(): Promise<boolean> {

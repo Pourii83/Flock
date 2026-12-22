@@ -1190,6 +1190,9 @@ export function applyTheme(next: ThemeMode) {
       /* A sideways row held with the mouse (the chat filters): open hand, then closed while dragging. */
       [data-hdrag='grab'], [data-hdrag='grab'] * { cursor: grab !important; }
       [data-hdrag='grabbing'], [data-hdrag='grabbing'] * { cursor: grabbing !important; }
+      /* A link is tinted like other messengers and only underlines while the pointer is on it. */
+      [data-flock-link] { text-decoration: none !important; }
+      [data-flock-link]:hover { text-decoration: underline !important; }
       @keyframes flock-fade { from { opacity: 0; } to { opacity: 1; } }
       @keyframes flock-pop { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
       @keyframes flock-appear { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

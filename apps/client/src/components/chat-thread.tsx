@@ -13,6 +13,8 @@ import { dayDivider, sameDay } from '@/lib/format';
 import { confirm } from '@/lib/confirm';
 import type { Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
+import { callPreview, parseCallLog } from '@/lib/call-log';
+import { pinNoteRef, systemText } from '@/lib/system-message';
 import { chatStore, useChat, useConversation, useMessages, usePinned, usePinnedList } from '@/state/chat-store';
 import { chatColumn, chatSkin, colors, floatsPanes } from '@/theme';
 import { ChatWallpaper } from './chat-wallpaper';
@@ -29,6 +31,7 @@ import { ThreadHeader } from './chat/header';
 import { BlockedBar, JoinCallBanner, PinnedBanner, ReadOnlyBar, SecretBanner } from './chat/banners';
 import { SearchPanel } from './chat/search-panel';
 import { FloatingDayPill, JumpToNewest, SelectionBar } from './chat/overlays';
+import { Dissolve, DISSOLVE_MS } from './chat/dissolve';
 import { useDragSelect } from './chat/drag-select';
 
 function buildRows(messages: Message[]): Row[] {
@@ -58,6 +61,16 @@ function buildRows(messages: Message[]): Row[] {
  * another chat and back returns to the same place instead of jumping to the bottom (user request).
  */
 const savedScroll = new Map<string, number>();
+
+/** Group events ("Maya added Leo") stay out of a selection: nobody can delete or forward them. */
+const selectable = (m: Message) => m.kind !== 'system' || pinNoteRef(m.body) !== null;
+
+/** What a pin or call note says on screen; its stored body is JSON. Null for ordinary messages. */
+function noteText(m: Message, meId: string | undefined) {
+  if (m.kind === 'system') return systemText(m.body);
+  if (m.kind !== 'call') return null;
+  return callPreview(m.call ?? parseCallLog(m, meId));
+}
 
 export function ChatThread({
   conversationId,
@@ -372,6 +385,107 @@ export function ChatThread({
     rowsRef.current = rows;
     messagesRef.current = messages;
   });
+  // Telegram-style powder dissolve on the web: a deleted message stays for one short animation while
+  // it breaks into dust, while the real list places the rows after it straight away. The ghosts are
+  // display-only, so nothing else (jumps, selection, read markers) sees them.
+  type GhostRow = { id: string; row: Row; afterId?: string; beforeId?: string };
+  const rowKey = (r: Row) => (r.type === 'day' ? r.key : r.message.id);
+  const [ghostState, setGhostState] = useState<{ conv: string; rows: Row[]; ghosts: GhostRow[] }>(() => ({ conv: conversationId, rows, ghosts: [] }));
+  let ghosts = ghostState.ghosts;
+  if (ghostState.conv !== conversationId || ghostState.rows !== rows) {
+    // Detected while rendering (the same pattern as the dismissed screen state in the call overlay):
+    // rows that were here last time and are gone now get one ghost, anchored to a surviving neighbour.
+    const alive = new Set(rows.map(rowKey));
+    const kept =
+      Platform.OS === 'web' && ghostState.conv === conversationId
+        ? ghostState.ghosts.filter((g) => {
+            if (alive.has(g.id)) return false;
+            const anchor = g.afterId ?? g.beforeId;
+            return !anchor || alive.has(anchor);
+          })
+        : [];
+    const add: GhostRow[] = [];
+    if (Platform.OS === 'web' && ghostState.conv === conversationId) {
+      for (const row of ghostState.rows) {
+        if (row.type === 'day') continue;
+        const id = row.message.id;
+        // Only what was really deleted: rows also leave when a jump loads another stretch of history.
+        if (alive.has(id) || !chatStore.deletedIds.has(id)) continue;
+        if (kept.some((g) => g.id === id) || add.some((g) => g.id === id)) continue;
+        if (add.length >= 12) break;
+        const index = ghostState.rows.indexOf(row);
+        let afterId: string | undefined;
+        for (let i = index - 1; i >= 0; i -= 1) {
+          const key = rowKey(ghostState.rows[i]);
+          if (alive.has(key)) {
+            afterId = key;
+            break;
+          }
+        }
+        let beforeId: string | undefined;
+        if (!afterId) {
+          for (let i = index + 1; i < ghostState.rows.length; i += 1) {
+            const key = rowKey(ghostState.rows[i]);
+            if (alive.has(key)) {
+              beforeId = key;
+              break;
+            }
+          }
+        }
+        add.push({ id, row, afterId, beforeId });
+      }
+    }
+    ghosts = [...kept, ...add];
+    setGhostState({ conv: conversationId, rows, ghosts });
+  }
+  // Each ghost is removed once its dissolve has finished.
+  const ghostTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const scheduledGhosts = useRef(new Set<string>());
+  useEffect(() => {
+    for (const ghost of ghosts) {
+      if (scheduledGhosts.current.has(ghost.id)) continue;
+      scheduledGhosts.current.add(ghost.id);
+      const timer = setTimeout(() => {
+        scheduledGhosts.current.delete(ghost.id);
+        setGhostState((s) => {
+          const left = s.ghosts.filter((g) => g.id !== ghost.id);
+          return left.length === s.ghosts.length ? s : { ...s, ghosts: left };
+        });
+      }, DISSOLVE_MS + 40);
+      ghostTimers.current.push(timer);
+    }
+  }, [ghosts]);
+  useEffect(
+    () => () => {
+      ghostTimers.current.forEach(clearTimeout);
+      ghostTimers.current = [];
+      scheduledGhosts.current.clear();
+    },
+    [],
+  );
+  const displayRows = useMemo(() => {
+    if (!ghosts.length) return rows;
+    const list = [...rows];
+    for (const ghost of ghosts) {
+      if (ghost.afterId) {
+        const at = list.findIndex((r) => rowKey(r) === ghost.afterId);
+        if (at >= 0) {
+          list.splice(at + 1, 0, ghost.row);
+          continue;
+        }
+      }
+      if (ghost.beforeId) {
+        const at = list.findIndex((r) => rowKey(r) === ghost.beforeId);
+        if (at >= 0) {
+          list.splice(at, 0, ghost.row);
+          continue;
+        }
+      }
+      list.push(ghost.row);
+    }
+    return list;
+  }, [rows, ghosts]);
+  const ghostIds = useMemo(() => new Set(ghosts.map((g) => g.id)), [ghosts]);
   // Floating date over the list while scrolling up: the day of the oldest row on screen (clickable to jump to day start).
   const [floatingDay, setFloatingDay] = useState<{ label: string; createdAt: number; firstMessageId: string } | null>(null);
   const [dayHovered, setDayHovered] = useState(false);
@@ -438,7 +552,8 @@ export function ChatThread({
     enabled: loadedMessages,
     scope: conversationId,
     node: () => (listRef.current as unknown as { getScrollableNode?: () => HTMLElement } | null)?.getScrollableNode?.(),
-    order: () => rowsRef.current.flatMap((row) => (row.type === 'message' && !row.message.pending && !row.message.failed ? [row.message.id] : [])),
+    order: () =>
+      rowsRef.current.flatMap((row) => (row.type !== 'day' && !row.message.pending && !row.message.failed && selectable(row.message) ? [row.message.id] : [])),
     get: () => selectionRef.current,
     set: (ids) => {
       selectionRef.current = ids;
@@ -446,14 +561,16 @@ export function ChatThread({
     },
   });
   const selectedMessages = messages.filter((m) => selection.includes(m.id));
+  // Only texts and files can be forwarded, saved or pinned (the server refuses pin and call notes).
+  const forwardable = selectedMessages.filter((m) => m.kind === 'text' || m.kind === 'file');
   const clearSelection = () => setSelection([]);
   const toggleSelected = (id: string) => setSelection((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const copySelected = async () => {
     const many = selectedMessages.length > 1 && conversation?.type !== 'direct';
     const body = selectedMessages
-      .map((m) => ({ m, text: editableText(m).trim() }))
+      .map((m) => ({ m, text: noteText(m, user?.id) ?? editableText(m).trim() }))
       .filter((x) => x.text)
-      .map(({ m, text }) => (many ? `${chatStore.memberName(conversationId, m.senderId)}: ${text}` : text))
+      .map(({ m, text }) => (many && noteText(m, user?.id) === null ? `${chatStore.memberName(conversationId, m.senderId)}: ${text}` : text))
       .join('\n\n');
     if (body) await Clipboard.setStringAsync(body).catch(() => showError(t('Something went wrong')));
     clearSelection();
@@ -785,6 +902,8 @@ export function ChatThread({
           }}
           onCopy={() => void copySelected()}
           onForward={() => setForwardOpen(true)}
+          canForward={forwardable.length > 0}
+          canKeep={forwardable.length > 0}
           onSave={() => void saveSelected()}
           onPin={() => void pinSelected()}
           onDelete={() => void deleteSelected()}
@@ -860,7 +979,7 @@ export function ChatThread({
           // Web: no scrollbar inside the thread, and a soft fade at the top edge while there is
           // older history above (both styled in theme.ts).
           {...(Platform.OS === 'web' ? ({ dataSet: { chatScroll: '1', scrolled: scrolledUp ? '1' : '0' } } as object) : {})}
-          data={rows}
+          data={displayRows}
           keyExtractor={(r) => (r.type === 'day' ? r.key : r.message.id)}
           onEndReached={() => hasMore && chatStore.loadOlder(conversationId)}
           onLayout={(e) => setListTop(e.nativeEvent.layout.y)}
@@ -895,45 +1014,58 @@ export function ChatThread({
             alignSelf: 'center',
           }}
           ListFooterComponent={messages.length === 0 ? <EmptyThread conversation={conversation} /> : undefined}
-          renderItem={({ item }) =>
-            item.type === 'day' ? (
-              <DayDivider label={item.label} desktop={desktop} />
-            ) : item.type === 'system' ? (
-              <SystemNote
-                owner={conversation.myRole === 'owner'}
-                message={item.message}
-                meId={user?.id}
-                menuOpen={menu?.message.id === item.message.id}
-                onOpenMenu={(point) => setMenu({ message: item.message, point })}
-                onJumpTo={(id) => void jumpTo(id)}
-              />
-            ) : item.type === 'call' ? (
-              <CallNote
-                selected={selection.includes(item.message.id)}
-                onSelect={selecting ? () => toggleSelected(item.message.id) : undefined}
-                message={item.message}
-                meId={user?.id}
-                menuOpen={menu?.message.id === item.message.id}
-                onOpenMenu={(point) => setMenu({ message: item.message, point })}
-              />
-            ) : (
-              <Bubble
-                row={item}
-                conversation={conversation}
-                mine={item.message.senderId === user?.id}
-                desktop={desktop}
-                highlighted={highlightId === item.message.id}
-                highlightQuote={highlightId === item.message.id ? highlightQuote : null}
-                menuOpen={menu?.message.id === item.message.id}
-                selected={selection.includes(item.message.id)}
-                selectionMode={selection.length > 0}
-                onToggleSelect={() => toggleSelected(item.message.id)}
-                onReply={() => setReplyTo(item.message)}
-                onOpenMenu={(point) => setMenu({ message: item.message, point })}
-                onJumpTo={(id, quote) => void jumpTo(id, quote)}
-              />
-            )
-          }
+          renderItem={({ item }) => {
+            const node =
+              item.type === 'day' ? (
+                <DayDivider label={item.label} desktop={desktop} />
+              ) : item.type === 'system' ? (
+                <SystemNote
+                  owner={conversation.myRole === 'owner'}
+                  message={item.message}
+                  meId={user?.id}
+                  menuOpen={menu?.message.id === item.message.id}
+                  onOpenMenu={(point) => setMenu({ message: item.message, point })}
+                  onJumpTo={(id) => void jumpTo(id)}
+                  desktop={desktop}
+                  selected={selection.includes(item.message.id)}
+                  selectionMode={selection.length > 0}
+                  onToggleSelect={selectable(item.message) ? () => toggleSelected(item.message.id) : undefined}
+                />
+              ) : item.type === 'call' ? (
+                <CallNote
+                  message={item.message}
+                  meId={user?.id}
+                  menuOpen={menu?.message.id === item.message.id}
+                  onOpenMenu={(point) => setMenu({ message: item.message, point })}
+                  desktop={desktop}
+                  selected={selection.includes(item.message.id)}
+                  selectionMode={selection.length > 0}
+                  onToggleSelect={() => toggleSelected(item.message.id)}
+                />
+              ) : (
+                <Bubble
+                  row={item}
+                  conversation={conversation}
+                  mine={item.message.senderId === user?.id}
+                  desktop={desktop}
+                  highlighted={highlightId === item.message.id}
+                  highlightQuote={highlightId === item.message.id ? highlightQuote : null}
+                  menuOpen={menu?.message.id === item.message.id}
+                  selected={selection.includes(item.message.id)}
+                  selectionMode={selection.length > 0}
+                  onToggleSelect={() => toggleSelected(item.message.id)}
+                  onReply={() => setReplyTo(item.message)}
+                  onOpenMenu={(point) => setMenu({ message: item.message, point })}
+                  onJumpTo={(id, quote) => void jumpTo(id, quote)}
+                />
+              );
+            // A message that was just deleted: keep its node while it turns to dust.
+            if (item.type !== 'day' && Platform.OS === 'web' && ghostIds.has(item.message.id))
+              return (
+                <Dissolve>{node}</Dissolve>
+              );
+            return node;
+          }}
         />
       )}
       {floating && (
@@ -1021,7 +1153,7 @@ export function ChatThread({
       )}
       {forwardOpen && (
         <ForwardDialog
-          messages={selectedMessages}
+          messages={forwardable}
           currentConversationId={conversation.id}
           onClose={() => {
             setForwardOpen(false);

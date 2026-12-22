@@ -510,6 +510,9 @@ class ChatStore {
     if (pinnedAt && this.state.pinned[m.conversationId]?.id === m.id) this.setPinnedLocal(m.conversationId, m);
   }
 
+  /** Messages deleted while the app is open: the thread plays its dissolve only for these. */
+  readonly deletedIds = new Set<string>();
+
   /** `message:deleted` arrives as an id, or as { messageId, conversationId }. */
   private removeMessage(payload: unknown) {
     const data = (typeof payload === 'string' ? { messageId: payload } : (payload ?? {})) as {
@@ -519,21 +522,7 @@ class ChatStore {
     };
     const messageId = data.messageId ?? data.id;
     if (!messageId) return;
-    if (typeof document !== 'undefined' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      const row = document.querySelector<HTMLElement>('[data-message-id="' + CSS.escape(messageId) + '"]');
-      if (row && typeof row.animate === 'function' && !row.dataset.dissolving) {
-        const box = row.getBoundingClientRect();
-        if (box.bottom > 0 && box.top < window.innerHeight) {
-          row.dataset.dissolving = '1';
-          const ghost = row.cloneNode(true) as HTMLElement;
-          ghost.removeAttribute('data-message-id');
-          ghost.setAttribute('aria-hidden', 'true');
-          Object.assign(ghost.style, { position: 'fixed', pointerEvents: 'none', margin: '0', left: box.left + 'px', top: box.top + 'px', width: box.width + 'px', height: box.height + 'px', zIndex: '1000' });
-          document.body.appendChild(ghost);
-          ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-12px) scale(.96)', filter: 'blur(7px)' }], { duration: 270, fill: 'forwards' }).finished.finally(() => ghost.remove());
-        }
-      }
-    }
+    this.deletedIds.add(messageId);
     // Was it the pinned message on the banner? Then the next pin (if any) takes its place.
     const bannerConversation = Object.keys(this.state.pinned).find((id) => this.state.pinned[id]?.id === messageId);
     this.set((s) => {
