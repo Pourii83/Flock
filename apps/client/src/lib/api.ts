@@ -168,8 +168,6 @@ export type AppSettings = {
   fileRetentionDays: number;
   /** The app's name, shown everywhere instead of "Flock" (1–40 characters). */
   appName: string;
-  /** GitHub repository (https://github.com/owner/name) this server updates from; '' = the main one. */
-  mirrorUrl: string;
 };
 
 /** Public branding every client can read without signing in. */
@@ -232,6 +230,9 @@ export const api = {
   adminCreateUser: (body: { username: string; displayName: string; password: string; mustChangePassword: boolean }) =>
     request<{ user: User; mustChangePassword: boolean }>('POST', '/admin/users', body),
   /** Signs out the account's other devices; this one continues with the returned token. */
+  /** Ends a session on the server. Outside request(): by now the app is signed out, and a late 401 must not touch the next session. */
+  endSession: (headers: Record<string, string>) =>
+    void fetch(`${getApiUrl()}/api/auth/logout`, { method: 'POST', headers, keepalive: true }).catch(() => {}),
   changePassword: (currentPassword: string, newPassword: string) => request<AuthResponse>('POST', '/me/password', { currentPassword, newPassword }),
   /** Admin-only: latest GitHub release vs the installed server release. */
   serverUpdate: () => request<ServerUpdateInfo>('GET', '/admin/server-update'),

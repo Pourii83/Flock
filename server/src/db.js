@@ -94,6 +94,11 @@ export async function migrate() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
     -- Tokens issued before this time (unix seconds) are refused: a password change signs other devices out.
     ALTER TABLE users ADD COLUMN IF NOT EXISTS sessions_valid_after BIGINT NOT NULL DEFAULT 0;
+    -- Tokens signed out before they expired (a hash of the token, never the token itself).
+    CREATE TABLE IF NOT EXISTS ended_sessions (
+      token_hash TEXT PRIMARY KEY,
+      expires_at BIGINT NOT NULL
+    );
     -- Server-wide settings changed by the admin in the app (see settings.js).
     CREATE TABLE IF NOT EXISTS app_settings (
       key TEXT PRIMARY KEY,

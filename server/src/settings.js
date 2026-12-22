@@ -17,18 +17,6 @@ const cleanAppName = (value) => {
   return name.length >= 1 && name.length <= 40 ? name : undefined;
 };
 
-/**
- * The update mirror: a GitHub repository (https://github.com/owner/name) the server checks for
- * releases and downloads updates from instead of the main repository. '' means use the main one.
- */
-export const cleanMirrorUrl = (value) => {
-  if (typeof value !== 'string') return undefined;
-  const raw = value.trim().replace(/\/+$/, '').replace(/\.git$/, '');
-  if (!raw) return '';
-  const match = /^https:\/\/github\.com\/([A-Za-z0-9._-]+)\/([A-Za-z0-9._-]+)$/.exec(raw);
-  return match ? `https://github.com/${match[1]}/${match[2]}` : undefined;
-};
-
 /** name -> [default, validate(value) => cleaned value or undefined] */
 const FIELDS = {
   allowRegistration: [!/^(0|false|no|off)$/i.test(process.env.ALLOW_REGISTRATION?.trim() ?? ''), (v) => (typeof v === 'boolean' ? v : undefined)],
@@ -40,8 +28,6 @@ const FIELDS = {
   fileRetentionDays: [envInt('FILE_RETENTION_DAYS', 7), (v) => (Number.isInteger(v) && v >= 0 && v <= 365 ? v : undefined)],
   // Branding: the app's name. The project link is fixed (MAIN_REPO_URL).
   appName: [cleanAppName(process.env.APP_NAME) ?? 'Flock', cleanAppName],
-  // Where this server looks for updates; '' = the main repository.
-  mirrorUrl: [cleanMirrorUrl(process.env.MIRROR_URL) ?? '', cleanMirrorUrl],
 };
 
 let current = Object.fromEntries(Object.entries(FIELDS).map(([k, [d]]) => [k, d]));

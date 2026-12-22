@@ -6,7 +6,7 @@
 // so an installed PWA opened offline would otherwise get a blank page. The list is found by
 // reading index.html and the bundles it loads, so it follows each build without a manifest.
 const CACHE = 'flock-v4';
-const SHELL = ['/', '/manifest.json', '/favicon.png', '/icon-192.png', '/icon-512.png'];
+const SHELL = ['/', '/manifest.json', '/boot.js', '/favicon.png', '/icon-192.png', '/icon-512.png'];
 const NAV_TIMEOUT_MS = 4000;
 
 const isStatic = (path) => path.startsWith('/_expo/') || path.startsWith('/assets/');
@@ -130,6 +130,12 @@ self.addEventListener('fetch', (event) => {
         })
         .catch(() => {}),
     );
+    return;
+  }
+
+  // Its name never changes, so the network's copy wins; the cached one is for offline.
+  if (url.pathname === '/boot.js') {
+    event.respondWith(fetch(req).catch(async () => (await caches.match('/boot.js')) || Response.error()));
     return;
   }
 

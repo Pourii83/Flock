@@ -202,8 +202,11 @@ export function SecretBanner({ conversation, desktop }: { conversation: Conversa
         ? t('Waiting for {name} to accept on one of their devices. You can write once they do.', { name })
         : status.state === 'invite'
           ? t('{name} started a secret chat with you. It will be readable only on the device you accept it on.', { name })
-          : t('This secret chat lives on another device. Open it there to read and write.');
+          : status.state === 'changed'
+            ? t('The encryption key of {name} in this chat has changed, so someone may be trying to read it. Nothing is sent here any more. Delete this chat, start a new secret chat and compare the emojis.', { name })
+            : t('This secret chat lives on another device. Open it there to read and write.');
 
+  const changed = status.state === 'changed';
   const floating = floatsPanes();
   const box = (
     <View
@@ -213,7 +216,7 @@ export function SecretBanner({ conversation, desktop }: { conversation: Conversa
         paddingVertical: 10,
         // Floating over the messages, a bare see-through tint let them show through the note (Flock
         // Issues): the tint lies over the theme's panel fill, as on the running-call banner.
-        backgroundColor: colors.tealTint,
+        backgroundColor: changed ? colors.dangerTint : colors.tealTint,
         ...(floating
           ? {
               width: '100%',
@@ -221,13 +224,13 @@ export function SecretBanner({ conversation, desktop }: { conversation: Conversa
               borderRadius: radius.xl,
               borderWidth: 1,
               borderColor: colors.border,
-              ...tintedFloat(colors.tealTint),
+              ...tintedFloat(changed ? colors.dangerTint : colors.tealTint),
             }
           : { borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }),
       }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-        <Icon name={status.state === 'ready' ? 'lock' : status.state === 'elsewhere' ? 'smartphone' : 'clock'} size={16} color={colors.teal} />
-        <T variant="bodySm" style={{ flex: 1 }}>
+        <Icon name={status.state === 'ready' ? 'lock' : changed ? 'alert-triangle' : status.state === 'elsewhere' ? 'smartphone' : 'clock'} size={16} color={changed ? colors.danger : colors.teal} />
+        <T variant="bodySm" color={changed ? colors.danger : undefined} style={{ flex: 1 }}>
           {text}
         </T>
         {status.state === 'ready' && (

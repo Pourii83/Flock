@@ -9,7 +9,7 @@ import { Segmented, SwitchRow } from '@/components/controls';
 import { ModalFrame } from '@/components/modal-frame';
 import { Button, Field, Icon, T, type IconName } from '@/components/ui';
 import { api, type AppSettings, type ServerUsage } from '@/lib/api';
-import { DEFAULT_REPO, setBranding } from '@/lib/brand';
+import { setBranding } from '@/lib/brand';
 import { num, t } from '@/lib/i18n';
 import { useAuth } from '@/state/auth';
 import { colors, radius } from '@/theme';
@@ -336,7 +336,6 @@ function SettingsForm() {
   const [retention, setRetention] = useState('');
   const [maxFiles, setMaxFiles] = useState('');
   const [appName, setAppName] = useState('');
-  const [mirrorUrl, setMirrorUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
 
@@ -349,7 +348,6 @@ function SettingsForm() {
         setRetention(String(s.fileRetentionDays));
         setMaxFiles(String(s.maxUploadFiles));
         setAppName(s.appName);
-        setMirrorUrl(s.mirrorUrl ?? '');
       },
       (e) => setMessage({ text: e instanceof Error ? e.message : String(e), ok: false }),
     );
@@ -361,10 +359,7 @@ function SettingsForm() {
   const filesPerMessage = Number(maxFiles);
   const filesValid = maxFiles !== '' && Number.isInteger(filesPerMessage) && filesPerMessage >= 1 && filesPerMessage <= 100;
   const name = appName.trim();
-  const mirror = mirrorUrl.trim();
   const nameValid = name.length >= 1 && name.length <= 40;
-  // Empty means "update from the main repository"; otherwise a GitHub repository URL.
-  const mirrorValid = !mirror || /^https:\/\/github\.com\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/?$/i.test(mirror);
   const valid =
     Number.isInteger(uploadMb) &&
     uploadMb >= 1 &&
@@ -374,16 +369,14 @@ function SettingsForm() {
     retentionDays >= 0 &&
     retentionDays <= 365 &&
     filesValid &&
-    nameValid &&
-    mirrorValid;
+    nameValid;
   const dirty =
     draft.allowRegistration !== saved.allowRegistration ||
     draft.allowGuestMeetings !== saved.allowGuestMeetings ||
     uploadMb !== saved.maxUploadMb ||
     retentionDays !== saved.fileRetentionDays ||
     filesPerMessage !== saved.maxUploadFiles ||
-    name !== saved.appName ||
-    mirror !== (saved.mirrorUrl ?? '');
+    name !== saved.appName;
 
   const save = async () => {
     setBusy(true);
@@ -395,13 +388,11 @@ function SettingsForm() {
         fileRetentionDays: retentionDays,
         maxUploadFiles: filesPerMessage,
         appName: name,
-        mirrorUrl: mirror,
       });
       setSaved(next);
       setDraft(next);
       setMaxFiles(String(next.maxUploadFiles));
       setAppName(next.appName);
-      setMirrorUrl(next.mirrorUrl ?? '');
       setMessage({ text: t('Settings saved — they apply right away'), ok: true });
       // The brand store feeds the app name/link everywhere: refresh it after a save.
       api.branding().then(setBranding, () => {});
@@ -500,22 +491,6 @@ function SettingsForm() {
         />
         <T variant="bodySm" color={colors.textMuted}>
           {t('Every "Flock" in the app becomes this name, for everyone on this server.')}
-        </T>
-      </View>
-      <View style={{ gap: 8 }}>
-        <Field
-          label={t('Update mirror')}
-          icon="github"
-          value={mirrorUrl}
-          onChangeText={setMirrorUrl}
-          placeholder={DEFAULT_REPO}
-          autoCapitalize="none"
-          autoCorrect={false}
-          maxLength={200}
-          error={mirrorValid ? null : t('Use a GitHub repository link like https://github.com/owner/name')}
-        />
-        <T variant="bodySm" color={colors.textMuted}>
-          {t('Only sets where this server looks for updates (a mirror of the project). Leave empty to use the main repository, which the apps always link to.')}
         </T>
       </View>
 

@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 
-import { api, setAuthToken, setUnauthorizedHandler } from '@/lib/api';
+import { api, getAuthHeaders, setAuthToken, setUnauthorizedHandler } from '@/lib/api';
 import { getApiUrl, loadServerUrl, setServerUrl } from '@/lib/config';
 import { dropPush, syncPush } from '@/lib/notifications';
 import { getItem, setItem } from '@/lib/storage';
@@ -40,6 +40,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const applySession = useCallback(async (nextToken: string | null, nextUser: User | null, { expired = false } = {}) => {
     // Signing out: this device stops getting the old account's notifications (needs the old token,
     // so a session the server already rejected only drops it locally).
+    const ending = !nextToken && !expired ? getAuthHeaders() : {};
     if (!nextToken) {
       stopVoice();
       await dropPush({ tellServer: !expired });
@@ -58,6 +59,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       void syncPush();
     }
     else chatStore.stop();
+    // The server forgets this session too, so a copy of its token is worth nothing.
+    if (ending.Authorization) api.endSession(ending);
   }, []);
 
   const logout = useCallback(() => applySession(null, null), [applySession]);

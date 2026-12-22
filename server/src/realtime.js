@@ -1,5 +1,5 @@
 import { Server } from 'socket.io';
-import { verifyGuestToken, verifySession } from './auth.js';
+import { tokenHash, verifyGuestToken, verifySession } from './auth.js';
 import { allow, callsPerUser, SLOW_DOWN } from './ratelimit.js';
 import * as presence from './presence.js';
 import * as repo from './repo.js';
@@ -157,6 +157,7 @@ export function createRealtime(httpServer, corsOrigin) {
       // Nothing live until an admin-made account has picked its own password.
       if (await repo.mustChangePassword(userId).catch(() => false)) return next(new Error('password change required'));
       socket.data.userId = userId;
+      socket.data.session = tokenHash(token);
       return next();
     }
     // Meeting guests: no account, allowed only into their one room.
@@ -650,6 +651,13 @@ export function createRealtime(httpServer, corsOrigin) {
     /** The account's sessions were revoked: drop its live connections (they reconnect with a valid token or not at all). */
     signOutDevices(userId) {
       io.in(userRoom(userId)).disconnectSockets(true);
+    },
+    /** One session signed out: only its own connections drop. */
+    signOutSession(userId, session) {
+      for (const sid of io.sockets.adapter.rooms.get(userRoom(userId)) ?? []) {
+        const socket = io.sockets.sockets.get(sid);
+        if (socket?.data.session === session) socket.disconnect(true);
+      }
     },
     async broadcastUser(user) {
       const [contacts, blocked] = await Promise.all([contactsOf(user.id), repo.blockPeers(user.id)]);

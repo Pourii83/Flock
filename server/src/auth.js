@@ -32,7 +32,7 @@ export function verifyFileLink(messageId, exp, sig) {
   return want.length === got.length && crypto.timingSafeEqual(want, got);
 }
 
-export const signToken = (userId) => jwt.sign({ sub: userId }, SECRET, { expiresIn: '30d' });
+export const signToken = (userId) => jwt.sign({ sub: userId, jti: crypto.randomUUID() }, SECRET, { expiresIn: '30d' });
 
 /** Signed-in users only; guest tokens are refused everywhere except meeting-room signaling. */
 export function verifyToken(token) {
@@ -72,6 +72,27 @@ async function sessionsValidAfter(userId) {
   return validAfter.get(userId);
 }
 
+/** Sessions signed out one by one: token hash -> when that token would have expired (unix seconds). */
+const ended = new Map();
+export const tokenHash = (token) => crypto.createHash('sha256').update(String(token).split('.').slice(0, 2).join('.')).digest('hex');
+
+/** At startup loads the ended sessions; later calls forget those that have expired anyway. */
+export async function loadEndedSessions() {
+  const seconds = Math.floor(Date.now() / 1000);
+  await query('DELETE FROM ended_sessions WHERE expires_at < $1', [seconds]);
+  for (const row of await query('SELECT token_hash, expires_at FROM ended_sessions')) ended.set(row.token_hash, row.expires_at);
+  // Never emptied first: a signed-out token must not work even for a moment.
+  for (const [hash, expires] of ended) if (expires < seconds) ended.delete(hash);
+}
+
+/** Signs out the one session this (already verified) token belongs to. */
+export async function endSession(token) {
+  const hash = tokenHash(token);
+  const expires = jwt.decode(token)?.exp ?? Math.floor(Date.now() / 1000) + 30 * 86400;
+  ended.set(hash, expires);
+  await query('INSERT INTO ended_sessions (token_hash, expires_at) VALUES ($1, $2) ON CONFLICT DO NOTHING', [hash, expires]);
+}
+
 /** The signed-in user a token belongs to, if it is still a live session. */
 export async function verifySession(token) {
   let payload;
@@ -80,7 +101,7 @@ export async function verifySession(token) {
   } catch {
     return null;
   }
-  if (payload.guest || !payload.sub) return null;
+  if (payload.guest || !payload.sub || ended.has(tokenHash(token))) return null;
   const after = await sessionsValidAfter(payload.sub);
   if (after == null) return null;
   return (payload.iat ?? 0) >= after ? payload.sub : null;
@@ -95,8 +116,10 @@ export async function revokeSessions(userId) {
 
 export async function requireAuth(req, res, next) {
   const header = req.headers.authorization || '';
-  const userId = await verifySession(header.replace(/^Bearer /, '')).catch(() => null);
+  const token = header.replace(/^Bearer /, '');
+  const userId = await verifySession(token).catch(() => null);
   if (!userId) return res.status(401).json({ error: 'Not signed in' });
   req.userId = userId;
+  req.token = token;
   next();
 }

@@ -2,13 +2,14 @@ import { preview } from './link-preview.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { allow, icePerIdentity, loginFailsPerIp, loginFailsPerUser, messagesPerUser, previewsPerUser, registerPerIp, rejectIfBlocked, roomsPerUser, SLOW_DOWN, throttle, uploadsPerUser, writesPerUser } from './ratelimit.js';
-import { checkPassword, hashPassword, NO_ACCOUNT_HASH, requireAuth, revokeSessions, signFileLink, signGuestToken, signToken, verifyFileLink, verifyGuestToken, verifySession } from './auth.js';
+import { checkPassword, endSession, hashPassword, NO_ACCOUNT_HASH, requireAuth, revokeSessions, signFileLink, signGuestToken, signToken, tokenHash, verifyFileLink, verifyGuestToken, verifySession } from './auth.js';
 import { deleteAvatar, saveAvatar } from './avatars.js';
 import { copyStoredFile, decodeFilename, deleteStoredFile, receiveFile, safeMimeType, storedFilePath } from './files.js';
 import { getSettings, MAIN_REPO_URL, updateSettings } from './settings.js';
 import { serverUsage } from './usage.js';
 import { installedVersion, releaseNotes, releaseNotesFa } from './version.js';
 import { serverUpdateInfo, startSelfUpdate } from './releases.js';
+import { isUuid } from './db.js';
 import * as repo from './repo.js';
 import * as push from './push.js';
 
@@ -166,12 +167,19 @@ export function createRouter(realtime) {
   // An account made by the admin with "change password after first sign-in" can only read itself
   // and set a new password until it does.
   r.use(async (req, res, next) => {
-    const open = (req.method === 'GET' && req.path === '/me') || (req.method === 'POST' && req.path === '/me/password');
+    const open = (req.method === 'GET' && req.path === '/me') || (req.method === 'POST' && (req.path === '/me/password' || req.path === '/auth/logout'));
     if (open || !(await repo.mustChangePassword(req.userId))) return next();
     res.status(403).json({ error: 'Choose a new password first', code: 'PASSWORD_CHANGE_REQUIRED' });
   });
 
   r.use((req, res, next) => (req.method === 'GET' || req.method === 'HEAD' ? next() : throttle(writesPerUser)(req, res, next)));
+
+  // Signing out ends this session on the server too: a copy of its token stops working.
+  r.post('/auth/logout', async (req, res) => {
+    await endSession(req.token);
+    realtime.signOutSession(req.userId, tokenHash(req.token));
+    res.json({ ok: true });
+  });
 
   r.post('/me/password', async (req, res) => {
     const { currentPassword = '', newPassword = '' } = req.body || {};
@@ -401,6 +409,8 @@ export function createRouter(realtime) {
     // call); the other group notes don't.
     if (message.kind === 'system' && !isPinNote(message)) return res.status(400).json({ error: 'You can’t react to this message' });
     const on = typeof req.body?.on === 'boolean' ? req.body.on : undefined;
+    // Taking a reaction back stays possible after a block; adding one doesn't.
+    if (on !== false && (await refuseBlocked(message.conversation_id, req, res))) return;
     const reactions = await repo.setReaction(message.id, req.userId, emoji, on);
     await realtime.notifyReactions(message.conversation_id, { conversationId: message.conversation_id, messageId: message.id, reactions });
     res.json({ messageId: message.id, reactions });
@@ -493,6 +503,7 @@ export function createRouter(realtime) {
     if (!message) return;
     if (message.sender_id !== req.userId) return res.status(403).json({ error: 'You can only edit your own messages' });
     if (message.kind !== 'text' && message.kind !== 'file') return res.status(400).json({ error: 'Only text messages can be edited' });
+    if (await refuseBlocked(message.conversation_id, req, res)) return;
     let body, error;
     if (message.kind === 'file' && (await repo.getSecretState(message.conversation_id))?.secret)
       return res.status(400).json({ error: 'Captions of files in secret chats can’t be edited' });
@@ -566,6 +577,7 @@ export function createRouter(realtime) {
     if (!message) return;
     if (message.kind !== 'text' && message.kind !== 'file') return res.status(400).json({ error: 'You can’t pin this message' });
     if (await postingBlocked(message.conversation_id, req.userId)) return res.status(403).json({ error: 'Only channel admins can pin messages' });
+    if (await refuseBlocked(message.conversation_id, req, res)) return;
     const on = typeof req.body?.on === 'boolean' ? req.body.on : undefined;
     const result = await repo.setPinned(message.id, on);
     if (!result) return res.status(404).json({ error: 'Message not found' });
@@ -587,6 +599,8 @@ export function createRouter(realtime) {
   });
 
   r.post('/conversations/secret', async (req, res) => {
+    if (isUuid(req.body?.userId) && (await repo.eitherBlocked(req.userId, req.body.userId)))
+      return res.status(403).json({ error: (await repo.blockedBy(req.body.userId, req.userId)) ? BLOCKED_BY_PEER : BLOCKED });
     try {
       const id = await repo.createSecretConversation(req.userId, req.body?.userId, req.body?.deviceId);
       await realtime.notifyConversation(id);
@@ -597,6 +611,7 @@ export function createRouter(realtime) {
   });
 
   r.post('/conversations/:id/secret/accept', member, async (req, res) => {
+    if (await refuseBlocked(req.params.id, req, res)) return;
     try {
       await repo.acceptSecret(req.params.id, req.userId, req.body?.deviceId);
       await realtime.notifyConversation(req.params.id);
@@ -751,6 +766,12 @@ export function createRouter(realtime) {
     const peer = (await repo.memberIds(conversationId)).find((id) => id !== userId);
     if (peer && (await repo.blockedBy(peer, userId))) return BLOCKED_BY_PEER;
     return BLOCKED;
+  }
+  /** Answers 403 (and returns true) when the two people of a one-to-one chat have a block between them. */
+  async function refuseBlocked(conversationId, req, res) {
+    if (!(await repo.directBlocked(conversationId, req.userId))) return false;
+    res.status(403).json({ error: await blockedError(conversationId, req.userId) });
+    return true;
   }
   /** Secret-chat files are encrypted and opened in memory on the devices, so they stay small. */
   const SECRET_FILE_MAX_MB = 50;

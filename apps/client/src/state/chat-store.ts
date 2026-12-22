@@ -6,7 +6,7 @@ import type { DocumentPickerAsset } from 'expo-document-picker';
 
 import { api, setGuestPass } from '@/lib/api';
 import { getApiUrl } from '@/lib/config';
-import { decryptText, encryptText, forgetLoadedDevice, loadDevice, onDeviceChange, secretStatus } from '@/lib/e2e';
+import { decryptText, encryptText, forgetLoadedDevice, keepSecret, loadDevice, onDeviceChange, secretStatus } from '@/lib/e2e';
 import { callPreview, parseCallLog } from '@/lib/call-log';
 import type { Conversation, Message, Reaction, User, ActiveCall } from '@/lib/types';
 import { t } from '@/lib/i18n';
@@ -207,7 +207,8 @@ class ChatStore {
     };
   }
 
-  private revealConversation(c: Conversation): Conversation {
+  private revealConversation(fresh: Conversation): Conversation {
+    const c = keepSecret(fresh);
     // Saved Messages is named on the client so the title follows the app language.
     const named = c.isSaved ? { ...c, name: t('Saved Messages') } : c;
     return named.lastMessage ? { ...named, lastMessage: this.reveal(named.lastMessage, named) } : named;
@@ -589,6 +590,7 @@ class ChatStore {
     if (!trimmed && message.kind !== 'file') throw new Error(t('Message is empty'));
     const conversation = this.state.conversations.find((c) => c.id === message.conversationId);
     const status = conversation ? secretStatus(conversation, this.me?.id) : null;
+    if (conversation?.secret && status?.state !== 'ready') throw new Error(t('This secret chat can’t be used on this device now'));
     const wire = status?.state === 'ready' ? encryptText(trimmed, status.peerKey) : trimmed;
     const updated = await api.editMessage(message.id, wire);
     const editedAt = updated.editedAt ?? Date.now();

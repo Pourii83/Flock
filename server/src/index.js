@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { AVATAR_DIR } from './avatars.js';
-import { hashPassword } from './auth.js';
+import { hashPassword, loadEndedSessions } from './auth.js';
 import { migrate, one, pool, query } from './db.js';
 import { loadSettings } from './settings.js';
 import { deleteStoredFile } from './files.js';
@@ -24,6 +24,7 @@ const CORS_ORIGIN = rawOrigins.includes('*') ? '*' : rawOrigins;
 
 await migrate();
 await loadSettings();
+await loadEndedSessions();
 await repo.closeInterruptedCalls();
 
 // One-click cloud deploys have no shell to run create-admin.js: ADMIN_USERNAME and ADMIN_PASSWORD
@@ -74,12 +75,38 @@ app.use('/api', createRouter(realtime));
 // Expired attachment bytes are removed, while their chat messages remain as history.
 const cleanExpiredFiles = async () => {
   for (const file of await repo.detachExpiredFiles()) await deleteStoredFile(file);
+  await loadEndedSessions();
 };
 await cleanExpiredFiles();
 const cleanupTimer = setInterval(() => cleanExpiredFiles().catch(console.error), 60 * 60 * 1000);
 cleanupTimer.unref();
 
+// What the web app's page may load and run: its own scripts only, so text that ever slipped into the
+// page as markup could not run or send anything out. The same policy is in apps/client/nginx.conf
+// (Docker) and scripts/build-pwa.sh (the hosted PWA): change all three together.
+const PAGE_POLICY = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'", // wasm: the call noise filter
+  "style-src 'self' 'unsafe-inline'", // react-native-web writes its styles into the page
+  "img-src 'self' blob: data:",
+  "font-src 'self' data:",
+  "media-src 'self' blob: data: https: http:", // watch together plays a shared video link
+  "connect-src 'self' blob: data:",
+  'frame-src https://www.youtube.com',
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+  "frame-ancestors 'self'",
+].join('; ');
+
 if (WEB_DIR && fs.existsSync(path.join(WEB_DIR, 'index.html'))) {
+  app.use((_req, res, next) => {
+    res.setHeader('Content-Security-Policy', PAGE_POLICY);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    // YouTube's player needs to know which site embeds it, so the origin (never the path) is sent.
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    next();
+  });
   app.use(
     express.static(WEB_DIR, {
       index: false,

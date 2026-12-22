@@ -73,11 +73,51 @@ const storageKey = (userId: string) => `flock.device.${getApiUrl().replace(/[^A-
 
 export const getDevice = () => device;
 
+// ---------- remembered keys ----------
+
+// The key of the other device in each secret chat, as first seen here. A secret chat belongs to the
+// same two devices for good, so a different key later (or none, or the chat turning into a normal
+// one) means someone between us is trying to read it: the chat stops instead of using the new key.
+let pins: Record<string, string> = {};
+const pinsKey = (userId: string) => `${storageKey(userId)}.peers`;
+/** Enough of the key to tell any two apart (132 bits), kept short for phones' small secure storage. */
+const pinOf = (key: string) => key.slice(0, 22);
+
+function parsePins(saved: string | null): Record<string, string> {
+  try {
+    const value = saved ? JSON.parse(saved) : null;
+    return value && typeof value === 'object' ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+let pinWrites: Promise<unknown> = Promise.resolve();
+function pin(conversationId: string, key: string) {
+  const userId = deviceUser;
+  if (!userId) return;
+  pins[conversationId] = pinOf(key);
+  // One write at a time, over what is stored now: another tab may have added its own.
+  pinWrites = pinWrites
+    .then(async () => {
+      const stored = parsePins(await getItem(pinsKey(userId)));
+      await setItem(pinsKey(userId), JSON.stringify({ [conversationId]: pinOf(key), ...stored }));
+    })
+    .catch(() => {});
+}
+
+/** A chat this device knows as secret stays secret, whatever the server now says it is. */
+export function keepSecret(c: Conversation): Conversation {
+  if (c.secret || !pins[c.id]) return c;
+  return { ...c, secret: { initiatorUserId: '', initiatorDeviceId: null, initiatorKey: null, recipientDeviceId: null, recipientKey: null } };
+}
+
 /** Loads this device's identity for `userId` if it has one (doesn't create it). */
 export async function loadDevice(userId: string) {
   deviceUser = userId;
-  const saved = await getItem(storageKey(userId));
+  const [saved, savedPins] = await Promise.all([getItem(storageKey(userId)), getItem(pinsKey(userId))]);
   if (deviceUser !== userId) return null;
+  pins = { ...parsePins(savedPins), ...(device ? pins : {}) };
   try {
     device = saved ? (JSON.parse(saved) as DeviceIdentity) : null;
   } catch {
@@ -90,6 +130,7 @@ export async function loadDevice(userId: string) {
 export function forgetLoadedDevice() {
   device = null;
   deviceUser = null;
+  pins = {};
   shared.clear();
 }
 
@@ -116,10 +157,20 @@ export async function ensureDevice(userId: string) {
  * - waiting: I started it here; the other person hasn't accepted yet
  * - invite: someone started it with me and no device of mine has accepted yet
  * - elsewhere: it belongs to another of my devices (or this device lost its keys)
+ * - changed: the other side's key is not the one this chat started with; nothing is sent or opened
  */
-export type SecretStatus = { state: 'ready'; peerKey: string } | { state: 'waiting' | 'invite' | 'elsewhere' };
+export type SecretStatus = { state: 'ready'; peerKey: string } | { state: 'waiting' | 'invite' | 'elsewhere' | 'changed' };
 
 export function secretStatus(c: Conversation, meId: string | undefined): SecretStatus | null {
+  const status = reportedStatus(c, meId);
+  const pinned = device ? pins[c.id] : undefined;
+  if (pinned) return status?.state === 'ready' && pinOf(status.peerKey) === pinned ? status : { state: 'changed' };
+  if (status?.state === 'ready') pin(c.id, status.peerKey);
+  return status;
+}
+
+/** Where the chat stands according to the server alone. */
+function reportedStatus(c: Conversation, meId: string | undefined): SecretStatus | null {
   const s = c.secret;
   if (!s) return null;
   const mine = device;

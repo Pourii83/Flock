@@ -19,7 +19,7 @@ const listeners = new Set<() => void>();
 
 export const getBranding = () => branding;
 export const getAppName = () => branding.appName;
-/** The project's own repository: always shown, whatever an admin sets (their mirror only drives updates). */
+/** The project's own repository: always shown, whatever an admin sets. */
 export const getRepoUrl = () => DEFAULT_REPO;
 export const getBrandVersion = () => branding.version;
 
