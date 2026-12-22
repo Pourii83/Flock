@@ -510,6 +510,9 @@ class ChatStore {
     if (pinnedAt && this.state.pinned[m.conversationId]?.id === m.id) this.setPinnedLocal(m.conversationId, m);
   }
 
+  /** Messages deleted while the app is open: the thread plays its dissolve only for these. */
+  readonly deletedIds = new Set<string>();
+
   /** `message:deleted` arrives as an id, or as { messageId, conversationId }. */
   private removeMessage(payload: unknown) {
     const data = (typeof payload === 'string' ? { messageId: payload } : (payload ?? {})) as {
@@ -519,6 +522,7 @@ class ChatStore {
     };
     const messageId = data.messageId ?? data.id;
     if (!messageId) return;
+    this.deletedIds.add(messageId);
     // Was it the pinned message on the banner? Then the next pin (if any) takes its place.
     const bannerConversation = Object.keys(this.state.pinned).find((id) => this.state.pinned[id]?.id === messageId);
     this.set((s) => {

@@ -605,8 +605,9 @@ function ChipRow({
       if (!scroller || !node?.getBoundingClientRect) return;
       const box = scroller.getBoundingClientRect();
       const rect = node.getBoundingClientRect();
-      const delta = rect.left < box.left ? rect.left - box.left - 16 : rect.right > box.right ? rect.right - box.right + 16 : 0;
-      if (delta) scroller.scrollTo({ left: scroller.scrollLeft + delta, behavior: 'smooth' });
+      // The chosen chip goes to the middle of the row, as far as the row can scroll (Flock Issues).
+      const delta = rect.left + rect.width / 2 - (box.left + box.width / 2);
+      if (Math.abs(delta) > 1) scroller.scrollBy({ left: delta, behavior: 'smooth' }); // its scrollTo is React Native's, which ignores `left`
     } else scrollRef.current?.scrollTo({ x: Math.max(0, (itemX.current[activeIndex] ?? 0) - 16), animated: true });
   }, [activeIndex]);
   // A mouse wheel or a drag scrolls the row sideways (user request: an easy scroll for the desktop tabs). Wheel only

@@ -18,6 +18,7 @@ import {
   screenShareUnavailableMessage,
   webrtcBlockedMessage,
 } from '@/lib/rtc';
+import { keepScreenAwake } from '@/lib/screen-awake';
 import type { Conversation, User } from '@/lib/types';
 import { useAuth } from './auth';
 import { chatStore, useChat } from './chat-store';
@@ -125,6 +126,8 @@ export type CallMedia = {
   position: number;
   /** Local clock time of that change (the server's clock is mapped to ours). */
   updatedAt: number;
+  /** Goes up with every change people make (not with position heartbeats). */
+  rev: number;
   muted: boolean;
   permissions: CallMediaPermissions;
 };
@@ -343,6 +346,7 @@ function normalizeMedia(raw: any, now?: number): CallMedia | null {
     playing: !!raw.playing,
     position: Math.max(0, Number(raw.position) || 0),
     updatedAt: (Number(raw.updatedAt) || Date.now()) + offset,
+    rev: Number(raw.rev) || 0,
     muted: !!raw.muted,
     permissions: { playPause: perm.playPause !== false, seek: perm.seek !== false, mute: perm.mute !== false },
   };
@@ -1075,6 +1079,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
     });
   }, [call.phase, refreshAudioDevices, refreshVideoDevices]);
 
+  // A phone must not switch its screen off in the middle of a call.
+  const inCall = call.phase === 'active' || call.phase === 'outgoing';
+  useEffect(() => (inCall ? keepScreenAwake() : undefined), [inCall]);
+
   // Closing/reloading the tab ends the call right away (the server also ends it when the socket drops).
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof window === 'undefined') return;
@@ -1389,7 +1397,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (!keep(cam)) return;
       cameraTrack.current = cam;
       c.localStream.addTrack(cam);
-      setCall((s) => ({ ...s, cameraOff: false, frontCamera: true, notice: null, mediaVersion: s.mediaVersion + 1 }));
+      setCall((s) => ({ ...s, cameraOff: false, frontCamera: cam.getSettings?.().facingMode !== 'environment', notice: null, mediaVersion: s.mediaVersion + 1 }));
       await syncVideoSender();
       void refreshVideoDevices();
     } catch (e: any) {
@@ -1850,9 +1858,18 @@ export function CallProvider({ children }: { children: ReactNode }) {
       const callId = callRef.current.callId;
       const socket = chatStore.socket;
       if (!callId || !socket) return null;
-      const res = await new Promise<any>((resolve) => socket.emit('call:media:share', { callId, url, kind, title }, (answer: any) => resolve(answer)));
+      // An older server never answers: give up after a while instead of leaving the button spinning.
+      const res = await new Promise<any>((resolve) =>
+        socket.timeout(8000).emit('call:media:share', { callId, url, kind, title }, (err: unknown, answer: any) => resolve(err ? null : answer)),
+      );
       if (!res?.ok) {
-        throw new Error(t(res?.error === 'invalid link' ? 'Enter a valid link that starts with http:// or https://' : res?.error || 'Could not share this link'));
+        throw new Error(
+          res?.error === 'invalid link'
+            ? t('Enter a valid link that starts with http:// or https://')
+            : res?.error === 'someone else is sharing'
+              ? t('Someone else is already sharing a link in this call')
+              : t('Could not share this link'),
+        );
       }
       if (callRef.current.callId !== callId) return null;
       const shared = normalizeMedia(res.media, res.now);
@@ -1871,19 +1888,14 @@ export function CallProvider({ children }: { children: ReactNode }) {
       setCall((c) => {
         const cur = c.sharedMedia;
         if (!cur) return c;
-        let next: CallMedia = cur;
-        if (action === 'play' || action === 'pause') next = { ...cur, playing: action === 'play', ...(at != null ? { position: at } : {}), updatedAt: Date.now() };
-        else if (action === 'seek') {
-          if (at == null) return c;
-          next = { ...cur, position: at, updatedAt: Date.now() };
-        } else if (action === 'mute' || action === 'unmute') next = { ...cur, muted: action === 'mute', updatedAt: Date.now() };
-        else if (action === 'sync') {
-          if (at == null) return c;
-          next = { ...cur, position: at, updatedAt: Date.now() };
-        }
-        return { ...c, sharedMedia: next };
+        // Muting leaves the clock alone; everything else restarts it from the given (or current) place.
+        if (action === 'mute' || action === 'unmute') return { ...c, sharedMedia: { ...cur, muted: action === 'mute' } };
+        const now = Date.now();
+        const position = at ?? cur.position + (cur.playing ? Math.max(0, now - cur.updatedAt) / 1000 : 0);
+        const playing = action === 'play' ? true : action === 'pause' ? false : cur.playing;
+        return { ...c, sharedMedia: { ...cur, playing, position, updatedAt: now } };
       });
-      chatStore.socket?.emit('call:media:control', { callId, action, value: at });
+      chatStore.socket?.emit('call:media:control', { callId, action, value: at, rev: sharedMedia.rev });
     },
     [setCall],
   );

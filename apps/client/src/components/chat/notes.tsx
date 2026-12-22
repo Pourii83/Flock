@@ -39,6 +39,7 @@ function rowStyle(desktop: boolean | undefined, selected: boolean | undefined, s
     Platform.OS === 'web'
       ? ({
           outlineStyle: 'none',
+          cursor: selectionMode ? 'pointer' : 'auto',
           transitionProperty: 'background-color',
           transitionDuration: selected || selectionMode ? '0ms' : '1100ms',
           transitionTimingFunction: 'ease-out',
@@ -98,24 +99,12 @@ export function SystemNote({
       {systemText(message.body)}
     </T>
   );
+  // Other group events can't be deleted or forwarded, so they stay out of a selection.
   if (pinRef === null)
     return (
-      <Pressable
-        onPress={selectionMode ? onToggleSelect : undefined}
-        {...noteId(message.id)}
-        style={({ hovered }: any) => rowStyle(desktop, selected, selectionMode, hovered)}>
-        <SelectTick show={selectionMode} selected={selected} desktop={desktop} />
-        <View
-          style={{
-            backgroundColor: selected ? colors.amber : colors.surface,
-            borderRadius: radius.pill,
-            paddingHorizontal: 14,
-            paddingVertical: 6,
-            ...material('lens'),
-          }}>
-          {text}
-        </View>
-      </Pressable>
+      <View {...noteId(message.id)} style={{ alignItems: 'center', marginVertical: 8, paddingHorizontal: 24 }}>
+        <View style={{ backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 6, ...material('lens') }}>{text}</View>
+      </View>
     );
   const openAtPointer = (event: any) => {
     event?.preventDefault?.();
@@ -126,14 +115,16 @@ export function SystemNote({
   return (
     <Pressable
       onPress={selectionMode ? onToggleSelect : undefined}
+      tabIndex={selectionMode && onToggleSelect ? 0 : -1}
       {...noteId(message.id)}
       style={({ hovered }: any) => rowStyle(desktop, selected, selectionMode, hovered)}>
       <SelectTick show={selectionMode} selected={selected} desktop={desktop} />
       {/* The tooltip's box starts at the leading edge by default; a pin note sits in the middle like a call (user report). */}
       <Tooltip label={t('Show the pinned message')} style={{ alignSelf: 'center' }}>
         <Pressable
-          // In selection mode the row itself takes the tap, so a web click toggles once, not twice.
-          onPress={selectionMode ? undefined : () => pinRef && onJumpTo(pinRef)}
+          // In selection mode the row itself takes the tap (a pressable would swallow it here).
+          pointerEvents={selectionMode ? 'none' : 'auto'}
+          onPress={() => pinRef && onJumpTo(pinRef)}
           onLongPress={openAtTouch}
           delayLongPress={350}
           accessibilityRole="button"
@@ -191,10 +182,12 @@ export function CallNote({
   return (
     <Pressable
       onPress={selectionMode ? onToggleSelect : undefined}
+      tabIndex={selectionMode && onToggleSelect ? 0 : -1}
       {...noteId(message.id)}
       style={({ hovered }: any) => rowStyle(desktop, selected, selectionMode, hovered)}>
       <SelectTick show={selectionMode} selected={selected} desktop={desktop} />
       <Pressable
+        pointerEvents={selectionMode ? 'none' : 'auto'}
         onLongPress={openAtTouch}
         delayLongPress={350}
         accessibilityRole="button"

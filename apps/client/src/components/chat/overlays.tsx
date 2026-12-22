@@ -142,9 +142,14 @@ export function SelectionBar({
   onPin,
   onDelete,
   canDelete,
+  canForward = true,
+  canKeep = true,
   card,
   voiceBar,
 }: {
+  canForward?: boolean;
+  /** Can the one selected message be saved or pinned (a text or a file, not a note)? */
+  canKeep?: boolean;
   /** The playing voice message, inside the card under its row, as in the chat's header. */
   voiceBar?: ReactNode;
   /** Telegram: the same floating rounded card as the chat's header, over the messages (Flock Issues). */
@@ -186,13 +191,13 @@ export function SelectionBar({
       </T>
       <IconButton name="corner-up-left" label={t('Reply')} onPress={onReply} disabled={!single} size={36} iconSize={17} />
       <IconButton name="copy" label={t('Copy')} onPress={onCopy} size={36} iconSize={17} />
-      <IconButton name="corner-up-right" label={t('Forward')} onPress={onForward} size={36} iconSize={17} />
-      <IconButton name="bookmark" label={t('Saved Messages')} onPress={onSave} disabled={!single} size={36} iconSize={17} />
+      <IconButton name="corner-up-right" label={t('Forward')} onPress={onForward} disabled={!canForward} size={36} iconSize={17} style={{ opacity: canForward ? 1 : 0.4 }} />
+      <IconButton name="bookmark" label={t('Saved Messages')} onPress={onSave} disabled={!single || !canKeep} size={36} iconSize={17} />
       {/* Centred like its neighbours: a tooltip's wrapper otherwise sits at the row's top (Flock Issues). */}
       <Tooltip label={t('Pin')} style={{ alignSelf: 'center' }}>
         <Pressable
           onPress={onPin}
-          disabled={!single}
+          disabled={!single || !canKeep}
           accessibilityRole="button"
           accessibilityLabel={t('Pin')}
           style={({ hovered, pressed }: any) => ({
@@ -201,7 +206,7 @@ export function SelectionBar({
             borderRadius: 18,
             alignItems: 'center',
             justifyContent: 'center',
-            opacity: single ? 1 : 0.4,
+            opacity: single && canKeep ? 1 : 0.4,
             backgroundColor: hoverFill({ pressed, hovered }),
           })}>
           <PushPin size={17} color={colors.text} />
