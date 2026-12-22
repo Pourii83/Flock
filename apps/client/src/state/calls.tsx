@@ -3,7 +3,7 @@ import { Dimensions, PixelRatio, Platform } from 'react-native';
 
 import { callAudio, listCameras, ROUTE_PREFIX, switchCamera, type AudioDeviceChoice, type VideoDeviceChoice } from '@/lib/native-media';
 import { api } from '@/lib/api';
-import { playCallChatSound, playRaiseHandSound, playReactionSound } from '@/lib/call-sounds';
+import { playParticipantSound, playCallChatSound, playRaiseHandSound, playReactionSound } from '@/lib/call-sounds';
 import { notifyCallChat } from '@/lib/notifications';
 import { getNoisePreference, micConstraints, processMic, strongNoiseSupported, type NoiseMode } from '@/lib/noise';
 import {
@@ -892,6 +892,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
 
     const onJoined = ({ callId, userId, user: joinedUser }: { callId: string; userId: string; user?: User }) => {
       if (callRef.current.callId !== callId || userId === user.id) return;
+      const current = callRef.current;
+      if (current.phase === 'active' && current.isGroup && !current.speakerMuted && !current.remotes.some((r) => r.userId === userId)) playParticipantSound(true);
       // Re-joined from another device: the old connection is dead, the new device will offer.
       if (peers.current.has(userId)) closePeer(userId);
       upsertRemote(userId, { user: joinedUser ?? memberOf(callRef.current.conversationId, userId) });
@@ -899,7 +901,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
     };
 
     const onLeft = ({ callId, userId }: { callId: string; userId: string }) => {
-      if (callRef.current.callId === callId) closePeer(userId);
+      const current = callRef.current;
+      if (current.callId !== callId) return;
+      if (current.phase === 'active' && current.isGroup && !current.speakerMuted && current.remotes.some((r) => r.userId === userId)) playParticipantSound(false);
+      closePeer(userId);
     };
 
     const onRingStop = ({ callId }: { callId: string }) => {

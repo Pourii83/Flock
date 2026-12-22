@@ -11,7 +11,7 @@ import { contentDirection, IconButton, persianFont, T } from './ui';
 type TypeVariant = NonNullable<Parameters<typeof T>[0]['variant']>;
 
 // http(s) links, bare www. hosts, and @username mentions; trailing punctuation stays outside links.
-const URL_OR_MENTION_RE = /\b(?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)\]}]|(^|[^A-Za-z0-9_.])(@[A-Za-z0-9_]{2,})/gi;
+const URL_OR_MENTION_RE = /\[([^\]\n]+)\]\((https?:\/\/[^\s<>")]+)\)|\b(?:https?:\/\/|www\.)[^\s<>"']+[^\s<>"'.,;:!?)\]}]|(^|[^A-Za-z0-9_.])(@[A-Za-z0-9_]{2,})/gi;
 
 /** ```fenced``` blocks: sent as plain text, shown as code (other messengers do the same). */
 const CODE_RE = /```([\s\S]*?)```/g;
@@ -73,12 +73,18 @@ export function LinkedText({
   const direction = contentDirection(children);
   const links = (text: string, key: string) => {
     // Plain text keeps its links and @mentions clickable.
-    const parts: { text: string; kind: 'plain' | 'url' | 'mention' }[] = [];
+    const parts: { text: string; href?: string; kind: 'plain' | 'url' | 'mention' }[] = [];
     let last = 0;
     for (const match of text.matchAll(URL_OR_MENTION_RE)) {
-      const mention = match[2];
+      if (match[2]) {
+        if (match.index > last) parts.push({ text: text.slice(last, match.index), kind: 'plain' });
+        parts.push({ text: match[1], href: match[2], kind: 'url' });
+        last = match.index + match[0].length;
+        continue;
+      }
+      const mention = match[4];
       if (mention) {
-        const prefix = match[1] ?? '';
+        const prefix = match[3] ?? '';
         const mentionStart = match.index + prefix.length;
         const handle = mention.slice(1).toLowerCase();
         if (!onMentionPress || (mentionable && !mentionable.has(handle))) continue;
@@ -96,7 +102,8 @@ export function LinkedText({
       part.kind === 'url' ? (
         <Text
           key={`${key}-${j}`}
-          onPress={() => openUrl(part.text)}
+          accessibilityHint={part.href}
+          onPress={() => openUrl(part.href ?? part.text)}
           accessibilityRole="link"
           style={[{ color: linkColor ?? color, textDecorationLine: 'underline' }, Platform.OS === 'web' ? ({ cursor: 'pointer' } as object) : null]}>
           {part.text}

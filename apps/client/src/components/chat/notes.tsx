@@ -27,11 +27,13 @@ export function SystemNote({
   menuOpen,
   onOpenMenu,
   onJumpTo,
+  owner,
 }: {
   message: Message;
   meId: string | undefined;
   menuOpen: boolean;
   onOpenMenu: (point: { x: number; y: number }) => void;
+  owner: boolean;
   onJumpTo: (id: string) => void;
 }) {
   const pinRef = pinNoteRef(message.body);
@@ -40,7 +42,7 @@ export function SystemNote({
       {systemText(message.body)}
     </T>
   );
-  if (pinRef === null)
+  if (pinRef === null && !owner)
     return (
       <View {...noteId(message.id)} style={{ alignItems: 'center', marginVertical: 8, paddingHorizontal: 24 }}>
         <View style={{ backgroundColor: colors.surface, borderRadius: radius.pill, paddingHorizontal: 14, paddingVertical: 6, ...material('lens') }}>{text}</View>
@@ -55,13 +57,13 @@ export function SystemNote({
   return (
     <View {...noteId(message.id)} style={{ alignItems: 'center', marginVertical: 8, paddingHorizontal: 24 }}>
       {/* The tooltip's box starts at the leading edge by default; a pin note sits in the middle like a call (user report). */}
-      <Tooltip label={t('Show the pinned message')} style={{ alignSelf: 'center' }}>
+      <Tooltip label={pinRef === null ? t('Message actions') : t('Show the pinned message')} style={{ alignSelf: 'center' }}>
         <Pressable
           onPress={() => pinRef && onJumpTo(pinRef)}
           onLongPress={openAtTouch}
           delayLongPress={350}
           accessibilityRole="button"
-          accessibilityLabel={t('Show the pinned message')}
+          accessibilityLabel={pinRef === null ? t('Message actions') : t('Show the pinned message')}
           {...(Platform.OS === 'web' ? ({ onContextMenu: openAtPointer } as object) : {})}
           style={({ hovered }: any) => ({
             flexDirection: 'row',
@@ -74,7 +76,7 @@ export function SystemNote({
             paddingHorizontal: 14,
             paddingVertical: 6,
           })}>
-          <PushPin size={13} color={colors.textMuted} />
+          {pinRef !== null && <PushPin size={13} color={colors.textMuted} />}
           {text}
         </Pressable>
       </Tooltip>
@@ -89,6 +91,7 @@ export function SystemNote({
  * or cleared from the chat instead of sitting there for good (user request).
  */
 export function CallNote({
+  selected, onSelect,
   message,
   meId,
   menuOpen,
@@ -98,6 +101,8 @@ export function CallNote({
   meId: string | undefined;
   menuOpen: boolean;
   onOpenMenu: (point: { x: number; y: number }) => void;
+  selected: boolean;
+  onSelect?: () => void;
 }) {
   const line = callLine(message.call ?? parseCallLog(message, meId));
   const tone = line.missed ? colors.danger : colors.textMuted;
@@ -111,6 +116,7 @@ export function CallNote({
   return (
     <View {...noteId(message.id)} style={{ alignItems: 'center', marginVertical: 8, paddingHorizontal: 24 }}>
       <Pressable
+        onPress={onSelect}
         onLongPress={openAtTouch}
         delayLongPress={350}
         accessibilityRole="button"
@@ -127,6 +133,7 @@ export function CallNote({
           paddingHorizontal: 14,
           paddingVertical: 7,
         })}>
+        {onSelect && <Icon name={selected ? 'check-circle' : 'circle'} size={18} color={selected ? colors.amber : colors.textMuted} />}
         <Icon name={line.icon} size={15} color={line.missed ? colors.danger : colors.teal} />
         <T variant="bodySm" color={line.missed ? colors.danger : colors.text}>
           {line.title}

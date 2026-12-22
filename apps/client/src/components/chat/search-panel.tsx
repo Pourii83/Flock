@@ -95,8 +95,8 @@ export function SearchPanel({
       pointerEvents="box-none"
       style={
         floating
-          ? { paddingHorizontal: column?.pad ?? 16, paddingTop: 8, gap: 8, alignItems: 'center' }
-          : { backgroundColor: colors.canvas, borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }
+          ? { paddingHorizontal: column?.pad ?? 16, paddingTop: 12, gap: 8, alignItems: 'center' }
+          : { paddingTop: 8, backgroundColor: colors.canvas, borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }
       }>
       <SearchBar
         value={query}

@@ -58,7 +58,8 @@ async function request<T>(method: string, path: string, body?: unknown, tokenOve
   return readResponse<T>(res);
 }
 
-async function postUploadForm(conversationId: string, form: FormData, onProgress?: (fraction: number) => void): Promise<Message> {
+async function postUploadForm(conversationId: string, form: FormData, onProgress?: (fraction: number) => void, signal?: AbortSignal): Promise<Message> {
+  if (signal?.aborted) throw new Error('Upload cancelled');
   const url = `${getApiUrl()}/api/conversations/${conversationId}/files`;
   // fetch() cannot report upload progress; XHR can, so big files get a real bar on web/desktop.
   if (onProgress && typeof XMLHttpRequest !== 'undefined') {
@@ -85,6 +86,10 @@ async function postUploadForm(conversationId: string, form: FormData, onProgress
         reject(new ApiError(data?.error ? t(data.error) : t('Request failed ({status})', { status: xhr.status }), xhr.status));
       };
       xhr.onerror = () => reject(new ApiError(t("Can't reach the Flock server. Check your connection."), 0));
+      const abort = () => xhr.abort();
+      xhr.onabort = () => reject(new Error('Upload cancelled'));
+      signal?.addEventListener('abort', abort, { once: true });
+      xhr.onloadend = () => signal?.removeEventListener('abort', abort);
       xhr.send(form);
     });
   }
@@ -94,6 +99,7 @@ async function postUploadForm(conversationId: string, form: FormData, onProgress
       method: 'POST',
       headers: getAuthHeaders(),
       body: form,
+      signal,
     });
   } catch {
     throw new ApiError(t("Can't reach the Flock server. Check your connection."), 0);
@@ -113,6 +119,7 @@ async function uploadFile(
   /** Voice messages: the loudness bars and the length (secret chats carry them inside `sealed`). */
   waveform?: string | null,
   durationMs?: number,
+  signal?: AbortSignal,
 ): Promise<Message> {
   const form = new FormData();
   const part = asset.file ?? ({ uri: asset.uri, name: asset.name, type: asset.mimeType || 'application/octet-stream' } as any);
@@ -123,7 +130,7 @@ async function uploadFile(
   if (sealed) form.append('sealed', sealed);
   if (waveform && !sealed) form.append('waveform', waveform);
   if (durationMs && !sealed) form.append('durationMs', String(Math.round(durationMs)));
-  return postUploadForm(conversationId, form, onProgress);
+  return postUploadForm(conversationId, form, onProgress, signal);
 }
 
 async function uploadFiles(
@@ -132,8 +139,9 @@ async function uploadFiles(
   replyToId?: string,
   caption?: string,
   onProgress?: (fraction: number) => void,
+  signal?: AbortSignal,
 ): Promise<Message> {
-  if (assets.length <= 1 && assets[0]) return uploadFile(conversationId, assets[0], replyToId, caption, onProgress);
+  if (assets.length <= 1 && assets[0]) return uploadFile(conversationId, assets[0], replyToId, caption, onProgress, undefined, undefined, undefined, signal);
   const form = new FormData();
   for (const asset of assets) {
     const part = asset.file ?? ({ uri: asset.uri, name: asset.name, type: asset.mimeType || 'application/octet-stream' } as any);
@@ -142,7 +150,7 @@ async function uploadFiles(
   form.append('fileNames', JSON.stringify(assets.map((a) => a.name || 'File')));
   if (replyToId) form.append('replyToId', replyToId);
   if (caption?.trim()) form.append('caption', caption.trim());
-  return postUploadForm(conversationId, form, onProgress);
+  return postUploadForm(conversationId, form, onProgress, signal);
 }
 
 type AuthResponse = { token: string; user: User };
@@ -207,6 +215,7 @@ export type SharedKind = 'media' | 'files' | 'links' | 'audio';
 export type SharedCounts = Record<SharedKind, number>;
 
 export const api = {
+  preview: (url: string) => request<{ title: string; description?: string } | null>('POST', '/link-preview', { url }),
   login: (username: string, password: string) => request<AuthResponse>('POST', '/auth/login', { username, password }),
   register: (username: string, displayName: string, password: string) =>
     request<AuthResponse>('POST', '/auth/register', { username, displayName, password }),

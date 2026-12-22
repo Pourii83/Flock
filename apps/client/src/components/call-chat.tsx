@@ -87,6 +87,7 @@ export function CallChatPanel({
     if (!text.trim()) return;
     sendChat(text);
     setText('');
+    if (!emojiOpen) inputRef.current?.focus();
     caret.current = { start: 0, end: 0 };
   };
 
@@ -284,7 +285,7 @@ export function CallChatPanel({
           placeholderTextColor={colors.textMuted}
           onSubmitEditing={send}
           returnKeyType="send"
-          blurOnSubmit={false}
+          submitBehavior="submit"
           style={[
             {
               flex: 1,
@@ -303,6 +304,7 @@ export function CallChatPanel({
         />
         <Tooltip label={t('Send')} side="bottom">
           <Pressable
+            {...(Platform.OS === 'web' ? { onMouseDown: (event: MouseEvent) => event.preventDefault() } : {})}
             onPress={send}
             disabled={!text.trim()}
             accessibilityLabel={t('Send')}

@@ -15,6 +15,7 @@ import { enterNativePip, nativePipSupported, useInNativePip, useNativeAutoPip } 
 import { useCalls, type CallRemote } from '@/state/calls';
 import { colors, hoverFill, pageStyle, radius } from '@/theme';
 import { HandIcon, Icon, T, Tooltip } from './ui';
+import { GRoomPlayer } from './call/GRoomPlayer';
 import { CallChatPanel } from './call-chat';
 import { RemoteAudio } from './remote-audio';
 import { VideoView } from './video-view';
@@ -85,8 +86,14 @@ function ActiveCall() {
   // One panel at a time.
   const [panel, setPanel] = useState<Panel>(null);
   // The chat can be pinned: it then docks to the side and the stage makes room for it.
+  const [mediaOpen, setMediaOpen] = useState(false);
   const [chatPinned, setChatPinned] = useState(false);
-  const chatDocked = wide && chatPinned && panel === 'chat';
+  const chatDocked = wide && chatPinned;
+  const chatVisible = chatDocked || panel === 'chat';
+  const closeChat = () => {
+    setChatPinned(false);
+    if (panel === 'chat') setPanel(null);
+  };
   const stageEnd = chatDocked ? CALL_CHAT_DOCK_WIDTH : 0;
   const toggle = (p: Exclude<Panel, null>) => setPanel((open) => (open === p ? null : p));
   // Popovers open right above the button that owns them: measure it first, then show.
@@ -268,6 +275,7 @@ function ActiveCall() {
     // Lit while on; a press changes it for this call only, the default in Settings stays as it is.
     { icon: 'eye-off', label: t('Hide call controls automatically'), active: autoHide, onPress: () => setAutoHideHere({ callId: call.callId, on: !autoHide }) },
     ...(canInvite ? [{ icon: 'user-plus' as const, label: t('Invite to call'), onPress: () => setPanel('invite') }] : []),
+    ...(call.room && Platform.OS === 'web' ? [{ icon: 'play-circle' as const, label: t('Share media'), onPress: () => setMediaOpen(true) }] : []),
     ...(call.room ? [{ icon: 'link' as const, label: t('Copy meeting link'), onPress: () => void copyMeetingLink() }] : []),
     { icon: 'minimize-2', label: t('Minimize call'), onPress: () => setMinimized(true), full: true },
   ];
@@ -284,7 +292,7 @@ function ActiveCall() {
         style={[StyleSheet.absoluteFill, stageEnd ? { end: stageEnd } : null]}
         onPress={() => {
           // A pinned chat is part of the layout, not a popover: only its own close button shuts it.
-          if (panel && !chatDocked) setPanel(null);
+          if (panel && !(chatDocked && panel === 'chat')) setPanel(null);
           else setControlsHidden((h) => !h);
         }}
         accessibilityLabel={t('Show or hide controls')}
@@ -466,8 +474,8 @@ function ActiveCall() {
                     />
                   </View>
                 </DockTile>
-                <DockTile label={t('Chat')} on={panel === 'chat'}>
-                  <DockButton icon="message-square" active={panel === 'chat'} onPress={() => toggle('chat')} label={t('Call chat')} badge={panel === 'chat' ? 0 : call.chatUnread} size={tileSize} />
+                <DockTile label={t('Chat')} on={chatVisible}>
+                  <DockButton icon="message-square" active={chatVisible} onPress={chatVisible ? closeChat : () => toggle('chat')} label={t('Call chat')} badge={chatVisible ? 0 : call.chatUnread} size={tileSize} />
                 </DockTile>
                 <DockTile label={t('More')} on={panel === 'more' || call.sharingScreen}>
                   <DockButton icon="more-horizontal" active={panel === 'more' || call.sharingScreen} onPress={() => toggle('more')} label={t('More options')} size={tileSize} />
@@ -525,7 +533,7 @@ function ActiveCall() {
                 </View>
               )}
               {wide && call.isGroup && <DockButton hand active={call.raised} onPress={toggleRaiseHand} label={call.raised ? t('Lower hand') : t('Raise hand')} size={dockSize} />}
-              <DockButton icon="message-square" active={panel === 'chat'} onPress={() => toggle('chat')} label={t('Call chat')} badge={panel === 'chat' ? 0 : call.chatUnread} size={dockSize} />
+              <DockButton icon="message-square" active={chatVisible} onPress={chatVisible ? closeChat : () => toggle('chat')} label={t('Call chat')} badge={chatVisible ? 0 : call.chatUnread} size={dockSize} />
               {wide ? (
                 <>
                   {camOn && (
@@ -610,14 +618,14 @@ function ActiveCall() {
       )}
 
       {/* New chat messages pop up over the stage while the chat isn't open, then fade away. */}
-      <ChatToasts messages={call.chat} hidden={panel === 'chat'} bottom={(controlsHidden ? 12 : dockHeight + 8) + insets.bottom} onOpen={() => setPanel('chat')} />
+      <ChatToasts messages={call.chat} hidden={chatVisible} bottom={(controlsHidden ? 12 : dockHeight + 8) + insets.bottom} onOpen={() => setPanel('chat')} />
 
-      {panel === 'chat' && (
+      {chatVisible && (
         <CallChatPanel
-          onClose={() => setPanel(null)}
+          onClose={closeChat}
           pinned={chatDocked}
           // Only a wide screen has room for a pinned column; phones keep the floating panel.
-          onTogglePin={wide ? () => setChatPinned((pinned) => !pinned) : undefined}
+          onTogglePin={wide ? () => { setPanel('chat'); setChatPinned((pinned) => !pinned); } : undefined}
           dockWidth={CALL_CHAT_DOCK_WIDTH}
         />
       )}
@@ -637,6 +645,7 @@ function ActiveCall() {
           stageWidth={stage.width}
         />
       )}
+      {call.room && call.callId && <GRoomPlayer key={call.callId} callId={call.callId} me={user?.id} open={mediaOpen} close={() => setMediaOpen(false)} />}
       {call.mediaBlocked && <MediaBlockedCard />}
       {panel === 'mic' && <MicPanel onClose={() => setPanel(null)} bottom={dockHeight + insets.bottom} anchorX={micX} stageWidth={stage.width} />}
       {panel === 'more' && (

@@ -465,6 +465,7 @@ export function ChatRow({
     setMenu(pressPoint(event));
   };
   const items: ContextMenuItem[] = [
+    { icon: 'eye', label: t('Quick Preview'), onPress: () => setPreview(true) },
     { pin: true, label: c.pinned ? t('Unpin') : t('Pin'), onPress: () => void chatStore.setPinned(c.id, !c.pinned) },
     { icon: c.muted ? 'bell' : 'bell-off', label: c.muted ? t('Unmute') : t('Mute'), onPress: () => void chatStore.setMuted(c.id, !c.muted) },
     // Pinned chats can be reordered: one place up or down among the pins.
@@ -541,6 +542,7 @@ export function ChatRow({
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
             <Preview c={c} meId={user?.id} typing={typing} draft={selected ? undefined : draft.trim() || undefined} ink={onBlue && 'rgba(255, 255, 255, 0.85)'} />
+            {unread && c.unreadMention && <T variant="labelLg" color={onBlue ?? colors.amberText}>@</T>}
             <UnreadBadge count={c.unreadCount} style={c.muted ? { backgroundColor: colors.surfaceHighest } : undefined} />
           </View>
         </View>
@@ -598,9 +600,9 @@ function ChipRow({
   useEffect(() => {
     if (activeIndex === undefined) return;
     const node = items.current[activeIndex] as unknown as { scrollIntoView?: (options: object) => void } | null;
-    if (Platform.OS === 'web' && node?.scrollIntoView) node.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
-    else scrollRef.current?.scrollTo({ x: Math.max(0, (itemX.current[activeIndex] ?? 0) - 16), animated: true });
-  }, [activeIndex]);
+    if (Platform.OS === 'web' && node?.scrollIntoView) node.scrollIntoView({ block: 'nearest', inline: 'center', behavior: 'smooth' });
+    else scrollRef.current?.scrollTo({ x: Math.max(0, (itemX.current[activeIndex] ?? 0) - box.view / 2), animated: true });
+  }, [activeIndex, box.view]);
   // A mouse wheel or a drag scrolls the row sideways (user request: an easy scroll for the desktop tabs). Wheel only
   // while the row overflows and the wheel moves up/down; a sideways trackpad swipe keeps its own way.
   useEffect(() => {
@@ -747,7 +749,7 @@ function ChipRow({
                   items.current[index] = node;
                 }}
                 onLayout={(e) => {
-                  itemX.current[index] = e.nativeEvent.layout.x;
+                  itemX.current[index] = e.nativeEvent.layout.x + e.nativeEvent.layout.width / 2;
                   if (slide) itemLayout(index)(e);
                 }}>
                 {slide && isValidElement(child)
@@ -808,6 +810,12 @@ export function ChatList({
   const [refreshing, setRefreshing] = useState(false);
   const [pullOffset, setPullOffset] = useState(0);
   const listScrollY = useRef(0);
+  const folderList = useRef<FlatList<Conversation>>(null);
+  const positions = useRef<Partial<Record<Filter, number>>>({});
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => folderList.current?.scrollToOffset({ offset: positions.current[filter] ?? 0, animated: false }));
+    return () => cancelAnimationFrame(frame);
+  }, [filter]);
   // Phones on the web: back on Chats from another tab, the list sometimes stayed blank, just the
   // wallpaper (an installed PWA on a Xiaomi phone, Flock Issues): it had measured itself while the tab
   // was hidden and drew no rows. If no row is on screen a moment after coming back, draw it afresh.
@@ -974,7 +982,10 @@ export function ChatList({
   const deskSlide = desktop && desktopGlide();
   // A tapped filter: on phones its list slides in like a swiped one, from the side its chip lies on.
   const pickFilter = (next: Filter) => {
-    if (next === filter) return;
+    if (next === filter) {
+      folderList.current?.scrollToOffset({ offset: 0, animated: true });
+      return;
+    }
     setFilter(next);
     const side = slideSide(FILTERS.indexOf(next) > FILTERS.indexOf(filter));
     if (!desktop) slideIn(swipeX, side * Math.max(240, width) * SLIDE_DISTANCE);
@@ -1017,7 +1028,7 @@ export function ChatList({
       ) : (
         <FilterTabs
           active={filter}
-          onPick={setFilter}
+          onPick={pickFilter}
           tabs={[
             { id: 'all', label: t('All'), count: all.length },
             { id: 'unread', label: t('Unread'), badge: unreadCount },
@@ -1045,7 +1056,7 @@ export function ChatList({
           onChangeText={setQuery}
           onEscape={closeSearch}
           placeholder={t('Search chats, messages, people…')}
-          style={{ height: 52, marginBottom: floatingChips ? 6 : 0 }}
+          style={{ height: 52, marginTop: 10, marginBottom: floatingChips ? 6 : 0 }}
         />
       )}
     </View>
@@ -1100,6 +1111,7 @@ export function ChatList({
             </View>
           )}
           <FlatList
+            ref={folderList}
             key={listEpoch}
             data={list}
             keyExtractor={(c) => c.id}
@@ -1107,6 +1119,7 @@ export function ChatList({
             showsVerticalScrollIndicator={desktop || mobileScrolling}
             onScroll={(e) => {
               listScrollY.current = e.nativeEvent.contentOffset.y;
+              if (!query) positions.current[filter] = listScrollY.current;
               if (!desktop) bumpMobileScroll();
             }}
             scrollEventThrottle={16}

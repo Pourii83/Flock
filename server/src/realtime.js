@@ -105,6 +105,10 @@ export function createRealtime(httpServer, corsOrigin) {
     const c = live.get(callId);
     if (!c || c.participants.get(userId) !== socketId) return;
     c.participants.delete(userId);
+    if (c.media?.owner === userId) {
+      delete c.media;
+      for (const sid of c.participants.values()) io.to(sid).emit('room:media-state', { callId, media: null });
+    }
     if (c.roomId) {
       // The room's link stays valid; only the live session goes away when the last person leaves.
       c.people.delete(userId);
@@ -155,6 +159,32 @@ export function createRealtime(httpServer, corsOrigin) {
         if (typeof ack === 'function') ack({ ok: false, error: err.message });
       }
     };
+
+    // Playback belongs to this live room only. The server owns the clock and grants.
+    socket.on('room:media', guard(({ callId, action, url, enabled }) => {
+      const c = live.get(callId);
+      if (!c?.roomId || c.participants.get(me) !== socket.id) throw new Error('Not in room');
+      const now = Date.now();
+      const m = c.media;
+      if (action === 'start' && !m) {
+        const target = new URL(url);
+        if (target.protocol !== 'https:' || target.username || target.password || target.href.length > 2048) throw new Error('Invalid URL');
+        c.media = { owner: me, url: target.href, at: now, position: 0, playing: true, muted: false, shared: false };
+      } else if (action !== 'read') {
+        if (!m || (m.owner !== me && !(m.shared && ['play','pause','mute'].includes(action)))) throw new Error('Not allowed');
+        if (action === 'stop') delete c.media;
+        else if (action === 'grant') m.shared = enabled === true;
+        else if (action === 'mute') m.muted = enabled === true;
+        else if (action === 'play' || action === 'pause') {
+          if (m.playing) m.position += (now - m.at) / 1000;
+          m.at = now;
+          m.playing = action === 'play';
+        } else throw new Error('Invalid command');
+      }
+      const payload = { callId, media: c.media ?? null, now };
+      if (action === 'read') socket.emit('room:media-state', payload);
+      else for (const sid of c.participants.values()) io.to(sid).emit('room:media-state', payload);
+    }));
 
     // ----- meeting rooms: open to anyone with the link (guests included) -----
 
@@ -393,6 +423,7 @@ export function createRealtime(httpServer, corsOrigin) {
         const previous = c.participants.get(me);
         if (previous && previous !== socket.id) io.to(previous).emit('call:ended', { callId, status: 'moved', by: me });
         c.participants.set(me, socket.id);
+        if (c.roomId) socket.emit('room:media-state', { callId, media: c.media ?? null, now: Date.now() });
         return { participants: [...c.participants.keys()].filter((id) => id !== me) };
       }),
     );

@@ -2,6 +2,7 @@ import { Image } from 'expo-image';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Linking,
   Animated,
   PanResponder,
   Platform,
@@ -26,7 +27,7 @@ import { Avatar } from '../avatar';
 import { LinkedText } from '../linked-text';
 import { isPreviewableText, MediaViewer, type ViewerMedia } from '../media-viewer';
 import { Button, contentDirection, Icon, IconButton, PushPin, Tooltip, T, type IconName } from '../ui';
-import { t, num, isRTL } from '@/lib/i18n';
+import { t, num } from '@/lib/i18n';
 import Svg, { Path } from 'react-native-svg';
 import { ReplyThumb, Row, bytesLabel, useMentions } from './shared';
 
@@ -34,8 +35,29 @@ import { ReplyThumb, Row, bytesLabel, useMentions } from './shared';
  * Telegram's bubble tail: a curved spur at the bubble's bottom corner on the sender's side, in the
  * bubble's own color. Drawn pointing right and mirrored for the other side (and for Persian).
  */
+function GLinkPreview({ body, ink }: { body: string; ink: string }) {
+  const url = body.match(/https:\/\/[^\s<>"')\]]+/i)?.[0]?.replace(/[.,!?;]+$/, '');
+  const [result, setResult] = useState<{ url: string; title: string; description?: string } | null>(null);
+  useEffect(() => {
+    if (!url) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      api.preview(url).then((data) => { if (active && data) setResult({ ...data, url }); }).catch(() => {});
+    }, 400);
+    return () => { active = false; clearTimeout(timer); };
+  }, [url]);
+  if (!result || result.url !== url) return null;
+  return (
+    <Pressable onPress={() => void Linking.openURL(result.url)} style={{ borderStartWidth: 3, borderStartColor: ink, paddingStart: 10, gap: 3, maxWidth: 330 }}>
+      <T variant="label" color={ink} numberOfLines={1}>{new URL(result.url).hostname}</T>
+      <T variant="labelLg" color={ink} numberOfLines={2}>{result.title}</T>
+      {!!result.description && <T variant="bodySm" color={ink} numberOfLines={3}>{result.description}</T>}
+    </Pressable>
+  );
+}
+
 export function BubbleTail({ color, mine }: { color: string; mine: boolean }) {
-  const flip = mine === isRTL();
+  const flip = !mine;
   return (
     <View
       pointerEvents="none"
@@ -284,7 +306,8 @@ export function Bubble({
   const longPress = selectionMode && canAct ? toggleSelection : !web || !desktop ? (m.failed ? openAtTouch : canAct ? toggleSelection : undefined) : undefined;
   // Time, pin, edited mark and ticks. Flock draws them under the bubble; a theme can put them inside
   // it, on the bubble's bottom end (Telegram), where its own text and tick colors are readable.
-  const metaColor = skin.metaInBubble ? (mine ? colors.amberSoftMuted : colors.textMuted) : colors.textMuted;
+  const photoTime = framedMedia && m.attachment?.mimeType.startsWith('image/') && (!m.body.trim() || m.body.trim() === m.attachment.name.trim()) && !m.reactions?.some((r) => r.userIds.length) && !m.failed;
+  const metaColor = photoTime ? '#fff' : skin.metaInBubble ? (mine ? colors.amberSoftMuted : colors.textMuted) : colors.textMuted;
   const meta = (
     <>
       {isPinned && <PushPin size={11} color={metaColor} />}
@@ -306,7 +329,7 @@ export function Bubble({
 
   return (
     <Pressable
-      {...(web ? ({ dataSet: { messageId: m.id }, onPointerEnter: () => setHovered(true), onPointerLeave: () => setHovered(false) } as object) : {})}
+      {...(web ? ({ dataSet: { messageId: m.id }, onContextMenu: menuable && !selectionMode ? openAtPointer : undefined, onPointerEnter: () => setHovered(true), onPointerLeave: () => setHovered(false) } as object) : {})}
       // While selecting, a tap anywhere on the row picks or drops the message (not only the tick).
       onPress={selectionMode ? toggleSelection : !desktop ? openAtTouch : undefined}
       style={{
@@ -314,17 +337,12 @@ export function Bubble({
         alignItems: 'flex-end',
         gap: 10,
         // Space above as padding, not margin: picked rows next to each other join into one band.
-        paddingTop: (first ? 14 : 3) + (selectionMode ? 1 : 0),
-        // Rows overlap by a pixel while selecting: a photo's fractional height would otherwise leave a
-        // hairline seam between two tinted rows.
-        marginTop: selectionMode ? -1 : 0,
+        paddingTop: first ? 14 : 3,
+        direction: 'ltr',
         justifyContent: mine ? 'flex-end' : 'flex-start',
         // A picked message tints its whole row edge to edge, like Telegram.
         marginHorizontal: desktop ? -32 : -14,
         paddingHorizontal: desktop ? 32 : 14,
-        // The tint reaches a little under the bubble without pushing the next row down.
-        paddingBottom: selectionMode ? 3 : 0,
-        marginBottom: selectionMode ? -3 : 0,
         // A message a reply, pin or search jumped to glows in the selection's tint across its row for
         // a moment, then fades (Flock Issues).
         backgroundColor: selected || highlighted ? colors.amberTint : selectionMode && hovered ? colors.surface : 'transparent',
@@ -383,7 +401,7 @@ export function Bubble({
           gap: 6,
           // A phone's edge has no room for the tick: someone else's message slides over by its width
           // (moved, not resized).
-          ...(selectionMode && !desktop && !mine ? { transform: [{ translateX: isRTL() ? -30 : 30 }] } : null),
+          ...(selectionMode && !desktop && !mine ? { transform: [{ translateX: 30 }] } : null),
         }}>
         {showSender && (
           <View style={{ flexDirection: 'row', gap: 8, alignItems: 'baseline', paddingHorizontal: 4, paddingStart: hasAvatarCol ? 48 : 4 }}>
@@ -486,13 +504,14 @@ export function Bubble({
                   {m.body}
                 </LinkedText>
               )}
-              {skin.metaInBubble && (
+              {!conversation.secret && m.kind === 'text' && !m.pending && m.body.includes('https://') && <GLinkPreview body={m.body} ink={fg} />}
+              {skin.metaInBubble && !photoTime && (
                 <View style={framedMedia ? { paddingHorizontal: 10, paddingTop: 4, paddingBottom: 7 } : undefined}>
                   <ReactionChips message={m} mine={mine} meId={meId} insideBubble />
                 </View>
               )}
               {/* Telegram keeps the time and ticks inside the bubble, on its bottom end. */}
-              {skin.metaInBubble && (
+              {skin.metaInBubble && !photoTime && (
                 <View
                   style={{
                     flexDirection: 'row',
@@ -505,18 +524,19 @@ export function Bubble({
                   {meta}
                 </View>
               )}
+              {photoTime && <View pointerEvents="none" style={{ position: 'absolute', bottom: 6, right: 6, backgroundColor: 'rgba(0,0,0,0.58)', borderRadius: 16, paddingHorizontal: 8, paddingVertical: 3, flexDirection: 'row', alignItems: 'center', gap: 4 }}>{meta}</View>}
               {tail && <BubbleTail color={bubbleBg} mine={mine} />}
             </Pressable>
           </Animated.View>
           {!mine && hoverControls}
         </View>
-        {!skin.metaInBubble && (
+        {!skin.metaInBubble && !photoTime && (
           <View style={hasAvatarCol ? { paddingStart: 44 } : undefined}>
             <ReactionChips message={m} mine={mine} meId={meId} />
           </View>
         )}
         {/* Every message shows its own time; pin/edited state lives in the same row. */}
-        {!skin.metaInBubble && (
+        {!skin.metaInBubble && !photoTime && (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4, paddingStart: hasAvatarCol ? 48 : 4 }}>
             {meta}
           </View>

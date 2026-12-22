@@ -103,6 +103,7 @@ export function MentionList({
 /** The bar over the message box while words are selected: each button wraps them in Telegram's mark. */
 export function FormatBar({ desktop, onFormat }: { desktop: boolean; onFormat: (marker: string) => void }) {
   const items: { marker: string; label: string; icon?: IconName; glyph?: ReactNode }[] = [
+    { marker: 'link', label: t('Add link'), icon: 'link' },
     { marker: '**', label: t('Bold'), icon: 'bold' },
     { marker: '__', label: t('Italic'), icon: 'italic' },
     { marker: '~~', label: t('Strikethrough'), glyph: <T style={{ fontSize: 16, lineHeight: 20, textDecorationLine: 'line-through', fontFamily: fonts.semibold }}>S</T> },
@@ -259,8 +260,6 @@ export function Composer({
     stagedRef.current = staged;
   }, [staged]);
   const inputRef = useRef<TextInputInstance>(null);
-  // The composer's edge lights up in amber while it has focus (Stitch).
-  const [inputFocused, setInputFocused] = useState(false);
   const [inputHeight, setInputHeight] = useState(50);
   // Selected words get a small formatting bar (bold, italic, …) above the box, like Telegram. It
   // outlives a blur for a moment, so a tap on the bar (which can take the focus) still lands.
@@ -302,9 +301,15 @@ export function Composer({
     setMentionActive(0);
     onChange(next);
   };
+  const [link, setLink] = useState<{ start: number; end: number; url: string; source: string } | null>(null);
   const applyFormat = (marker: string) => {
     const { start, end } = readSelection();
     if (end <= start) return;
+    if (marker === 'link') {
+      setLink({ start, end, url: '', source: text });
+      setFormatting(false);
+      return;
+    }
     const next = toggleMarker(text, start, end, marker);
     selection.current = { start: next.start, end: next.end };
     pendingSelection.current = next;
@@ -522,13 +527,20 @@ export function Composer({
 
   // Entering edit mode prefills the input once; store updates must not clobber the typed text.
   useEffect(() => {
-    if (!editing) return;
+    if (!editing) { seenEditId.current = null; return; }
     if (seenEditId.current === editing.id) return;
     seenEditId.current = editing.id;
     setEditText(editableText(editing));
     setEmojiOpen(false);
     setStaged([]);
-    inputRef.current?.focus();
+    const end = editableText(editing).length;
+    requestAnimationFrame(() => {
+      if (seenEditId.current !== editing.id) return;
+      const box = inputRef.current as unknown as (HTMLTextAreaElement & { setSelection?: (a: number, b: number) => void }) | null;
+      box?.focus();
+      if (Platform.OS === 'web') box?.setSelectionRange(end, end);
+      else box?.setSelection?.(end, end);
+    });
   }, [editing]);
 
   // Release any local object URLs of staged web images on unmount.
@@ -638,6 +650,7 @@ export function Composer({
     setUploadError('');
   };
 
+  const uploadController = useRef<AbortController | null>(null);
   const sendStaged = async () => {
     if (!staged.length || uploading) return;
     for (const item of staged) {
@@ -645,11 +658,13 @@ export function Composer({
     }
     setUploading(true);
     setUploadError('');
+    const controller = new AbortController();
+    uploadController.current = controller;
     setProgress(0);
     try {
       const assets = staged.map((s) => s.asset);
       if (assets.every(isVisualMedia)) {
-        await chatStore.sendFiles(conversation.id, assets, replyTo, text.trim(), (f) => setProgress(f));
+        await chatStore.sendFiles(conversation.id, assets, replyTo, text.trim(), (f) => setProgress(f), controller.signal);
       } else {
         // Files with other files: one message each, in order, the reply on the first and the caption
         // on the last (as Telegram sends a group of documents).
@@ -659,7 +674,7 @@ export function Composer({
             [assets[i]!],
             i === 0 ? replyTo : null,
             i === assets.length - 1 ? text.trim() : '',
-            (f) => setProgress((i + f) / assets.length),
+            (f) => setProgress((i + f) / assets.length), controller.signal,
           );
           // Sent: off the list, so a failure further on doesn't send it again on retry.
           setStaged((prev) => prev.slice(1));
@@ -671,8 +686,9 @@ export function Composer({
       onSent?.();
       inputRef.current?.focus();
     } catch (e) {
-      setUploadError(e instanceof Error ? e.message : t('Could not upload file'));
+      if (!controller.signal.aborted) setUploadError(e instanceof Error ? e.message : t('Could not upload file'));
     } finally {
+      uploadController.current = null;
       setUploading(false);
       setProgress(null);
     }
@@ -980,7 +996,7 @@ export function Composer({
                       </View>
                     )}
                     <Pressable
-                      onPress={() => removeStagedAt(idx)}
+                      onPress={() => { uploadController.current?.abort(); removeStagedAt(idx); }}
                       accessibilityLabel={t('Remove')}
                       style={{
                         position: 'absolute',
@@ -1025,6 +1041,7 @@ export function Composer({
           <T variant="bodySm" color={colors.textMuted} style={{ fontVariant: ['tabular-nums'] }}>
             {t('Uploading…')} {Math.round(progress * 100)}%
           </T>
+          <IconButton name="x" label={t('Cancel sending')} onPress={() => uploadController.current?.abort()} size={32} />
           <View style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: colors.surfaceHigh, overflow: 'hidden' }}>
             <View style={{ width: `${Math.max(2, Math.round(progress * 100))}%`, height: '100%', backgroundColor: colors.amber }} />
           </View>
@@ -1037,7 +1054,24 @@ export function Composer({
           <EmojiPicker onPick={insertEmoji} onClose={() => setEmojiOpen(false)} maxHeight={300} />
         </View>
       )}
-      {formatting && !voice.recording && !voiceClip && (
+      {link && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', padding: 8, backgroundColor: colors.base }}>
+          <TextInput autoFocus accessibilityLabel={t('Add link')} placeholder="https://example.com" placeholderTextColor={colors.textMuted}
+            style={{ flex: 1, color: colors.text, padding: 8 }} value={link.url} autoCapitalize="none" keyboardType="url"
+            onChangeText={(url) => setLink({ ...link, url })} />
+          <IconButton name="check" label={t('Add link')} disabled={text !== link.source || !/^https?:\/\/[^\s<>")]+$/i.test(link.url.trim())}
+            onPress={() => {
+              const label = text.slice(link.start, link.end).replaceAll(']', '］');
+              const url = link.url.trim();
+              const value = text.slice(0, link.start) + '[' + label + '](' + url + ')' + text.slice(link.end);
+              onChange(value);
+              inputRef.current?.focus();
+              setLink(null);
+            }} />
+          <IconButton name="x" label={t('Cancel')} onPress={() => setLink(null)} />
+        </View>
+      )}
+      {!link && formatting && !voice.recording && !voiceClip && (
         <FormatBar desktop={desktop} onFormat={applyFormat} />
       )}
       {!formatting && mentionList.length > 0 && !voice.recording && !voiceClip && (
@@ -1054,7 +1088,7 @@ export function Composer({
             // A reply or edit strip on top makes the box two lines tall too.
             borderRadius: flat ? (tall ? 20 : 26) : desktop ? radius.lg : tall ? 18 : 24,
             borderWidth: boxBorder,
-            borderColor: inputFocused ? colors.amber : colors.border,
+            borderColor: colors.border,
             minHeight: 52,
           }}>
           {strip}
@@ -1185,13 +1219,11 @@ export function Composer({
                 setCaret(start === end ? end : null);
               }}
               onFocus={() => {
-                setInputFocused(true);
                 setMentionClosed(false);
                 if (formatBlur.current) clearTimeout(formatBlur.current);
                 if (!desktop && emojiOpen) setEmojiOpen(false);
               }}
               onBlur={() => {
-                setInputFocused(false);
                 if (formatBlur.current) clearTimeout(formatBlur.current);
                 // The mention list closes with it, a moment later, so a tap on it still lands.
                 formatBlur.current = setTimeout(() => {

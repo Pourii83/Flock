@@ -19,7 +19,7 @@ import { Pressable } from '@/components/pressable';
 import Svg, { Path } from 'react-native-svg';
 
 import { isRTL, num, t } from '@/lib/i18n';
-import { chosenChip, colors, floatsPanes, fonts, glassControl, material, pressScale, radius, type, type TypeVariant } from '@/theme';
+import { chosenChip, controlRadius, colors, floatsPanes, fonts, glassControl, material, pressScale, radius, type, type TypeVariant } from '@/theme';
 import { buttonPalette, type ButtonVariant } from '@/skins/button';
 
 // App-styled hover tooltip (web/desktop); platform files: tooltip.web.tsx / tooltip.tsx.
@@ -375,7 +375,7 @@ export function SearchBar({
           alignItems: 'center',
           gap: 10,
           backgroundColor: colors.surface,
-          borderRadius: radius.lg,
+          borderRadius: controlRadius(radius.lg),
           borderWidth: 1,
           borderColor: colors.surfaceHigh,
           paddingHorizontal: 14,

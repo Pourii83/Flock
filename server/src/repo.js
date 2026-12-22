@@ -128,7 +128,7 @@ export async function createConversation(meId, userIds, name, description = '', 
   await tx(async (client) => {
     await client.query(
       'INSERT INTO conversations (id, type, name, description, created_by, created_at) VALUES ($1, $2, $3, $4, $5, $6)',
-      [id, type, type !== 'direct' ? name || null : null, type !== 'direct' ? description.slice(0, 256) : '', meId, t],
+      [id, type, type !== 'direct' ? name || null : null, type !== 'direct' ? description.slice(0, type === 'channel' ? 256 : 128) : '', meId, t],
     );
     for (const uid of [meId, ...others]) {
       await client.query(
@@ -218,7 +218,11 @@ async function loadConversations(meId, onlyId) {
     `SELECT c.*, me.last_read_at, me.pinned, me.pin_rank, me.muted, me.role AS my_role, me.cleared_at,
        ki.public_key AS secret_initiator_key, ki.user_id AS secret_initiator_user, kr.public_key AS secret_recipient_key,
        (SELECT COUNT(*) FROM messages x
-          WHERE x.conversation_id = c.id AND x.created_at > me.last_read_at AND x.created_at > me.cleared_at AND x.sender_id != $1) AS unread
+          WHERE x.conversation_id = c.id AND x.created_at > me.last_read_at AND x.created_at > me.cleared_at AND x.sender_id != $1) AS unread,
+       EXISTS (SELECT 1 FROM messages x JOIN users viewer ON viewer.id = me.user_id
+         WHERE x.conversation_id = c.id AND x.created_at > GREATEST(me.last_read_at, me.cleared_at)
+           AND x.sender_id <> me.user_id AND x.kind IN ('text','file') AND c.type <> 'direct'
+           AND x.body ~* ('(^|[^a-zA-Z0-9_.])@' || replace(viewer.username, '.', '[.]') || '([^a-zA-Z0-9_.]|$)')) AS unread_mention
      FROM conversations c
      JOIN members me ON me.conversation_id = c.id AND me.user_id = $1
      LEFT JOIN device_keys ki ON ki.id = c.secret_initiator_device
@@ -300,6 +304,7 @@ async function loadConversations(meId, onlyId) {
       blockedByPeer: c.type === 'direct' && !c.saved && !!others[0] && blockedByThem.has(others[0].id),
       lastMessage: serializeMessage(last),
       unreadCount: Number(c.unread),
+      unreadMention: c.unread_mention,
       pinned: c.pinned,
       // Position among my pinned chats (smaller first); null when not pinned or never reordered.
       pinRank: c.pinned && c.pin_rank != null ? Number(c.pin_rank) : null,

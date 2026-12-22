@@ -23,7 +23,7 @@ import { SwitchRow } from './controls';
 
 /** Group/channel owners can delete other people's texts and files (the server checks the same). */
 export function canOwnerRemove(conversation: Conversation, message: Message) {
-  return conversation.type !== 'direct' && conversation.myRole === 'owner' && (message.kind === 'text' || message.kind === 'file' || (message.kind === 'system' && pinNoteRef(message.body) !== null));
+  return conversation.type !== 'direct' && conversation.myRole === 'owner' && (message.kind === 'text' || message.kind === 'file' || message.kind === 'system');
 }
 
 const QUICK_REACTIONS = ['❤️', '👍', '😂', '😢', '🙏', '👎'] as const;
@@ -171,7 +171,7 @@ export function MessageMenu({
         point={menuPoint}
         onClose={() => setMenuPoint(null)}
         items={menuItems}
-        emoji={message.failed ? undefined : QUICK_REACTIONS}
+        emoji={message.failed || (message.kind === 'system' && pinNoteRef(message.body) === null) ? undefined : QUICK_REACTIONS}
         onEmoji={react}
         onEmojiMore={() => {
           setMenuPoint(null);

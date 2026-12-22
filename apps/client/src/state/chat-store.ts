@@ -139,7 +139,7 @@ class ChatStore {
       // I read it on another device: this one drops the unread count too.
       if (userId === this.me?.id) {
         this.patchConversation(conversationId, (c) =>
-          c.unreadCount && (!c.lastMessage || c.lastMessage.createdAt <= readAt) ? { unreadCount: 0 } : {},
+          c.unreadCount && (!c.lastMessage || c.lastMessage.createdAt <= readAt) ? { unreadCount: 0, unreadMention: false } : {},
         );
         return;
       }
@@ -351,7 +351,7 @@ class ChatStore {
   markRead(id: string) {
     const c = this.state.conversations.find((x) => x.id === id);
     if (c && c.unreadCount === 0) return;
-    this.patchConversation(id, () => ({ unreadCount: 0 }));
+    this.patchConversation(id, () => ({ unreadCount: 0, unreadMention: false }));
     api.markRead(id).catch(() => {});
   }
 
@@ -519,6 +519,21 @@ class ChatStore {
     };
     const messageId = data.messageId ?? data.id;
     if (!messageId) return;
+    if (typeof document !== 'undefined' && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const row = document.querySelector<HTMLElement>('[data-message-id="' + CSS.escape(messageId) + '"]');
+      if (row && typeof row.animate === 'function' && !row.dataset.dissolving) {
+        const box = row.getBoundingClientRect();
+        if (box.bottom > 0 && box.top < window.innerHeight) {
+          row.dataset.dissolving = '1';
+          const ghost = row.cloneNode(true) as HTMLElement;
+          ghost.removeAttribute('data-message-id');
+          ghost.setAttribute('aria-hidden', 'true');
+          Object.assign(ghost.style, { position: 'fixed', pointerEvents: 'none', margin: '0', left: box.left + 'px', top: box.top + 'px', width: box.width + 'px', height: box.height + 'px', zIndex: '1000' });
+          document.body.appendChild(ghost);
+          ghost.animate([{ opacity: 1 }, { opacity: 0, transform: 'translateY(-12px) scale(.96)', filter: 'blur(7px)' }], { duration: 270, fill: 'forwards' }).finished.finally(() => ghost.remove());
+        }
+      }
+    }
     // Was it the pinned message on the banner? Then the next pin (if any) takes its place.
     const bannerConversation = Object.keys(this.state.pinned).find((id) => this.state.pinned[id]?.id === messageId);
     this.set((s) => {
@@ -659,6 +674,8 @@ class ChatStore {
       lastMessage: m,
       updatedAt: m.createdAt,
       unreadCount: mine || viewing ? c.unreadCount : c.unreadCount + 1,
+      unreadMention: c.unreadMention || (!mine && !viewing && c.type !== 'direct' && (m.kind === 'text' || m.kind === 'file') &&
+        Array.from(m.body.matchAll(/(?:^|[^\w.])@([\w.]+)/g)).some((match) => match[1].toLowerCase() === this.me?.username.toLowerCase())),
     }));
     this.setTyping(m.conversationId, m.senderId, false);
     if (viewing && !mine) api.markRead(m.conversationId).catch(() => {});
@@ -752,6 +769,7 @@ class ChatStore {
     /** Voice messages: the loudness bars measured while recording, and the length in seconds. */
     waveform?: string | null,
     seconds?: number,
+    signal?: AbortSignal,
   ) {
     const trimmed = caption?.trim();
     // Secret chats: encrypt the file here; only ciphertext (and sealed metadata) is uploaded.
@@ -761,11 +779,11 @@ class ChatStore {
       if (status?.state !== 'ready') throw new Error(t('Waiting for the other person to accept the secret chat'));
       const { upload, meta } = await sealFile(asset, trimmed, waveform, seconds);
       const sealed = encryptText(JSON.stringify(meta), status.peerKey);
-      const saved = await api.sendFile(conversationId, upload, replyTo?.id, undefined, onProgress, sealed);
+      const saved = await api.sendFile(conversationId, upload, replyTo?.id, undefined, onProgress, sealed, undefined, undefined, signal);
       this.receiveMessage(saved);
       return saved;
     }
-    const saved = await api.sendFile(conversationId, asset, replyTo?.id, trimmed || undefined, onProgress, undefined, waveform, seconds ? seconds * 1000 : undefined);
+    const saved = await api.sendFile(conversationId, asset, replyTo?.id, trimmed || undefined, onProgress, undefined, waveform, seconds ? seconds * 1000 : undefined, signal);
     // Socket delivery and the HTTP response can race; receiveMessage de-duplicates by id.
     this.receiveMessage(saved);
     return saved;
@@ -778,17 +796,18 @@ class ChatStore {
     replyTo?: Message | null,
     caption?: string,
     onProgress?: (fraction: number) => void,
+    signal?: AbortSignal,
   ) {
-    if (assets.length <= 1 && assets[0]) return this.sendFile(conversationId, assets[0], replyTo, caption, onProgress);
+    if (assets.length <= 1 && assets[0]) return this.sendFile(conversationId, assets[0], replyTo, caption, onProgress, undefined, undefined, signal);
     const conversation = this.state.conversations.find((c) => c.id === conversationId);
     if (conversation?.secret) {
       let last: Message | undefined;
       for (let i = 0; i < assets.length; i++) {
-        last = await this.sendFile(conversationId, assets[i]!, i === 0 ? replyTo : null, i === 0 ? caption : undefined, (f) => onProgress?.((i + f) / assets.length));
+        last = await this.sendFile(conversationId, assets[i]!, i === 0 ? replyTo : null, i === 0 ? caption : undefined, (f) => onProgress?.((i + f) / assets.length), undefined, undefined, signal);
       }
       return last;
     }
-    const saved = await api.sendFiles(conversationId, assets, replyTo?.id, caption?.trim() || undefined, onProgress);
+    const saved = await api.sendFiles(conversationId, assets, replyTo?.id, caption?.trim() || undefined, onProgress, signal);
     this.receiveMessage(saved);
     return saved;
   }

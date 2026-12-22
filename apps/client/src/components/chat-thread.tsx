@@ -356,6 +356,19 @@ export function ChatThread({
   const rowsRef = useRef(rows);
   const messagesRef = useRef(messages);
   useEffect(() => {
+    if (!menu || Platform.OS !== 'web') return;
+    const switchMessage = (event: MouseEvent) => {
+      event.preventDefault();
+      const row = document.elementsFromPoint(event.clientX, event.clientY).find((el) => el.hasAttribute('data-message-id'));
+      const message = messagesRef.current.find((m) => m.id === row?.getAttribute('data-message-id'));
+      if (!message || message.pending || message.kind === 'system') return;
+      event.stopPropagation();
+      setMenu({ message, point: { x: event.clientX, y: event.clientY } });
+    };
+    document.addEventListener('contextmenu', switchMessage, true);
+    return () => document.removeEventListener('contextmenu', switchMessage, true);
+  }, [menu]);
+  useEffect(() => {
     rowsRef.current = rows;
     messagesRef.current = messages;
   });
@@ -552,6 +565,7 @@ export function ChatThread({
     const index = rows.findIndex((row) => row.type !== 'day' && row.message.id === pendingJump);
     if (index < 0) return;
     const target = pendingJump;
+    const sequence = jumpSeq.current;
     const web = Platform.OS === 'web' && typeof document !== 'undefined';
     const onPage = () => (web ? (document.querySelector(`[data-message-id="${target}"]`) as HTMLElement | null) : null);
     const indexOf = (id: string | undefined) => rowsRef.current.findIndex((row) => row.type !== 'day' && row.message.id === id);
@@ -578,11 +592,12 @@ export function ChatThread({
     const land = (el: HTMLElement, checks: number) => {
       const box = el.getBoundingClientRect();
       const off = box.top + box.height / 2 - window.innerHeight / 2;
-      if (Math.abs(off) > 40) el.scrollIntoView({ block: 'center', behavior: Math.abs(off) > window.innerHeight * 1.5 ? 'auto' : 'smooth' });
+      if (Math.abs(off) > 40) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
       glow();
-      if (checks > 0) timers.current.walk = setTimeout(() => (onPage() ? land(onPage()!, checks - 1) : undefined), 450);
+      if (checks > 0 && sequence === jumpSeq.current) timers.current.walk = setTimeout(() => (onPage() ? land(onPage()!, checks - 1) : undefined), 450);
     };
     const walk = (left: number) => {
+      if (sequence !== jumpSeq.current) return;
       walking = false;
       clearTimeout(timers.current.walk);
       setRacing(false);
@@ -656,6 +671,8 @@ export function ChatThread({
     const node = (listRef.current as unknown as { getScrollableNode?: () => HTMLElement } | null)?.getScrollableNode?.();
     if (!node) return;
     const stop = () => {
+      jumpSeq.current++;
+      setRacing(false);
       timers.current.settle?.forEach(clearTimeout);
       timers.current.settle = [];
       clearTimeout(timers.current.walk);
@@ -883,6 +900,7 @@ export function ChatThread({
               <DayDivider label={item.label} desktop={desktop} />
             ) : item.type === 'system' ? (
               <SystemNote
+                owner={conversation.myRole === 'owner'}
                 message={item.message}
                 meId={user?.id}
                 menuOpen={menu?.message.id === item.message.id}
@@ -891,6 +909,8 @@ export function ChatThread({
               />
             ) : item.type === 'call' ? (
               <CallNote
+                selected={selection.includes(item.message.id)}
+                onSelect={selecting ? () => toggleSelected(item.message.id) : undefined}
                 message={item.message}
                 meId={user?.id}
                 menuOpen={menu?.message.id === item.message.id}
@@ -985,7 +1005,7 @@ export function ChatThread({
         )}
       </View>
       {menu && (
-        <MessageMenu
+        <MessageMenu key={menu.message.id + '-' + menu.point.x + '-' + menu.point.y}
           message={menu.message}
           conversation={conversation}
           mine={menu.message.senderId === user?.id}
@@ -1016,7 +1036,7 @@ export function ChatThread({
             position: 'absolute',
             inset: 0,
             zIndex: 40,
-            backgroundColor: colors.canvas,
+            backgroundColor: colors.base,
             alignItems: 'center',
             justifyContent: 'center',
             padding: 24,

@@ -160,6 +160,14 @@ export function playReactionSound(kind: 'send' | 'receive', emoji?: string) {
 }
 
 /** A message arrived in the call's temporary chat while the panel is closed. */
+export function playParticipantSound(joined: boolean) {
+  if (!settings.reactionSounds) return;
+  chime([
+    { frequency: joined ? 550 : 825, at: 0, length: 0.1, volume: 0.035 },
+    { frequency: joined ? 825 : 550, at: 0.09, length: 0.15, volume: 0.03 },
+  ]);
+}
+
 export function playCallChatSound() {
   if (!settings.chatSounds) return;
   chime([

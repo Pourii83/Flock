@@ -208,7 +208,7 @@ export function useAutoPip(stream: MediaStream | null, active: boolean) {
     let registered = false;
     try {
       session?.setActionHandler('enterpictureinpicture' as MediaSessionAction, () => void enterPip(stream, { auto: true }));
-      registered = true;
+      registered = !!session;
     } catch {
       // Older browsers don't know this action.
     }
@@ -218,7 +218,9 @@ export function useAutoPip(stream: MediaStream | null, active: boolean) {
       // window that had just opened.
       if (document.visibilityState === 'hidden') {
         if (!registered) void enterPip(stream, { auto: true });
-      } else exitPip();
+      } else if (!registered) exitPip();
+      // Media Session owns automatic PiP. Chrome closes its own window on return.
+      // An explicit exit here races that close and interferes with subsequent tab switches.
     };
     document.addEventListener('visibilitychange', onVisibility);
     return () => {

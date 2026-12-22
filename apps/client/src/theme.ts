@@ -1124,7 +1124,7 @@ export function applyTheme(next: ThemeMode) {
       ${look === 'telegram' ? `body { background-image: ${(telegramPage() as { backgroundImage: string }).backgroundImage}; background-size: ${(telegramPage() as { backgroundSize: string }).backgroundSize}; background-repeat: ${(telegramPage() as { backgroundRepeat: string }).backgroundRepeat}; background-attachment: fixed; }` : ''}
       :root { --flock-hscroll: ${colors.textDim}; --flock-hscroll-hover: ${colors.amber}; }
       ::-webkit-scrollbar-thumb { background: ${colors.surfaceHighest}; border-color: ${colors.base}; }
-      ${glass ? '::-webkit-scrollbar-thumb { border-color: transparent; background-clip: padding-box; }' : ''}
+      ${glass ? '::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; } ::-webkit-scrollbar-thumb { border-color: transparent; background-clip: padding-box; }' : ''}
       ${glass ? LIQUID_CSS : ''}
       /* Phone sizes: no page keeps room for a scrollbar, as the chat already doesn't (Flock Issues),
          so every page lines up the same. The chat list's thin bar below still shows while it moves. */
@@ -1146,14 +1146,7 @@ export function applyTheme(next: ThemeMode) {
          (Flock Issues, Chrome and Brave). Glass floats its header over the thread anyway. */
       [data-chat-scroll] { scrollbar-width: none; -ms-overflow-style: none; }
       [data-chat-scroll]::-webkit-scrollbar { width: 0; height: 0; display: none; }
-      ${
-        glass
-          ? ''
-          : `[data-chat-scroll][data-scrolled='1'] {
-        -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
-        mask-image: linear-gradient(to bottom, transparent 0, #000 18px);
-      }`
-      }
+      /* Avoid rasterizing the inverted thread into a single masked layer on Chromium. */
       /* While a voice message records, nothing scrolls: not the page (the halo reaching past the edge used
          to let it slide sideways) and not the chat under the finger (user report). */
       html[data-recording], html[data-recording] body { overflow: hidden !important; overscroll-behavior: none; }

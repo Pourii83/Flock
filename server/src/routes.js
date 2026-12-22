@@ -1,3 +1,4 @@
+import { preview } from './G-link-preview.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { allow, icePerIdentity, loginFailsPerIp, loginFailsPerUser, messagesPerUser, registerPerIp, rejectIfBlocked, roomsPerUser, SLOW_DOWN, throttle, uploadsPerUser, writesPerUser } from './ratelimit.js';
@@ -335,6 +336,11 @@ export function createRouter(realtime) {
     res.json(user);
   });
 
+  r.post('/link-preview', async (req, res) => {
+    try { res.json(await preview(req.body?.url)); }
+    catch { res.json(null); }
+  });
+
   // ---------- conversations ----------
 
   r.get('/conversations', async (req, res) => res.json(await repo.listConversations(req.userId)));
@@ -503,7 +509,7 @@ export function createRouter(realtime) {
       // everyone else only their own.
       const conv = await repo.getConversationRow(message.conversation_id);
       const owner = conv && conv.type !== 'direct' && (await repo.getRole(conv.id, req.userId)) === 'owner';
-      if (!owner || !(['text', 'file'].includes(message.kind) || isPinNote(message)))
+      if (!owner || !['text', 'file', 'system'].includes(message.kind))
         return res.status(403).json({ error: 'You can only delete your own messages' });
     }
     const deleted = await repo.deleteMessage(message.id);
@@ -1003,7 +1009,7 @@ export function createRouter(realtime) {
     const { name, description } = req.body || {};
     const nextName = typeof name === 'string' ? name.trim().slice(0, 80) : undefined;
     if (nextName === '') return res.status(400).json({ error: 'Group name cannot be empty' });
-    const nextDesc = typeof description === 'string' ? description.trim().slice(0, 256) : undefined;
+    const nextDesc = typeof description === 'string' ? description.trim().slice(0, req.group.type === 'channel' ? 256 : 128) : undefined;
     await repo.updateGroupInfo(req.group.id, { name: nextName, description: nextDesc });
     if (nextName && nextName !== req.group.name) await systemMessage(req.group.id, req.userId, { e: 'renamed', name: nextName });
     if (nextDesc !== undefined && nextDesc !== req.group.description) await systemMessage(req.group.id, req.userId, { e: 'description' });

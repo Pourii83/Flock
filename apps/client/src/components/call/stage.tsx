@@ -5,7 +5,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useIsWide } from '@/hooks/use-layout';
 import { prefersReducedMotion } from '@/lib/spring';
-import { exitPip } from '@/lib/pip';
 import { REACTION_MS, type CallReaction } from '@/state/calls';
 import { colors, radius } from '@/theme';
 import { Avatar } from '../avatar';
@@ -456,7 +455,7 @@ export function ScreenStage({
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const onVisibility = () => {
       if (document.visibilityState !== 'visible') return;
-      exitPip();
+      // useAutoPip owns the floating window. Only refresh the inline video here.
       setReturnedAt((n) => n + 1);
     };
     document.addEventListener('visibilitychange', onVisibility);

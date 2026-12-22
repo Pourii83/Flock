@@ -136,6 +136,7 @@ export type Conversation = {
   memberCount?: number;
   lastMessage: Message | null;
   unreadCount: number;
+  unreadMention?: boolean;
   pinned: boolean;
   /** Place among my pinned chats (smaller first); null when not pinned or never reordered. */
   pinRank?: number | null;

@@ -1,6 +1,7 @@
 // App-styled context menu used for message long-press/right-click and sidebar chat menus.
 // Positions itself at the press point, clamped to the window, and closes on a scrim press.
 import { useRef, useState, type ReactNode } from 'react';
+import Svg, { Path } from 'react-native-svg';
 import { Modal, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '@/components/pressable';
 
@@ -153,6 +154,11 @@ export function ContextMenu({
                 item.glyph(item.danger ? colors.danger : colors.textMuted)
               ) : item.pin ? (
                 <PushPin size={16} color={item.danger ? colors.danger : colors.textMuted} />
+              ) : item.icon && ['copy', 'trash-2', 'check-square'].includes(item.icon) ? (
+                <Svg width={18} height={18} viewBox="0 0 24 24">
+                  <Path stroke={item.danger ? colors.danger : colors.textMuted} strokeWidth={1.8} fill="none" strokeLinecap="round" strokeLinejoin="round"
+                    d={item.icon === 'copy' ? 'M6 15H5Q2 15 2 12V5Q2 2 5 2H12Q15 2 15 5V6 M11 9H19Q22 9 22 12V19Q22 22 19 22H11Q8 22 8 19V12Q8 9 11 9Z' : item.icon === 'trash-2' ? 'M3 6H21 M9 6V4Q9 2 11 2H13Q15 2 15 4V6 M5 6L6 19Q6 22 9 22H15Q18 22 18 19L19 6 M10 10V17 M14 10V17' : 'M20 12V17Q20 21 16 21H7Q3 21 3 17V7Q3 3 7 3H15 M8 11L12 15L22 4'} />
+                </Svg>
               ) : item.icon ? (
                 <Icon name={item.icon} size={16} color={item.danger ? colors.danger : colors.textMuted} />
               ) : (

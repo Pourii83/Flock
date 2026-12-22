@@ -366,9 +366,9 @@ function GroupHeader({ conversation, onViewAvatar }: { conversation: Conversatio
         <View style={{ alignSelf: 'stretch', gap: 12, marginTop: 8 }}>
           <Field label={t('Group name')} icon="users" value={name} onChangeText={setName} maxLength={80} />
           <View style={{ gap: 4 }}>
-            <Field label={t('Description (optional)')} icon="align-left" value={description} onChangeText={setDescription} maxLength={256} multiline />
+            <Field label={t('Description (optional)')} icon="align-left" value={description} onChangeText={setDescription} maxLength={conversation.type === 'channel' ? 256 : 128} multiline />
             <T variant="bodySm" color={colors.textDim} style={{ alignSelf: 'flex-end', fontVariant: ['tabular-nums'] }}>
-              {`${num(description.length)} / ${num(256)}`}
+              {`${num(description.length)} / ${num(conversation.type === 'channel' ? 256 : 128)}`}
             </T>
           </View>
           <View style={{ flexDirection: 'row', gap: 8 }}>
