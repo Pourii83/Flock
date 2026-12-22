@@ -68,6 +68,12 @@ export function createRealtime(httpServer, corsOrigin) {
     const payload = { callId, ...mediaFor(c) };
     for (const sid of c.participants.values()) io.to(sid).emit('call:media', payload);
   }
+  /** Brings the stored position up to now, so any change after it counts from the right place. */
+  function settleMedia(m) {
+    const now = Date.now();
+    if (m.playing) m.position += Math.max(0, now - m.updatedAt) / 1000;
+    m.updatedAt = now;
+  }
   /** The sharer left the call: their link goes away for everyone still in it. */
   function dropMediaOf(callId, c, userId) {
     if (c.media && c.media.sharedBy === userId) {
@@ -412,6 +418,8 @@ export function createRealtime(httpServer, corsOrigin) {
         if (!c || c.participants.get(me) !== socket.id) throw new Error('not in this call');
         const link = typeof url === 'string' ? url.trim().slice(0, 2000) : '';
         if (!/^https?:\/\//i.test(link)) throw new Error('invalid link');
+        // Only the sharer ends or replaces a link; otherwise anyone could get around their permissions.
+        if (c.media && c.media.sharedBy !== me) throw new Error('someone else is sharing');
         const meUser = c.people?.get(me) ?? (guest ? repo.guestUser(me, guest.name) : repo.publicUser(await repo.getUserRow(me)));
         c.media = {
           id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
@@ -423,6 +431,8 @@ export function createRealtime(httpServer, corsOrigin) {
           playing: false,
           position: 0,
           updatedAt: Date.now(),
+          // Goes up with every change people make; a heartbeat that has not seen the last one is ignored.
+          rev: 0,
           muted: false,
           permissions: { playPause: true, seek: true, mute: true },
         };
@@ -433,34 +443,42 @@ export function createRealtime(httpServer, corsOrigin) {
 
     socket.on(
       'call:media:control',
-      guard(async ({ callId, action, value, position }) => {
+      guard(async ({ callId, action, value, rev }) => {
         const c = live.get(callId);
         if (!c || c.participants.get(me) !== socket.id) throw new Error('not in this call');
         const m = c.media;
         if (!m) return mediaFor(c);
         const owner = m.sharedBy === me;
         const perms = m.permissions ?? {};
-        const raw = value ?? position;
-        const at = raw != null && Number.isFinite(Number(raw)) ? Math.max(0, Number(raw)) : null;
+        const at = value != null && Number.isFinite(Number(value)) ? Math.max(0, Number(value)) : null;
+        if (action === 'sync') {
+          // Position heartbeat from the sharer's player. A late one must not undo a seek or a pause.
+          if (!owner) throw new Error('not allowed');
+          if (at == null || !m.playing || rev !== m.rev) return mediaFor(c);
+          settleMedia(m);
+          const drift = Math.abs(m.position - at);
+          m.position = at;
+          // The others run on the same clock: they only need to hear about it when it slipped.
+          if (drift > 0.75) pushMedia(callId, c);
+          return mediaFor(c);
+        }
         if (action === 'play' || action === 'pause') {
           if (!owner && !perms.playPause) throw new Error('not allowed');
+          settleMedia(m);
           m.playing = action === 'play';
-          if (at != null) m.position = at;
+          // Playing from another place is a seek, so it needs that permission too.
+          if (at != null && (owner || perms.seek)) m.position = at;
         } else if (action === 'seek') {
           if (!owner && !perms.seek) throw new Error('not allowed');
+          settleMedia(m);
           if (at != null) m.position = at;
         } else if (action === 'mute' || action === 'unmute') {
           if (!owner && !perms.mute) throw new Error('not allowed');
           m.muted = action === 'mute';
-        } else if (action === 'sync') {
-          // Position heartbeat from whoever is playing (the sharer, or a viewer allowed to seek).
-          if (!owner && !perms.seek) throw new Error('not allowed');
-          if (at == null) return mediaFor(c);
-          m.position = at;
         } else {
           throw new Error('unknown media action');
         }
-        m.updatedAt = Date.now();
+        m.rev += 1;
         pushMedia(callId, c);
         return mediaFor(c);
       }),
@@ -475,7 +493,6 @@ export function createRealtime(httpServer, corsOrigin) {
         if (!m || m.sharedBy !== me) throw new Error('not allowed');
         if (permission === 'playPause' || permission === 'seek' || permission === 'mute') {
           m.permissions = { ...(m.permissions ?? {}), [permission]: allowed === true };
-          m.updatedAt = Date.now();
           pushMedia(callId, c);
         }
         return mediaFor(c);

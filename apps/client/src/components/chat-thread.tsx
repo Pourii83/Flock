@@ -13,6 +13,8 @@ import { dayDivider, sameDay } from '@/lib/format';
 import { confirm } from '@/lib/confirm';
 import type { Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
+import { callPreview, parseCallLog } from '@/lib/call-log';
+import { pinNoteRef, systemText } from '@/lib/system-message';
 import { chatStore, useChat, useConversation, useMessages, usePinned, usePinnedList } from '@/state/chat-store';
 import { chatColumn, chatSkin, colors, floatsPanes } from '@/theme';
 import { ChatWallpaper } from './chat-wallpaper';
@@ -29,6 +31,7 @@ import { ThreadHeader } from './chat/header';
 import { BlockedBar, JoinCallBanner, PinnedBanner, ReadOnlyBar, SecretBanner } from './chat/banners';
 import { SearchPanel } from './chat/search-panel';
 import { FloatingDayPill, JumpToNewest, SelectionBar } from './chat/overlays';
+import { Dissolve, DISSOLVE_MS } from './chat/dissolve';
 import { useDragSelect } from './chat/drag-select';
 
 function buildRows(messages: Message[]): Row[] {
@@ -58,6 +61,16 @@ function buildRows(messages: Message[]): Row[] {
  * another chat and back returns to the same place instead of jumping to the bottom (user request).
  */
 const savedScroll = new Map<string, number>();
+
+/** Group events ("Maya added Leo") stay out of a selection: nobody can delete or forward them. */
+const selectable = (m: Message) => m.kind !== 'system' || pinNoteRef(m.body) !== null;
+
+/** What a pin or call note says on screen; its stored body is JSON. Null for ordinary messages. */
+function noteText(m: Message, meId: string | undefined) {
+  if (m.kind === 'system') return systemText(m.body);
+  if (m.kind !== 'call') return null;
+  return callPreview(m.call ?? parseCallLog(m, meId));
+}
 
 export function ChatThread({
   conversationId,
@@ -373,6 +386,7 @@ export function ChatThread({
     const kept =
       Platform.OS === 'web' && ghostState.conv === conversationId
         ? ghostState.ghosts.filter((g) => {
+            if (alive.has(g.id)) return false;
             const anchor = g.afterId ?? g.beforeId;
             return !anchor || alive.has(anchor);
           })
@@ -382,7 +396,8 @@ export function ChatThread({
       for (const row of ghostState.rows) {
         if (row.type === 'day') continue;
         const id = row.message.id;
-        if (alive.has(id) || row.message.pending || row.message.failed) continue;
+        // Only what was really deleted: rows also leave when a jump loads another stretch of history.
+        if (alive.has(id) || !chatStore.deletedIds.has(id)) continue;
         if (kept.some((g) => g.id === id) || add.some((g) => g.id === id)) continue;
         if (add.length >= 12) break;
         const index = ghostState.rows.indexOf(row);
@@ -410,7 +425,7 @@ export function ChatThread({
     ghosts = [...kept, ...add];
     setGhostState({ conv: conversationId, rows, ghosts });
   }
-  // Each ghost is removed after the 520ms dissolve has finished (a little longer keeps the last frame).
+  // Each ghost is removed once its dissolve has finished.
   const ghostTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const scheduledGhosts = useRef(new Set<string>());
   useEffect(() => {
@@ -423,7 +438,7 @@ export function ChatThread({
           const left = s.ghosts.filter((g) => g.id !== ghost.id);
           return left.length === s.ghosts.length ? s : { ...s, ghosts: left };
         });
-      }, 680);
+      }, DISSOLVE_MS + 40);
       ghostTimers.current.push(timer);
     }
   }, [ghosts]);
@@ -525,7 +540,7 @@ export function ChatThread({
     scope: conversationId,
     node: () => (listRef.current as unknown as { getScrollableNode?: () => HTMLElement } | null)?.getScrollableNode?.(),
     order: () =>
-      rowsRef.current.flatMap((row) => (row.type !== 'day' && !row.message.pending && !row.message.failed ? [row.message.id] : [])),
+      rowsRef.current.flatMap((row) => (row.type !== 'day' && !row.message.pending && !row.message.failed && selectable(row.message) ? [row.message.id] : [])),
     get: () => selectionRef.current,
     set: (ids) => {
       selectionRef.current = ids;
@@ -533,14 +548,16 @@ export function ChatThread({
     },
   });
   const selectedMessages = messages.filter((m) => selection.includes(m.id));
+  // Only texts and files can be forwarded, saved or pinned (the server refuses pin and call notes).
+  const forwardable = selectedMessages.filter((m) => m.kind === 'text' || m.kind === 'file');
   const clearSelection = () => setSelection([]);
   const toggleSelected = (id: string) => setSelection((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   const copySelected = async () => {
     const many = selectedMessages.length > 1 && conversation?.type !== 'direct';
     const body = selectedMessages
-      .map((m) => ({ m, text: editableText(m).trim() }))
+      .map((m) => ({ m, text: noteText(m, user?.id) ?? editableText(m).trim() }))
       .filter((x) => x.text)
-      .map(({ m, text }) => (many ? `${chatStore.memberName(conversationId, m.senderId)}: ${text}` : text))
+      .map(({ m, text }) => (many && noteText(m, user?.id) === null ? `${chatStore.memberName(conversationId, m.senderId)}: ${text}` : text))
       .join('\n\n');
     if (body) await Clipboard.setStringAsync(body).catch(() => showError(t('Something went wrong')));
     clearSelection();
@@ -868,6 +885,8 @@ export function ChatThread({
           }}
           onCopy={() => void copySelected()}
           onForward={() => setForwardOpen(true)}
+          canForward={forwardable.length > 0}
+          canKeep={forwardable.length > 0}
           onSave={() => void saveSelected()}
           onPin={() => void pinSelected()}
           onDelete={() => void deleteSelected()}
@@ -992,7 +1011,7 @@ export function ChatThread({
                   desktop={desktop}
                   selected={selection.includes(item.message.id)}
                   selectionMode={selection.length > 0}
-                  onToggleSelect={() => toggleSelected(item.message.id)}
+                  onToggleSelect={selectable(item.message) ? () => toggleSelected(item.message.id) : undefined}
                 />
               ) : item.type === 'call' ? (
                 <CallNote
@@ -1022,12 +1041,10 @@ export function ChatThread({
                   onJumpTo={(id, quote) => void jumpTo(id, quote)}
                 />
               );
-            // A message that was just deleted: keep its node and let the CSS dust animation play.
+            // A message that was just deleted: keep its node while it turns to dust.
             if (item.type !== 'day' && Platform.OS === 'web' && ghostIds.has(item.message.id))
               return (
-                <View {...({ dataSet: { dissolve: '1' } } as object)}>
-                  {node}
-                </View>
+                <Dissolve>{node}</Dissolve>
               );
             return node;
           }}
@@ -1118,7 +1135,7 @@ export function ChatThread({
       )}
       {forwardOpen && (
         <ForwardDialog
-          messages={selectedMessages}
+          messages={forwardable}
           currentConversationId={conversation.id}
           onClose={() => {
             setForwardOpen(false);

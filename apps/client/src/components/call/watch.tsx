@@ -6,6 +6,7 @@ import { timer } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { useCalls, type CallMedia, type CallMediaKind, type CallMediaPermissions } from '@/state/calls';
 import { colors, fonts, hoverFill, material, radius } from '@/theme';
+import { Slider } from '../controls/slider';
 import { Button, Icon, T, Tooltip, type IconName } from '../ui';
 import { PanelShell } from './popovers';
 
@@ -112,6 +113,9 @@ function MediaBody({
   const listenId = useRef(`flock-watch-${media.id}`);
   const latest = useRef<number | null>(null);
   const ytState = useRef<number>(-1);
+  /** Where the seek bar is while it is being dragged; the others jump once, when it is let go. */
+  const [dragging, setDragging] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
   const [ready, setReady] = useState(false);
   const [elReady, setElReady] = useState(false);
   const [time, setTime] = useState(media.position);
@@ -136,6 +140,11 @@ function MediaBody({
         } catch {
           return;
         }
+      }
+      if (event.source !== iframeRef.current?.contentWindow) return;
+      if (data?.event === 'onError') {
+        setFailed(true);
+        return;
       }
       if (data?.event === 'onStateChange' && typeof data.info === 'number') {
         ytState.current = data.info;
@@ -183,9 +192,10 @@ function MediaBody({
     const onEnded = () => {
       latest.current = el.duration;
       setTime(el.duration);
-      // The link ran out: pause the shared state there, so nobody keeps chasing a moving clock.
-      if (owner) controlMedia('pause', el.duration);
     };
+    const onError = () => setFailed(true);
+    if (el.error) onError();
+    el.addEventListener('error', onError);
     el.addEventListener('loadedmetadata', onMeta);
     el.addEventListener('durationchange', onMeta);
     el.addEventListener('timeupdate', onTime);
@@ -198,84 +208,104 @@ function MediaBody({
       el.removeEventListener('timeupdate', onTime);
       el.removeEventListener('playing', onPlaying);
       el.removeEventListener('ended', onEnded);
+      el.removeEventListener('error', onError);
     };
-  }, [media.kind, media.url, media.id, owner, controlMedia]);
+  }, [media.kind, media.url, media.id]);
 
-  // The sharer keeps the server's position fresh while playing, so late joiners and drift line up.
+  const ended = duration > 0 && time >= duration - 0.4;
+  const playing = media.playing && !ended;
+
+  // The link ran out: the sharer pauses the shared state there, so nobody chases a clock past the end.
+  useEffect(() => {
+    if (owner && ended && media.playing && expectedPosition(media) >= duration - 1) controlMedia('pause', duration);
+  }, [owner, ended, media, duration, controlMedia]);
+
+  // The sharer keeps the server's position fresh, so late joiners and drift line up. Only while their
+  // player really runs (not buffering or blocked), and starting over after every change, so an old
+  // position can't undo someone's seek.
   useEffect(() => {
     if (!owner || !embedded || !media.playing) return;
     const id = setInterval(() => {
-      if (latest.current != null) controlMedia('sync', latest.current);
+      const el = elRef.current;
+      const running = media.kind === 'youtube' ? ytState.current === 1 : !!el && !el.paused && el.readyState >= 3;
+      if (running && latest.current != null) controlMedia('sync', latest.current);
     }, 3000);
     return () => clearInterval(id);
-  }, [owner, embedded, media.playing, controlMedia]);
+  }, [owner, embedded, media.playing, media.rev, media.kind, controlMedia]);
 
-  // YouTube: follow the shared state (play/pause and seek when off by more than a couple of seconds).
+  // Everyone follows the shared state: play or pause, sound, and the place when it is off by more than
+  // a moment. The others also check on their own, to catch up after buffering.
   useEffect(() => {
-    if (!embedded || media.kind !== 'youtube' || !ready) return;
-    const target = expectedPosition(media);
-    const cur = latest.current;
-    if (media.playing) {
-      if (cur == null || Math.abs(cur - target) > 2.5) sendYt('seekTo', [target, true]);
-      if (ytState.current !== 1) sendYt('playVideo');
-    } else {
+    if (!embedded || (media.kind === 'youtube' ? !ready : !elReady)) return;
+    const followYouTube = () => {
+      sendYt(media.muted ? 'mute' : 'unMute');
+      const target = expectedPosition(media);
+      const cur = latest.current;
+      const over = duration > 0 && target >= duration - 0.4;
+      if (media.playing && !over) {
+        if (cur == null || Math.abs(cur - target) > 2.5) sendYt('seekTo', [target, true]);
+        if (ytState.current !== 1 && ytState.current !== 3) sendYt('playVideo');
+        return;
+      }
       if (ytState.current === 1 || ytState.current === 3) sendYt('pauseVideo');
-      if (cur != null && Math.abs(cur - target) > 0.8) sendYt('seekTo', [target, true]);
-    }
-  }, [embedded, media, ready]);
-
-  // Direct media: follow the same shared state on the element.
-  useEffect(() => {
-    if (!isWeb || media.kind === 'youtube' || media.kind === 'link' || !elReady) return;
-    const el = elRef.current;
-    if (!el) return;
-    el.muted = media.muted;
-    const target = expectedPosition(media);
-    if (media.playing) {
-      if (Number.isFinite(el.duration) && Math.abs(el.currentTime - target) > 2) {
+      // An unstarted player would begin playing on a seek: it gets its place when playback starts.
+      if (!over && ytState.current > 0 && (cur == null || Math.abs(cur - target) > 0.8)) sendYt('seekTo', [target, true]);
+    };
+    const followElement = () => {
+      const el = elRef.current;
+      if (!el) return;
+      el.muted = media.muted;
+      const length = Number.isFinite(el.duration) ? el.duration : Infinity;
+      const target = Math.min(length, expectedPosition(media));
+      const play = media.playing && target < length - 0.4;
+      if (!play && !el.paused) el.pause();
+      if (Math.abs(el.currentTime - target) > (play ? 2 : 0.8)) {
         try {
           el.currentTime = target;
         } catch {
           // The browser can refuse a seek before the media is seekable.
         }
       }
-      if (el.paused) {
-        const attempt = el.play();
-        if (attempt && typeof attempt.catch === 'function') attempt.catch(() => setBlocked(true));
-      }
-    } else {
-      if (!el.paused) el.pause();
-      if (Math.abs(el.currentTime - target) > 0.8) {
-        try {
-          el.currentTime = target;
-        } catch {
-          // Ignore a seek the browser refuses.
-        }
-      }
-    }
-  }, [elReady, media, media.muted]);
+      if (play && el.paused)
+        el.play().catch((error: unknown) => {
+          // A pause that arrives mid-start also rejects; only a refusal needs the person's tap.
+          if ((error as { name?: string })?.name === 'NotAllowedError') setBlocked(true);
+        });
+    };
+    const follow = media.kind === 'youtube' ? followYouTube : followElement;
+    follow();
+    if (owner || !media.playing) return;
+    const id = setInterval(follow, 3000);
+    return () => clearInterval(id);
+  }, [embedded, media, ready, elReady, duration, owner]);
 
   // YouTube: the browser may refuse to start a video nobody clicked on (autoplay policy).
   useEffect(() => {
-    if (!embedded || media.kind !== 'youtube') return;
-    if (!media.playing || ytState.current === 1) return;
+    if (!embedded || media.kind !== 'youtube' || !ready || !playing) return;
     const id = setTimeout(() => {
-      if (ytState.current !== 1) setBlocked(true);
-    }, 1800);
+      if (ytState.current !== 1 && ytState.current !== 3) setBlocked(true);
+    }, 2500);
     return () => clearTimeout(id);
-  }, [embedded, media.kind, media.playing, media.updatedAt]);
+  }, [embedded, media.kind, ready, playing]);
 
   const togglePlay = () => {
     if (!canPlay) return;
-    const at = latest.current ?? expectedPosition(media);
-    controlMedia(media.playing ? 'pause' : 'play', at);
+    // Play at the end starts over.
+    if (ended && !media.playing && canSeek) {
+      latest.current = null;
+      setTime(0);
+      controlMedia('play', 0);
+      return;
+    }
+    controlMedia(media.playing ? 'pause' : 'play', canSeek ? (latest.current ?? expectedPosition(media)) : undefined);
   };
 
   const seekTo = (value: number) => {
-    if (!canSeek || !Number.isFinite(value)) return;
-    const next = Math.max(0, duration > 0 ? Math.min(duration, value) : value);
+    if (!canSeek || !(duration > 0)) return;
+    const next = Math.max(0, Math.min(duration, value));
     setTime(next);
-    latest.current = next;
+    // Unknown until the player reports again, so my own player is moved there too.
+    latest.current = null;
     controlMedia('seek', next);
   };
 
@@ -305,13 +335,18 @@ function MediaBody({
     el.play().catch(() => {});
   };
 
-  if (!embedded) {
+  if (!embedded || failed) {
     return (
       <View style={{ gap: 10, paddingHorizontal: 14, paddingVertical: 14, alignItems: 'center' }}>
         <Icon name={kindIcon(media.kind)} size={28} color={colors.amberText} />
         <T variant="bodySm" color={colors.textMuted} style={{ textAlign: 'center' }} numberOfLines={3}>
           {media.url}
         </T>
+        {failed && (
+          <T variant="bodySm" color={colors.danger} style={{ textAlign: 'center' }}>
+            {t('This link can’t be played here')}
+          </T>
+        )}
         <Button title={t('Open link')} size="sm" variant="ghost" icon="external-link" onPress={openExternally} />
         {!isWeb && (
           <T variant="bodySm" color={colors.textMuted} style={{ textAlign: 'center' }}>
@@ -323,10 +358,9 @@ function MediaBody({
   }
 
   const ytSrc = vid
-    ? `https://www.youtube.com/embed/${encodeURIComponent(vid)}?enablejsapi=1&playsinline=1&rel=0&modestbranding=1&controls=0&disablekb=1&fs=0`
+    ? `https://www.youtube.com/embed/${encodeURIComponent(vid)}?enablejsapi=1&playsinline=1&rel=0&modestbranding=1&controls=0&disablekb=1&fs=0${/^https?:/.test(window.location.origin) ? `&origin=${encodeURIComponent(window.location.origin)}` : ''}`
     : '';
-  const max = Math.max(1, duration || 0, time + 1);
-  const value = Math.min(Math.max(0, time), max);
+  const shown = dragging ?? Math.min(time, duration || time);
   const controlButton = (enabled: boolean) => ({ padding: 7, borderRadius: 12, backgroundColor: colors.surfaceHigh, opacity: enabled ? 1 : 0.45 });
 
   return (
@@ -338,7 +372,8 @@ function MediaBody({
             title={media.title || t('YouTube')}
             src={ytSrc}
             allow="autoplay; encrypted-media; picture-in-picture"
-            allowFullScreen
+            // YouTube refuses to play for a page that hides where it is embedded.
+            referrerPolicy="strict-origin-when-cross-origin"
             onLoad={() => setReady(true)}
             style={{ width: '100%', aspectRatio: '16 / 9', border: 'none', display: 'block', backgroundColor: '#000' }}
           />
@@ -373,44 +408,44 @@ function MediaBody({
         </View>
       )}
 
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 9 }}>
-        <Tooltip label={media.playing ? t('Pause') : t('Play')}>
+      {/* A timeline runs left to right in Persian too, like the voice player's. */}
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 12, paddingVertical: 9, direction: 'ltr' }}>
+        <Tooltip label={playing ? t('Pause') : t('Play')}>
           <Pressable
             onPress={togglePlay}
             disabled={!canPlay}
-            accessibilityLabel={media.playing ? t('Pause') : t('Play')}
+            accessibilityLabel={playing ? t('Pause') : t('Play')}
             style={({ pressed, hovered }: any) => [controlButton(canPlay), pressed || hovered ? { backgroundColor: colors.surfaceHighest } : null]}>
-            <Icon name={media.playing ? 'pause' : 'play'} size={16} color={canPlay ? colors.text : colors.textDim} />
+            <Icon name={playing ? 'pause' : 'play'} size={16} color={canPlay ? colors.text : colors.textDim} />
           </Pressable>
         </Tooltip>
         <T variant="bodySm" color={colors.textMuted} style={{ fontVariant: ['tabular-nums'], minWidth: 36 }}>
-          {timer(Math.floor(time))}
+          {timer(Math.floor(shown))}
         </T>
-        <input
-          type="range"
-          min={0}
-          max={max}
-          step={0.1}
-          value={value}
-          disabled={!canSeek}
-          aria-label={t('Seek')}
-          onChange={(event) => seekTo(Number(event.target.value))}
-          style={{ flex: 1, minWidth: 40, accentColor: colors.amberText, cursor: canSeek ? 'pointer' : 'default', opacity: canSeek ? 1 : 0.5 }}
-        />
+        <View pointerEvents={canSeek && duration > 0 ? 'auto' : 'none'} style={{ flex: 1, minWidth: 40, opacity: canSeek ? 1 : 0.5 }}>
+          <Slider
+            label={t('Seek')}
+            step={0.001}
+            value={duration > 0 ? shown / duration : 0}
+            onChange={(v) => canSeek && setDragging(v * duration)}
+            onCommit={(v) => {
+              setDragging(null);
+              seekTo(v * duration);
+            }}
+          />
+        </View>
         <T variant="bodySm" color={colors.textMuted} style={{ fontVariant: ['tabular-nums'], minWidth: 36, textAlign: 'right' }}>
           {timer(Math.floor(duration || 0))}
         </T>
-        {media.kind !== 'youtube' && (
-          <Tooltip label={media.muted ? t('Unmute') : t('Mute')}>
-            <Pressable
-              onPress={() => controlMedia(media.muted ? 'unmute' : 'mute')}
-              disabled={!canMute}
-              accessibilityLabel={media.muted ? t('Unmute') : t('Mute')}
-              style={({ pressed, hovered }: any) => [controlButton(canMute), pressed || hovered ? { backgroundColor: colors.surfaceHighest } : null]}>
-              <Icon name={media.muted ? 'volume-x' : 'volume-2'} size={16} color={canMute ? colors.text : colors.textDim} />
-            </Pressable>
-          </Tooltip>
-        )}
+        <Tooltip label={media.muted ? t('Unmute') : t('Mute')}>
+          <Pressable
+            onPress={() => controlMedia(media.muted ? 'unmute' : 'mute')}
+            disabled={!canMute}
+            accessibilityLabel={media.muted ? t('Unmute') : t('Mute')}
+            style={({ pressed, hovered }: any) => [controlButton(canMute), pressed || hovered ? { backgroundColor: colors.surfaceHighest } : null]}>
+            <Icon name={media.muted ? 'volume-x' : 'volume-2'} size={16} color={canMute ? colors.text : colors.textDim} />
+          </Pressable>
+        </Tooltip>
       </View>
     </View>
   );
@@ -461,13 +496,6 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
               {owner ? t('Shared by you') : t('Shared by {name}', { name: media.sharedByName || t('Someone') })}
             </T>
           </View>
-          {owner && (
-            <Tooltip label={t('Show permissions')}>
-              <View style={{ padding: 5, borderRadius: 10, backgroundColor: colors.amberTint }}>
-                <Icon name="sliders" size={14} color={colors.amberText} />
-              </View>
-            </Tooltip>
-          )}
           <Tooltip label={collapsed ? t('Show player') : t('Minimize player')}>
             <Pressable
               onPress={() => setOpenedFor(collapsed ? media.id : null)}
@@ -490,10 +518,10 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
             </Pressable>
           </Tooltip>
           {owner && (
-            <Tooltip label={t('Stop watching')}>
+            <Tooltip label={t('Stop sharing the link')}>
               <Pressable
                 onPress={stopMedia}
-                accessibilityLabel={t('Stop watching')}
+                accessibilityLabel={t('Stop sharing the link')}
                 style={({ pressed, hovered }: any) => ({ padding: 6, borderRadius: 10, backgroundColor: pressed || hovered ? colors.dangerTintStrong : colors.dangerTint })}>
                 <Icon name="x" size={15} color={colors.danger} />
               </Pressable>
@@ -510,9 +538,7 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
                 </T>
                 <PermChip label={t('Play/pause')} on={media.permissions.playPause} onPress={() => setPermission('playPause', !media.permissions.playPause)} />
                 <PermChip label={t('Seek')} on={media.permissions.seek} onPress={() => setPermission('seek', !media.permissions.seek)} />
-                {media.kind !== 'youtube' && (
-                  <PermChip label={t('Mute')} on={media.permissions.mute} onPress={() => setPermission('mute', !media.permissions.mute)} />
-                )}
+                <PermChip label={t('Mute')} on={media.permissions.mute} onPress={() => setPermission('mute', !media.permissions.mute)} />
               </>
             ) : (
               <T variant="bodySm" color={colors.textMuted}>
@@ -528,7 +554,8 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
   );
 }
 
-const inputStyle = {
+// Built on each render: the colours follow the theme.
+const inputStyle = () => ({
   height: 42,
   paddingHorizontal: 12,
   borderRadius: radius.lg,
@@ -539,7 +566,7 @@ const inputStyle = {
   fontFamily: fonts.regular,
   fontSize: 14,
   ...(isWeb ? ({ outlineStyle: 'none' } as object) : {}),
-};
+});
 
 /** Share a link to watch together: the link, an optional title, and the detected kind. */
 export function WatchSharePanel({ onClose }: { onClose: () => void }) {
@@ -589,14 +616,14 @@ export function WatchSharePanel({ onClose }: { onClose: () => void }) {
           autoCapitalize="none"
           autoCorrect={false}
           keyboardType="url"
-          style={inputStyle as any}
+          style={inputStyle() as any}
         />
         <TextInput
           value={title}
           onChangeText={setTitle}
           placeholder={t('Title (optional)')}
           placeholderTextColor={colors.textMuted}
-          style={inputStyle as any}
+          style={inputStyle() as any}
         />
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
           {KIND_OPTIONS.map((option) => {
@@ -634,7 +661,7 @@ export function WatchSharePanel({ onClose }: { onClose: () => void }) {
             {error}
           </T>
         )}
-        <Button title={t('Share link')} size="sm" onPress={() => void submit()} disabled={!url.trim()} loading={busy} />
+        <Button title={t('Share link')} size="sm" onPress={() => void submit()} disabled={!url.trim() || (!!shared && !owner)} loading={busy} />
         {!!shared && (
           <View style={{ gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: colors.hairline }}>
             <T variant="bodySm" color={colors.textMuted} numberOfLines={2}>
@@ -642,7 +669,7 @@ export function WatchSharePanel({ onClose }: { onClose: () => void }) {
             </T>
             {owner && (
               <Button
-                title={t('Stop watching')}
+                title={t('Stop sharing the link')}
                 size="sm"
                 variant="ghost"
                 icon="square"

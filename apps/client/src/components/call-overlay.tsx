@@ -11,6 +11,7 @@ import { setImmersive } from '@/lib/immersive';
 import { useCallAutoHide } from '@/lib/chat-prefs';
 import { canSwitchCamera } from '@/lib/native-media';
 import { enterPip, pipAvailable, useAutoPip } from '@/lib/pip';
+import { isIos } from '@/lib/pwa-install';
 import { enterNativePip, nativePipSupported, useInNativePip, useNativeAutoPip } from '@/lib/native-pip';
 import { useCalls, type CallRemote } from '@/state/calls';
 import { colors, hoverFill, pageStyle, radius } from '@/theme';
@@ -19,6 +20,7 @@ import { CallChatPanel } from './call-chat';
 import { RemoteAudio } from './remote-audio';
 import { VideoView } from './video-view';
 import { num, t } from '@/lib/i18n';
+import { ANDROID_BROWSER } from './chat/shared';
 import { LevelMeter } from './call/level-meter';
 import { CALL_CHAT_DOCK_WIDTH, CONTROLS_HIDE_MS, MenuItem, NetBadge, Notice, Panel, Person, callName, netBadgeLabel, styles, useAnchor, useChromeFade, useElapsed, webTransition } from './call/shared';
 import { MiniCall, PipCall } from './call/mini';
@@ -241,9 +243,9 @@ function ActiveCall() {
   const canPip = (pipAvailable && !!pipStream) || (nativePipSupported && (!!pipStream || camOn));
   // Front/back toggle: phones (native), and browsers that see more than one camera.
   const canFlip = (canSwitchCamera || (Platform.OS === 'web' && call.videoDevices.length > 1)) && !call.cameraOff;
-  // A chevron on the camera button opens the camera list, like the mic and speaker buttons (web and
-  // desktop; the phone apps flip front/back instead). Picking a camera also turns it on.
-  const canSwitchCameras = Platform.OS === 'web';
+  // A chevron on the camera button opens the camera list, like the mic and speaker buttons. Computers
+  // only: phones, in the browser too, just flip front/back. Picking a camera also turns it on.
+  const canSwitchCameras = Platform.OS === 'web' && !ANDROID_BROWSER && !isIos();
   // Phones keep the essentials in the dock and the rest behind "More". Their buttons shrink a little
   // so five of them plus the hang-up button still fit on a small screen.
   // The front/back toggle joins the dock only when my floating preview (which carries it) isn't shown.
@@ -277,7 +279,7 @@ function ActiveCall() {
   const tileSize = Math.max(38, Math.min(50, Math.floor((Math.min(windowWidth, 520) - 16 - 20) / 6) - 12));
 
   // Phone, others' cameras still off (the grid): the flip button sits on my own tile instead of the dock.
-  const flipOnTile = !wide && canFlip && !selfHidden && !shownScreen && !(fullBleed && single);
+  const flipOnTile = (!wide || !canSwitchCameras) && canFlip && !selfHidden && !shownScreen && !(fullBleed && single);
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }} onLayout={(e) => setStage({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}>

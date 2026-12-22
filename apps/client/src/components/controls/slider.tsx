@@ -26,6 +26,9 @@ function PlainSlider({ value, onChange, onCommit, label, step = 0.01 }: SliderPr
   const track = useRef<ViewInstance>(null);
   const bounds = useRef({ x: 0, width: 1 });
   const latest = useRef(value);
+  /** A quick tap can end before the track is measured: it then finishes right after. */
+  const measuring = useRef(false);
+  const released = useRef(false);
   const [dragging, setDragging] = useState(false);
   const v = Math.max(0, Math.min(1, value));
   // Liquid Glass Full on a phone: the knob is the web's white glass pill, which swells while held and
@@ -49,13 +52,21 @@ function PlainSlider({ value, onChange, onCommit, label, step = 0.01 }: SliderPr
     const pageX = e.nativeEvent.pageX;
     setDragging(true);
     hold(true);
+    measuring.current = true;
+    released.current = false;
     // Measure on every grab: the panel may have scrolled or moved since the last layout.
     track.current?.measureInWindow((x: number, _y: number, width: number) => {
       bounds.current = { x, width: width || 1 };
       update(pageX, false);
+      measuring.current = false;
+      if (released.current) finish();
     });
   };
   const finish = () => {
+    if (measuring.current) {
+      released.current = true;
+      return;
+    }
     setDragging(false);
     hold(false);
     const snapped = Math.round((Math.round(latest.current / step) * step) * 1000) / 1000;
