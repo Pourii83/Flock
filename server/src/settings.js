@@ -31,7 +31,7 @@ export const cleanMirrorUrl = (value) => {
 
 /** name -> [default, validate(value) => cleaned value or undefined] */
 const FIELDS = {
-  allowRegistration: [process.env.ALLOW_REGISTRATION !== '0', (v) => (typeof v === 'boolean' ? v : undefined)],
+  allowRegistration: [!/^(0|false|no|off)$/i.test(process.env.ALLOW_REGISTRATION?.trim() ?? ''), (v) => (typeof v === 'boolean' ? v : undefined)],
   allowGuestMeetings: [true, (v) => (typeof v === 'boolean' ? v : undefined)],
   maxUploadMb: [envInt('MAX_UPLOAD_MB', 100), (v) => (Number.isInteger(v) && v >= 1 && v <= 4096 ? v : undefined)],
   // Photos and videos sent together as one message (an album); each one still counts toward the upload rate.

@@ -4,13 +4,17 @@ import crypto from 'node:crypto';
 
 import { isUuid, one, query } from './db.js';
 
-const SECRET = process.env.JWT_SECRET || crypto.randomBytes(32).toString('hex');
-if (!process.env.JWT_SECRET) {
+// The examples' placeholder is public: with it anyone could sign their own sessions.
+const placeholder = /^change[-_]me/i.test(process.env.JWT_SECRET ?? '');
+const SECRET = (!placeholder && process.env.JWT_SECRET) || crypto.randomBytes(32).toString('hex');
+if (!process.env.JWT_SECRET || placeholder) {
   console.warn('[flock] JWT_SECRET not set — using a random secret; sessions reset on restart.');
 }
 
 export const hashPassword = (pw) => bcrypt.hash(pw, 10);
 export const checkPassword = (pw, hash) => bcrypt.compare(pw, hash);
+// Compared when the username is unknown, so the answer takes as long as for a real account.
+export const NO_ACCOUNT_HASH = bcrypt.hashSync(crypto.randomBytes(16).toString('hex'), 10);
 /**
  * Short-lived signed file links: a <video> element can't send an Authorization header, so the app asks
  * for one of these (after the normal membership check) and the browser then streams with Range requests.

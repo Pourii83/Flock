@@ -936,9 +936,9 @@ export const setRole = (conversationId, userId, role) =>
 
 /**
  * After the owner leaves: the earliest admin (else earliest member) becomes owner.
- * Deletes the conversation when nobody is left. Returns the new owner's user row, if any.
+ * Deletes the conversation when nobody is left, and its files through `removeFile`. Returns the new owner's user row, if any.
  */
-export async function ensureOwner(conversationId) {
+export async function ensureOwner(conversationId, removeFile) {
   const owner = await one("SELECT 1 FROM members WHERE conversation_id = $1 AND role = 'owner'", [conversationId]);
   if (owner) return null;
   const next = await one(
@@ -947,7 +947,7 @@ export async function ensureOwner(conversationId) {
     [conversationId],
   );
   if (!next) {
-    await query('DELETE FROM conversations WHERE id = $1', [conversationId]);
+    for (const file of await deleteConversation(conversationId)) await removeFile(file);
     return null;
   }
   await setRole(conversationId, next.user_id, 'owner');

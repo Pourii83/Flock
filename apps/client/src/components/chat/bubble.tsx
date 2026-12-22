@@ -36,7 +36,8 @@ import { ReplyThumb, Row, bytesLabel, useMentions } from './shared';
  * bubble's own color. Drawn pointing right and mirrored for the other side (and for Persian).
  */
 function GLinkPreview({ body, ink }: { body: string; ink: string }) {
-  const url = body.match(/https:\/\/[^\s<>"')\]]+/i)?.[0]?.replace(/[.,!?;]+$/, '');
+  // [label](address): the preview is of the address, never of what the label says.
+  const url = body.replace(/\[[^\]\n]+\]\((https?:\/\/[^\s<>")]+)\)/gi, '$1').match(/https:\/\/[^\s<>"')\]]+/i)?.[0]?.replace(/[.,!?;]+$/, '');
   const [result, setResult] = useState<{ url: string; title: string; description?: string } | null>(null);
   useEffect(() => {
     if (!url) return;

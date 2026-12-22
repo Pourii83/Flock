@@ -40,7 +40,7 @@ const storage = multer.diskStorage({
 // The limits are the admin's current settings (size per file, files per message), read for every upload.
 const uploadMany = (req, res, done) => {
   const { maxUploadMb, maxUploadFiles } = getSettings();
-  multer({ storage, limits: { fileSize: maxUploadMb * 1024 * 1024, files: maxUploadFiles } }).fields([
+  multer({ storage, limits: { fileSize: maxUploadMb * 1024 * 1024, files: maxUploadFiles, fields: 20, fieldSize: 256 * 1024, parts: maxUploadFiles + 20 } }).fields([
     { name: 'file', maxCount: 1 },
     { name: 'files', maxCount: maxUploadFiles },
   ])(req, res, done);

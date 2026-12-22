@@ -5,6 +5,7 @@ import { isIP } from 'node:net';
 const cache = new Map();
 const excluded = /^(?:0|10|127|22[4-9]|23\d|24\d|25\d)\.|^(?:169\.254|192\.(?:0|88|168)|198\.(?:18|19|51)|203\.0|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])|172\.(?:1[6-9]|2\d|3[01]))\./;
 
+// Patterns stop at the next "<": a page made of unclosed tags must not keep the server busy.
 // Fetch only public HTTPS HTML. Pin the resolved address and never follow redirects.
 export async function preview(input) {
   if (typeof input !== 'string' || input.length > 2048) return null;
@@ -37,12 +38,12 @@ export async function preview(input) {
     req.on('error', reject);
   });
   const fields = {};
-  for (const [tag] of html.matchAll(/<meta\b[^>]{1,4096}>/gi)) {
+  for (const [tag] of html.matchAll(/<meta\b[^<>]{1,2048}>/gi)) {
     const key = tag.match(/\b(?:property|name)=["'](?:og:|twitter:)?(title|description)["']/i)?.[1]?.toLowerCase();
     const value = tag.match(/\bcontent=(["'])(.*?)\1/i)?.[2];
     if (key && value) fields[key] = value.slice(0, 300).replaceAll('&amp;', '&').replaceAll('&quot;', '"');
   }
-  fields.title ||= html.match(/<title[^>]*>([^<]{1,300})<\/title>/i)?.[1];
+  fields.title ||= html.match(/<title(?:\s[^<>]{0,200})?>([^<]{1,300})<\/title>/i)?.[1];
   const value = fields.title ? fields : null;
   if (cache.size >= 300) cache.delete(cache.keys().next().value);
   cache.set(url.href, { value, expires: Date.now() + 600000 });

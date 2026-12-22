@@ -72,17 +72,34 @@ export async function initPush() {
 export const pushPublicKey = () => publicKey;
 
 const ENDPOINT_RE = /^https:\/\/[^\s]{10,1000}$/;
+// The browsers' push services. The server posts to this address, so it can't be just any host.
+const PUSH_HOSTS = /^(fcm\.googleapis\.com|android\.googleapis\.com|(.+\.)?push\.services\.mozilla\.com|(.+\.)?notify\.windows\.com|(.+\.)?push\.apple\.com)$/;
+const MAX_SUBSCRIPTIONS = 10;
+function knownPushService(endpoint) {
+  try {
+    const url = new URL(endpoint);
+    return ENDPOINT_RE.test(endpoint) && !url.port && PUSH_HOSTS.test(url.hostname);
+  } catch {
+    return false;
+  }
+}
 
 export async function subscribe(userId, sub, { preview = true, lang = 'en' } = {}) {
   const endpoint = String(sub?.endpoint ?? '');
   const p256dh = String(sub?.keys?.p256dh ?? '');
   const auth = String(sub?.keys?.auth ?? '');
-  if (!ENDPOINT_RE.test(endpoint) || !p256dh || !auth || p256dh.length > 200 || auth.length > 100) throw new Error('Invalid push subscription');
+  if (!knownPushService(endpoint) || !p256dh || !auth || p256dh.length > 200 || auth.length > 100) throw new Error('Invalid push subscription');
   await query(
     `INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, preview, lang, created_at)
      VALUES ($1, $2, $3, $4, $5, $6, $7)
-     ON CONFLICT (endpoint) DO UPDATE SET user_id = $2, p256dh = $3, auth = $4, preview = $5, lang = $6`,
+     ON CONFLICT (endpoint) DO UPDATE SET user_id = $2, p256dh = $3, auth = $4, preview = $5, lang = $6, created_at = $7`,
     [endpoint, userId, p256dh, auth, !!preview, lang === 'fa' ? 'fa' : 'en', now()],
+  );
+  // The most recently used browsers are kept.
+  await query(
+    `DELETE FROM push_subscriptions WHERE user_id = $1 AND endpoint NOT IN
+       (SELECT endpoint FROM push_subscriptions WHERE user_id = $1 ORDER BY created_at DESC LIMIT ${MAX_SUBSCRIPTIONS})`,
+    [userId],
   );
 }
 
@@ -105,11 +122,11 @@ async function deliver(rows, build) {
           if (fcm && (await sendFcm(row.id, payload)) === 'gone') await query('DELETE FROM push_devices WHERE id = $1', [row.id]);
           return;
         }
-        if (!ready) return;
+        if (!ready || !knownPushService(row.endpoint)) return;
         await webpush.sendNotification(
           { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
           JSON.stringify(payload),
-          { TTL: 60 * 60, urgency: payload.kind === 'call' ? 'high' : 'normal', topic: payload.topic },
+          { TTL: 60 * 60, timeout: 15_000, urgency: payload.kind === 'call' ? 'high' : 'normal', topic: payload.topic },
         );
       } catch (error) {
         if (row.provider) return console.warn(`[flock] ${row.provider} push failed`, error?.message ?? error);
@@ -335,6 +352,17 @@ export async function registerDevice(userId, { provider, token, key, preview = t
     return { key: raw };
   }
   throw new Error('Unknown notification provider');
+}
+
+/** Every device of this account stops getting notifications (the password was changed). */
+export async function removeAllDevices(userId) {
+  await query('DELETE FROM push_subscriptions WHERE user_id = $1', [userId]);
+  const devices = await query('DELETE FROM push_devices WHERE user_id = $1 RETURNING id', [userId]);
+  for (const { id } of devices) {
+    streams.get(id)?.end();
+    streams.delete(id);
+    backlog.delete(id);
+  }
 }
 
 /** This device stops getting notifications (signed out, or switched to the other way). */

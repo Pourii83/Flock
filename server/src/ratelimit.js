@@ -23,6 +23,11 @@ export function createLimiter({ limit, windowMs }) {
       if (e) e.count += 1;
       else hits.set(key, { count: 1, resetAt: now + windowMs });
     },
+    /** Takes one hit back (an attempt counted in advance that turned out fine). */
+    undo(key, now = Date.now()) {
+      const e = entry(key, now);
+      if (e && e.count > 0) e.count -= 1;
+    },
     reset(key) {
       hits.delete(key);
     },
@@ -58,6 +63,8 @@ export const writesPerUser = createLimiter({ limit: envInt('WRITE_MAX_PER_MIN', 
 export const messagesPerUser = createLimiter({ limit: envInt('MESSAGE_MAX_PER_MIN', 60), windowMs: MINUTE });
 /** File uploads per account. */
 export const uploadsPerUser = createLimiter({ limit: envInt('UPLOAD_MAX_PER_HOUR', 200), windowMs: 60 * MINUTE });
+/** Link previews per account: each one makes the server fetch a page. */
+export const previewsPerUser = createLimiter({ limit: envInt('PREVIEW_MAX_PER_MIN', 60), windowMs: MINUTE });
 /** New meeting links per account. */
 export const roomsPerUser = createLimiter({ limit: envInt('ROOM_MAX_PER_HOUR', 30), windowMs: 60 * MINUTE });
 /** ICE/TURN credential requests per account or meeting guest. */

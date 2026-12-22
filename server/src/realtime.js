@@ -12,8 +12,11 @@ const RING_TIMEOUT_MS = 35_000;
  */
 const RECONNECT_GRACE_MS = 15_000;
 
+/** Socket events one connection may send in ten seconds. */
+const EVENTS_PER_10S = 1000;
+
 export function createRealtime(httpServer, corsOrigin) {
-  const io = new Server(httpServer, { cors: { origin: corsOrigin } });
+  const io = new Server(httpServer, { cors: { origin: corsOrigin }, maxHttpBufferSize: 256 * 1024 });
   const userRoom = (id) => `user:${id}`;
 
   /**
@@ -172,6 +175,18 @@ export function createRealtime(httpServer, corsOrigin) {
       if (presence.connect(me)) broadcastPresence(me, true).catch(console.error);
     }
 
+    // A busy call sends bursts of signals; a script that floods the server is cut short.
+    let events = 0;
+    let windowEnds = 0;
+    socket.use((_packet, next) => {
+      const now = Date.now();
+      if (now > windowEnds) {
+        windowEnds = now + 10_000;
+        events = 0;
+      }
+      if (++events <= EVENTS_PER_10S) next();
+    });
+
     const guard = (handler) => async (payload, ack) => {
       try {
         const result = await handler(payload || {});
@@ -311,7 +326,7 @@ export function createRealtime(httpServer, corsOrigin) {
         const c = live.get(callId);
         if (!c?.isGroup || c.participants.get(me) !== socket.id) throw new Error('not in this group call');
         const groupMembers = new Set(await repo.memberIds(c.conversationId));
-        const candidates = (await repo.getPublicUsers(Array.isArray(userIds) ? userIds : [])).filter(
+        const candidates = (await repo.getPublicUsers(Array.isArray(userIds) ? userIds.slice(0, 20) : [])).filter(
           (target) => target.id !== me && !groupMembers.has(target.id) && !c.participants.has(target.id) && !c.invited.has(target.id),
         );
         // Nobody is invited across a block, either way round.

@@ -54,12 +54,22 @@ async function attachmentBlob(url: string) {
   return response.blob();
 }
 
+/**
+ * A blob URL runs with this app's origin, so a page or SVG someone sent could read the session from
+ * it. Only types that can't run script keep theirs; the rest open as plain text.
+ */
+const tabSafe = (blob: Blob) => {
+  const type = blob.type.split(';')[0]!.trim().toLowerCase();
+  if (/^(image\/(png|jpeg|webp|gif|avif|bmp)|video\/[\w.-]+|audio\/[\w.-]+|application\/pdf)$/.test(type)) return new Blob([blob], { type });
+  return new Blob([blob], { type: 'text/plain;charset=utf-8' });
+};
+
 /** Web: opens the attachment in a new browser tab. */
 export async function openAttachmentInTab(url: string) {
   // Open the tab synchronously (inside the click) so the popup blocker lets it through.
   const tab = window.open('', '_blank');
   try {
-    const objectUrl = URL.createObjectURL(await attachmentBlob(url));
+    const objectUrl = URL.createObjectURL(tabSafe(await attachmentBlob(url)));
     if (tab) tab.location.href = objectUrl;
     else window.open(objectUrl, '_blank');
     setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);

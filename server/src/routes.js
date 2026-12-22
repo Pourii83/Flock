@@ -1,8 +1,8 @@
-import { preview } from './G-link-preview.js';
+import { preview } from './link-preview.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { allow, icePerIdentity, loginFailsPerIp, loginFailsPerUser, messagesPerUser, registerPerIp, rejectIfBlocked, roomsPerUser, SLOW_DOWN, throttle, uploadsPerUser, writesPerUser } from './ratelimit.js';
-import { checkPassword, hashPassword, requireAuth, revokeSessions, signFileLink, signGuestToken, signToken, verifyFileLink, verifyGuestToken, verifySession } from './auth.js';
+import { allow, icePerIdentity, loginFailsPerIp, loginFailsPerUser, messagesPerUser, previewsPerUser, registerPerIp, rejectIfBlocked, roomsPerUser, SLOW_DOWN, throttle, uploadsPerUser, writesPerUser } from './ratelimit.js';
+import { checkPassword, hashPassword, NO_ACCOUNT_HASH, requireAuth, revokeSessions, signFileLink, signGuestToken, signToken, verifyFileLink, verifyGuestToken, verifySession } from './auth.js';
 import { deleteAvatar, saveAvatar } from './avatars.js';
 import { copyStoredFile, decodeFilename, deleteStoredFile, receiveFile, safeMimeType, storedFilePath } from './files.js';
 import { getSettings, MAIN_REPO_URL, updateSettings } from './settings.js';
@@ -69,13 +69,17 @@ export function createRouter(realtime) {
     // Blocked before checking the password, so a locked-out guesser learns nothing.
     const wait = Math.max(loginFailsPerUser.blockedFor(account), loginFailsPerIp.blockedFor(req.ip));
     if (rejectIfBlocked(res, wait)) return;
+    // Counted before the check and taken back on success: guesses sent all at once would otherwise
+    // pass together, before the first failure is known.
+    loginFailsPerUser.hit(account);
+    loginFailsPerIp.hit(req.ip);
     const user = await repo.getUserByUsername(String(username));
-    if (!user || !(await checkPassword(String(password), user.password_hash))) {
-      loginFailsPerUser.hit(account);
-      loginFailsPerIp.hit(req.ip);
+    const right = await checkPassword(String(password), user?.password_hash ?? NO_ACCOUNT_HASH);
+    if (!user || !right) {
       return res.status(401).json({ error: 'Wrong username or password' });
     }
     loginFailsPerUser.reset(account);
+    loginFailsPerIp.undo(req.ip);
     res.json({ token: signToken(user.id), user: repo.selfUser(user) });
   });
 
@@ -183,6 +187,8 @@ export function createRouter(realtime) {
     // Every other device (and any stolen token) is signed out; this one continues with a fresh token.
     await revokeSessions(req.userId);
     realtime.signOutDevices(req.userId);
+    // Their notifications stop too; this device registers again with its fresh session.
+    await push.removeAllDevices(req.userId);
     res.json({ user: repo.selfUser(updated), token: signToken(req.userId) });
   });
 
@@ -336,7 +342,7 @@ export function createRouter(realtime) {
     res.json(user);
   });
 
-  r.post('/link-preview', async (req, res) => {
+  r.post('/link-preview', throttle(previewsPerUser), async (req, res) => {
     try { res.json(await preview(req.body?.url)); }
     catch { res.json(null); }
   });
@@ -454,6 +460,8 @@ export function createRouter(realtime) {
     const { id, created } = await repo.getOrCreateSaved(req.userId);
     if (created) await realtime.notifyConversation(id);
     const sender = await repo.getUserRow(src.sender_id);
+    // A copied file takes disk space like an uploaded one.
+    if (src.kind === 'file' && !allow(uploadsPerUser, req.userId, res)) return;
     const copied = await copyMessageAttachments(src);
     if (!copied) return res.status(410).json({ error: 'File expired' });
     try {
@@ -531,6 +539,7 @@ export function createRouter(realtime) {
     if (await postingBlocked(targetId, req.userId)) return res.status(403).json({ error: CHANNEL_READ_ONLY });
     if (await repo.directBlocked(targetId, req.userId)) return res.status(403).json({ error: await blockedError(targetId, req.userId) });
     if (srcConv?.secret || targetConv.secret) return res.status(400).json({ error: 'Forwarding is not available in secret chats' });
+    if (src.kind === 'file' && !allow(uploadsPerUser, req.userId, res)) return;
     const copied = await copyMessageAttachments(src);
     if (!copied) return res.status(410).json({ error: 'File expired' });
     const sender = await repo.getUserRow(src.sender_id);
@@ -668,7 +677,7 @@ export function createRouter(realtime) {
     if (await repo.getConversationRow(conv.id)) {
       await systemMessage(conv.id, req.userId, { e: 'left' });
       if (role === 'owner') {
-        const owner = await repo.ensureOwner(conv.id);
+        const owner = await repo.ensureOwner(conv.id, deleteStoredFile);
         if (owner) await systemMessage(conv.id, owner.id, { e: 'owner' });
       }
       await realtime.notifyConversation(conv.id);
@@ -1064,7 +1073,7 @@ export function createRouter(realtime) {
     if (stillExists) {
       await systemMessage(req.group.id, req.userId, leaving ? { e: 'left' } : { e: 'removed', targets: [target?.display_name ?? ''] });
       if (targetRole === 'owner') {
-        const owner = await repo.ensureOwner(req.group.id);
+        const owner = await repo.ensureOwner(req.group.id, deleteStoredFile);
         if (owner) await systemMessage(req.group.id, owner.id, { e: 'owner' });
       }
       await realtime.notifyConversation(req.group.id);
