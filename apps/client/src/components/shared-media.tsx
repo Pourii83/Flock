@@ -67,8 +67,9 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
     requestJump(conversation.id, messageId);
   };
   // Always three columns: the tile size comes from the grid's own width (the panel can be resized).
+  // One pixel to spare: the measured width is rounded, and a row too wide by a fraction wraps.
   const [gridWidth, setGridWidth] = useState(0);
-  const tile = gridWidth ? Math.floor((gridWidth - 8) / 3) : 0;
+  const tile = gridWidth ? Math.floor((gridWidth - 9) / 3) : 0;
   const id = conversation.id;
   const lastMessage = conversation.lastMessage?.id;
 

@@ -84,6 +84,9 @@ export function ConversationInfo({ conversationId, onClose }: { conversationId: 
   const { user } = useAuth();
   const { startCall } = useCalls();
   const [viewingAvatar, setViewingAvatar] = useState<ViewerMedia | null>(null);
+  // Computers: room for the scrollbar is always kept (10px, index.html). When it came and went, the media
+  // grid changed with it, which brought it back, and the panel kept jumping (Flock Issues).
+  const bar = useIsWide() && Platform.OS === 'web';
   if (!conversation) return null;
   const peer = conversation.type === 'direct' ? conversation.members.find((m) => m.id !== user?.id) : undefined;
   const isChannel = conversation.type === 'channel';
@@ -96,7 +99,9 @@ export function ConversationInfo({ conversationId, onClose }: { conversationId: 
         <T variant="headlineSm">{conversation.isSaved ? t('Saved Messages') : peer ? t('Contact Info') : isChannel ? t('Channel Info') : t('Group Info')}</T>
         <IconButton name="x" label={t('Close panel')} onPress={onClose} />
       </View>
-      <ScrollView contentContainerStyle={{ padding: 20, paddingTop: 4, gap: 24 }}>
+      <ScrollView
+        style={bar ? ({ scrollbarGutter: 'stable' } as object) : undefined}
+        contentContainerStyle={{ padding: 20, paddingTop: 4, paddingEnd: bar ? 10 : 20, gap: 24 }}>
         {isGroup ? (
           <GroupHeader
             conversation={conversation}

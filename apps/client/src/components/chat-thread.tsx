@@ -1047,7 +1047,7 @@ export function ChatThread({
       )}
       {/* Telegram's floating bars: a soft shade behind them. Selecting keeps it; it belongs to the edge. */}
       {floatHeader && <EdgeShade edge="top" />}
-      {flat && floatDock && !searching && <EdgeShade edge="bottom" />}
+      {flat && floatDock && !searching && <EdgeShade edge="bottom" sides={desktop} />}
       {/* Liquid Glass on the web: the composer floats over the thread, so messages scroll on under its
           glass (user request, like Telegram). Native keeps it in the flow, where the keyboard moves it. */}
       <View

@@ -763,6 +763,8 @@ export function floatingPane(
     return {
       borderRadius: radius.xl,
       overflow: 'hidden',
+      // Over the conversation, whose soft edge (EdgeShade) runs on underneath.
+      zIndex: 1,
       ...(edges.start ? { marginStart: GLASS_GAP } : {}),
       ...(edges.top ? { marginTop: GLASS_GAP } : {}),
       ...(edges.end ? { marginEnd: GLASS_GAP } : {}),
