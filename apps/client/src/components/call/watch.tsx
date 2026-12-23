@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Linking, Platform, TextInput, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 
@@ -100,6 +100,8 @@ function MediaBody({
   canSeek,
   canMute,
   controlMedia,
+  full,
+  onToggleFull,
 }: {
   media: CallMedia;
   owner: boolean;
@@ -107,6 +109,9 @@ function MediaBody({
   canSeek: boolean;
   canMute: boolean;
   controlMedia: (action: 'play' | 'pause' | 'seek' | 'mute' | 'unmute' | 'sync', value?: number) => void;
+  /** The player fills the screen, its controls under the picture. */
+  full: boolean;
+  onToggleFull: () => void;
 }) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const elRef = useRef<HTMLVideoElement | HTMLAudioElement | null>(null);
@@ -364,9 +369,9 @@ function MediaBody({
   const controlButton = (enabled: boolean) => ({ padding: 7, borderRadius: 12, backgroundColor: colors.surfaceHigh, opacity: enabled ? 1 : 0.45 });
 
   return (
-    <View>
+    <View style={full ? { flex: 1 } : null}>
       {media.kind === 'youtube' ? (
-        <View style={{ marginHorizontal: 10, borderRadius: radius.lg, overflow: 'hidden', backgroundColor: '#000' }}>
+        <View style={[{ overflow: 'hidden', backgroundColor: '#000' }, full ? { flex: 1 } : { marginHorizontal: 10, borderRadius: radius.lg }]}>
           <iframe
             ref={iframeRef}
             title={media.title || t('YouTube')}
@@ -375,11 +380,11 @@ function MediaBody({
             // YouTube refuses to play for a page that hides where it is embedded.
             referrerPolicy="strict-origin-when-cross-origin"
             onLoad={() => setReady(true)}
-            style={{ width: '100%', aspectRatio: '16 / 9', border: 'none', display: 'block', backgroundColor: '#000' }}
+            style={{ width: '100%', ...(full ? { height: '100%' } : { aspectRatio: '16 / 9' }), border: 'none', display: 'block', backgroundColor: '#000' }}
           />
         </View>
       ) : (
-        <View style={{ paddingHorizontal: 10 }}>
+        <View style={full ? { flex: 1, minHeight: 0 } : { paddingHorizontal: 10 }}>
           {media.kind === 'audio' ? (
             <audio ref={elRef as any} src={media.url} preload="auto" style={{ width: '100%', height: 0, display: 'block' }} />
           ) : (
@@ -390,10 +395,8 @@ function MediaBody({
               preload="auto"
               style={{
                 width: '100%',
-                aspectRatio: '16 / 9',
-                maxHeight: '46vh',
+                ...(full ? { height: '100%' } : { aspectRatio: '16 / 9', maxHeight: '46vh', borderRadius: radius.lg }),
                 backgroundColor: '#000',
-                borderRadius: radius.lg,
                 display: 'block',
                 objectFit: 'contain',
               }}
@@ -403,7 +406,7 @@ function MediaBody({
       )}
 
       {blocked && media.playing && (
-        <View style={{ position: 'absolute', inset: 0, marginHorizontal: 10, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: radius.lg }}>
+        <View style={{ position: 'absolute', inset: 0, marginHorizontal: full ? 0 : 10, alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(0,0,0,0.55)', borderRadius: full ? 0 : radius.lg }}>
           <Button title={t('Tap to play')} size="sm" icon="play" onPress={tapToPlay} />
         </View>
       )}
@@ -446,6 +449,16 @@ function MediaBody({
             <Icon name={media.muted ? 'volume-x' : 'volume-2'} size={16} color={canMute ? colors.text : colors.textDim} />
           </Pressable>
         </Tooltip>
+        {media.kind !== 'audio' && (
+          <Tooltip label={full ? t('Exit full screen') : t('Full screen')}>
+            <Pressable
+              onPress={onToggleFull}
+              accessibilityLabel={full ? t('Exit full screen') : t('Full screen')}
+              style={({ pressed, hovered }: any) => [controlButton(true), pressed || hovered ? { backgroundColor: colors.surfaceHighest } : null]}>
+              <Icon name={full ? 'minimize' : 'maximize'} size={16} color={colors.text} />
+            </Pressable>
+          </Tooltip>
+        )}
       </View>
     </View>
   );
@@ -458,6 +471,28 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
   // Like a screen share, a new link arrives as its controls only. The player opens when someone asks
   // for it, not by itself in the middle of the call stage.
   const [openedFor, setOpenedFor] = useState<string | null>(null);
+  // Full screen takes the whole card, not the bare player, so the shared controls stay the only ones.
+  // Where the browser has no full screen for a page (iPhone, the Windows app) it fills the window.
+  const [fullFor, setFullFor] = useState<string | null>(null);
+  const root = useRef<ComponentRef<typeof View>>(null);
+  const full = !!media && fullFor === media.id && openedFor === media.id;
+  useEffect(() => {
+    if (!isWeb || !full) return;
+    const node = root.current as unknown as HTMLElement | null;
+    const onChange = () => {
+      if (!document.fullscreenElement) setFullFor(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.fullscreenElement) setFullFor(null);
+    };
+    document.addEventListener('fullscreenchange', onChange);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('fullscreenchange', onChange);
+      window.removeEventListener('keydown', onKey);
+      if (node && document.fullscreenElement === node) document.exitFullscreen().catch(() => {});
+    };
+  }, [full]);
   if (!media) return null;
   // Collapsed until someone opens it, and again for the next link that arrives.
   const collapsed = openedFor !== media.id;
@@ -467,9 +502,23 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
   const canMute = owner || media.permissions.mute;
   const heading =
     media.title || (media.kind === 'youtube' ? 'YouTube' : media.kind === 'video' ? t('Video') : media.kind === 'audio' ? t('Audio') : t('Shared link'));
+  const toggleFull = () => {
+    if (full) return setFullFor(null);
+    setFullFor(media.id);
+    // Asked for within the press, or the browser refuses.
+    (root.current as unknown as HTMLElement | null)?.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {});
+  };
   const setPermission = (permission: keyof CallMediaPermissions, allowed: boolean) => setMediaPermission(permission, allowed);
   return (
-    <View pointerEvents="box-none" style={{ position: 'absolute', top, start: 12, end: endInset + 12, alignItems: 'center', zIndex: 15 }}>
+    <View
+      ref={root}
+      pointerEvents="box-none"
+      style={[
+        { position: 'absolute', alignItems: 'center' },
+        full
+          ? { top: 0, bottom: 0, start: 0, end: 0, zIndex: 60, backgroundColor: '#000' }
+          : { top, start: 12, end: endInset + 12, zIndex: 15 },
+      ]}>
       <View
         style={[
           {
@@ -483,7 +532,10 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
             ...material('float'),
           },
           isWeb ? ({ boxShadow: '0 14px 38px rgba(0,0,0,0.42)' } as object) : null,
+          full && { flex: 1, maxWidth: '100%', borderRadius: 0, borderWidth: 0 },
+          full && ({ padding: 'env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)' } as object),
         ]}>
+        {!full && (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8 }}>
           <View style={{ width: 30, height: 30, borderRadius: 10, backgroundColor: colors.amberTint, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name={kindIcon(media.kind)} size={16} color={colors.amberText} />
@@ -528,8 +580,9 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
             </Tooltip>
           )}
         </View>
-        {!collapsed && <MediaBody key={media.id} media={media} owner={owner} canPlay={canPlay} canSeek={canSeek} canMute={canMute} controlMedia={controlMedia} />}
-        {media.kind !== 'link' && (
+        )}
+        {!collapsed && <MediaBody key={media.id} media={media} owner={owner} canPlay={canPlay} canSeek={canSeek} canMute={canMute} controlMedia={controlMedia} full={full} onToggleFull={toggleFull} />}
+        {media.kind !== 'link' && !full && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: collapsed ? 4 : 0, paddingBottom: 10 }}>
             {owner ? (
               <>

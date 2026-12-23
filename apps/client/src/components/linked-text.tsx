@@ -112,7 +112,7 @@ export function LinkedText({
           accessibilityHint={part.href}
           onPress={() => openUrl(part.href ?? part.text)}
           accessibilityRole="link"
-          {...(Platform.OS === 'web' ? ({ dataSet: { flockLink: '1' } } as object) : {})}
+          {...(Platform.OS === 'web' ? ({ dataSet: { flockLink: part.href ? 'label' : '1' } } as object) : {})}
           style={[
             { color: linkColor ?? colors.amberText, ...(Platform.OS === 'web' ? null : { textDecorationLine: 'underline' as const }) },
             Platform.OS === 'web' ? ({ cursor: 'pointer' } as object) : null,

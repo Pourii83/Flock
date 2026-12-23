@@ -106,7 +106,9 @@ export function systemText(body: string): string {
 export function plainPreview(body: string | null | undefined): string {
   const unfenced = (body ?? '')
     .replace(/```(?:[A-Za-z0-9+#._-]{1,20}\n)?([\s\S]*?)```/g, (_, code: string) => ` ${code.trim()} `)
-    .replace(/```/g, '');
+    .replace(/```/g, '')
+    // [label](address) reads as its label.
+    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s<>")]+\)/gi, '$1');
   // **bold** and the other formatting marks go too; a spoiler stays hidden.
   return stripInline(unfenced).replace(/\s+/g, ' ').trim();
 }

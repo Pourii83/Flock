@@ -38,6 +38,8 @@ function stripInline(source) {
 export function plainPreview(body) {
   const unfenced = String(body ?? '')
     .replace(/```(?:[A-Za-z0-9+#._-]{1,20}\n)?([\s\S]*?)```/g, (_, code) => ` ${code.trim()} `)
-    .replace(/```/g, '');
+    .replace(/```/g, '')
+    // [label](address) reads as its label.
+    .replace(/\[([^\]\n]+)\]\(https?:\/\/[^\s<>")]+\)/gi, '$1');
   return stripInline(unfenced).replace(/\s+/g, ' ').trim();
 }

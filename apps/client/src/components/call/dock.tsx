@@ -102,30 +102,6 @@ export function DockTile({ label, on, danger, children }: { label: string; on?: 
   );
 }
 
-/** A labelled pill on the phone dock's second row (raise hand, share screen, flip). */
-export function DockPill({ icon, hand, label, active, onPress }: { icon?: IconName; hand?: boolean; label: string; active?: boolean; onPress: () => void }) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      onPress={onPress}
-      style={({ pressed }) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: 7,
-        height: 38,
-        paddingHorizontal: 14,
-        borderRadius: radius.pill,
-        backgroundColor: active ? colors.amberGlow : pressed ? colors.surfaceHighest : colors.surfaceHigh,
-      })}>
-      {hand ? <HandIcon size={16} color={active ? colors.amberText : colors.text} /> : <Icon name={icon as IconName} size={16} color={active ? colors.amberText : colors.text} />}
-      <T variant="label" color={active ? colors.amberText : colors.text} numberOfLines={1}>
-        {label}
-      </T>
-    </Pressable>
-  );
-}
-
 export function DockButton({
   icon,
   hand,

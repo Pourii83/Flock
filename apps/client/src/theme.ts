@@ -59,7 +59,7 @@ const dark = {
   amberSoftInk: '#8A5A00',
   /** Times and secondary lines on your own bubbles. */
   amberSoftMuted: '#72521B',
-  amberSoftLink: '#5A3A00',
+  amberSoftLink: '#0847B0',
   /** Fills and tracks drawn on your own bubbles (quote box, play button, waveform rest). */
   amberSoftFill: 'rgba(61, 38, 0, 0.10)',
   amberSoftFillStrong: 'rgba(61, 38, 0, 0.14)',
@@ -119,7 +119,7 @@ const light: Palette = {
   onAmberSoft: '#3D2600',
   amberSoftInk: '#8A5A00',
   amberSoftMuted: '#72521B',
-  amberSoftLink: '#5A3A00',
+  amberSoftLink: '#0847B0',
   amberSoftFill: 'rgba(61, 38, 0, 0.10)',
   amberSoftFillStrong: 'rgba(61, 38, 0, 0.14)',
   amberSoftTrack: 'rgba(61, 38, 0, 0.32)',
@@ -373,7 +373,7 @@ const TELEGRAM: Record<ThemeMode, Partial<Palette>> = {
     onAmberSoft: '#FFFFFF',
     amberSoftInk: '#FFFFFF',
     amberSoftMuted: 'rgba(255, 255, 255, 0.7)',
-    amberSoftLink: '#FFFFFF',
+    amberSoftLink: '#B5E0FF',
     amberSoftFill: 'rgba(255, 255, 255, 0.14)',
     amberSoftFillStrong: 'rgba(255, 255, 255, 0.2)',
     amberSoftTrack: 'rgba(255, 255, 255, 0.35)',
@@ -949,11 +949,17 @@ function applyAccentTokens() {
   p.onAmberSoft = ink;
   p.amberSoftInk = mix(accent, '#000000', 0.5);
   p.amberSoftMuted = mix(accent, '#000000', 0.58);
-  p.amberSoftLink = mix(accent, '#000000', 0.68);
+  p.amberSoftLink = OWN_LINK.onPale;
   p.amberSoftFill = alpha(ink, 0.1);
   p.amberSoftFillStrong = alpha(ink, 0.14);
   p.amberSoftTrack = alpha(ink, 0.32);
 }
+
+/**
+ * Links inside my own bubbles, on a pale or a deep fill. A shade of the accent was too close to the
+ * text around it to be told apart (Flock Issues), so it is a blue of its own.
+ */
+const OWN_LINK = { onPale: '#0847B0', onDeep: '#B5E0FF' };
 
 function paintColors() {
   Object.assign(colors, PALETTES[mode]);
@@ -979,7 +985,7 @@ function paintColors() {
         colors.onAmberSoft = ink;
         colors.amberSoftInk = ink;
         colors.amberSoftMuted = alpha(ink === '#FFFFFF' ? '#FFFFFF' : '#1A1205', 0.72);
-        colors.amberSoftLink = ink;
+        colors.amberSoftLink = ink === '#FFFFFF' ? OWN_LINK.onDeep : OWN_LINK.onPale;
         colors.amberSoftFill = alpha(ink === '#FFFFFF' ? '#FFFFFF' : '#1A1205', 0.14);
         colors.amberSoftFillStrong = alpha(ink === '#FFFFFF' ? '#FFFFFF' : '#1A1205', 0.2);
         colors.amberSoftTrack = alpha(ink === '#FFFFFF' ? '#FFFFFF' : '#1A1205', 0.35);
@@ -990,7 +996,7 @@ function paintColors() {
         colors.onAmberSoft = ink;
         colors.amberSoftInk = mix(tgAccent, '#000000', 0.48);
         colors.amberSoftMuted = mix(tgAccent, '#000000', 0.52);
-        colors.amberSoftLink = mix(tgAccent, '#000000', 0.65);
+        colors.amberSoftLink = OWN_LINK.onPale;
         colors.amberSoftFill = alpha(ink, 0.1);
         colors.amberSoftFillStrong = alpha(ink, 0.16);
         colors.amberSoftTrack = alpha(ink, 0.34);
@@ -1192,7 +1198,9 @@ export function applyTheme(next: ThemeMode) {
       [data-hdrag='grabbing'], [data-hdrag='grabbing'] * { cursor: grabbing !important; }
       /* A link is tinted like other messengers and only underlines while the pointer is on it. */
       [data-flock-link] { text-decoration: none !important; }
-      [data-flock-link]:hover { text-decoration: underline !important; }
+      /* A label hides that it is a link, so it keeps a faint line, full under the pointer (Flock Issues). */
+      [data-flock-link='label'] { text-decoration: underline !important; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent) !important; text-underline-offset: 3px; }
+      [data-flock-link]:hover { text-decoration: underline !important; text-decoration-color: currentColor !important; }
       @keyframes flock-fade { from { opacity: 0; } to { opacity: 1; } }
       @keyframes flock-pop { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
       @keyframes flock-appear { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }

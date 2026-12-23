@@ -369,19 +369,6 @@ export function ChatThread({
   const rowsRef = useRef(rows);
   const messagesRef = useRef(messages);
   useEffect(() => {
-    if (!menu || Platform.OS !== 'web') return;
-    const switchMessage = (event: MouseEvent) => {
-      event.preventDefault();
-      const row = document.elementsFromPoint(event.clientX, event.clientY).find((el) => el.hasAttribute('data-message-id'));
-      const message = messagesRef.current.find((m) => m.id === row?.getAttribute('data-message-id'));
-      if (!message || message.pending || message.kind === 'system') return;
-      event.stopPropagation();
-      setMenu({ message, point: { x: event.clientX, y: event.clientY } });
-    };
-    document.addEventListener('contextmenu', switchMessage, true);
-    return () => document.removeEventListener('contextmenu', switchMessage, true);
-  }, [menu]);
-  useEffect(() => {
     rowsRef.current = rows;
     messagesRef.current = messages;
   });

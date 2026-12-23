@@ -27,7 +27,7 @@ import { MiniCall, PipCall } from './call/mini';
 import { RingingCall } from './call/ringing';
 import { ChatToasts, MediaBlockedCard } from './call/notices';
 import { AudioDevicePanel, CallInvitePanel, CallQualityPanel, CameraPanel, MicPanel, MoreSheet, ReactionsPopover } from './call/popovers';
-import { CameraButton, DockButton, DockPill, DockTile, MicButton, OutputButton } from './call/dock';
+import { CameraButton, DockButton, DockTile, MicButton, OutputButton } from './call/dock';
 import { FloatingReaction, ScreenStage, SelfView, TileGrid } from './call/stage';
 import { WatchCard, WatchSharePanel } from './call/watch';
 
@@ -263,10 +263,11 @@ function ActiveCall() {
         ? t('You raised your hand')
         : t('{name} raised a hand', { name: call.remotes.find((r) => call.raisedBy.includes(r.userId))?.user?.displayName ?? t('Someone') });
   // Phones (Stitch "Call Controls & Options"): the dock holds mic, speaker, camera, chat and hang-up,
-  // with raise hand and screen sharing on its second row; everything else is behind "More", whose
+  // in one row; raise hand, screen sharing and everything else are behind "More" (Flock Issues), whose
   // sheet opens with a row of quick reactions.
   const moreItems: MenuItem[] = [
-    // Phones keep screen sharing here instead of on the dock.
+    // Phones keep raise hand and screen sharing here instead of on the dock.
+    ...(!wide && call.isGroup ? [{ hand: true, label: call.raised ? t('Lower hand') : t('Raise hand'), active: call.raised, onPress: toggleRaiseHand }] : []),
     ...(!wide
       ? [{ icon: 'monitor' as const, label: call.sharingScreen ? t('Stop sharing') : t('Share screen'), active: call.sharingScreen, onPress: () => void toggleScreenShare() }]
       : []),
@@ -512,11 +513,6 @@ function ActiveCall() {
                 </DockTile>
               </View>
               {/* Flip lives only on my own picture (the self view or my tile), never in the dock (Flock Issues). */}
-              {call.isGroup && (
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                  <DockPill hand label={call.raised ? t('Lower hand') : t('Raise hand')} active={call.raised} onPress={toggleRaiseHand} />
-                </View>
-              )}
             </View>
           ) : (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: wide ? 14 : 8, maxWidth: '100%' }}>

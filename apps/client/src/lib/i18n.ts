@@ -720,6 +720,8 @@ const fa: Record<string, string> = {
   'Watch': 'تماشا',
   'Show player': 'نمایش پخش‌کننده',
   'Minimize player': 'کوچک کردن پخش‌کننده',
+  'Full screen': 'تمام‌صفحه',
+  'Exit full screen': 'خروج از تمام‌صفحه',
   'Others can:': 'دیگران می‌توانند:',
   'Play/pause': 'پخش/توقف',
   'Play': 'پخش',

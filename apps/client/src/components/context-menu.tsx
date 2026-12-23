@@ -1,8 +1,8 @@
 // App-styled context menu used for message long-press/right-click and sidebar chat menus.
 // Positions itself at the press point, clamped to the window, and closes on a scrim press.
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import Svg, { Path } from 'react-native-svg';
-import { Modal, View, useWindowDimensions } from 'react-native';
+import { Modal, Platform, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '@/components/pressable';
 
 import { colors, floatSurface, hoverFill, LIQUID_EASE, liquidFull, liquidWeb, material, nestedRadius, radius } from '@/theme';
@@ -56,6 +56,38 @@ export function ContextMenu({
   const [hover, setHover] = useState(false);
   const [lensY, setLensY] = useState(0);
   const leave = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Web: a right click elsewhere while the menu is open closes it and acts on what lies underneath
+  // (another chat, a message), instead of the browser's own menu opening over the scrim (Flock Issues).
+  const panel = useRef<ComponentRef<typeof View>>(null);
+  const close = useRef(onClose);
+  useEffect(() => {
+    close.current = onClose;
+  });
+  const open = !!point;
+  useEffect(() => {
+    if (!open || Platform.OS !== 'web') return;
+    const onContextMenu = (event: MouseEvent) => {
+      if (!event.isTrusted) return; // the one passed on below
+      event.preventDefault();
+      event.stopPropagation();
+      const box = panel.current as unknown as HTMLElement | null;
+      // A phone reports the long press that opened this menu as a right click too: that one is over.
+      if (!box || box.contains(event.target as Node) || (event as PointerEvent).pointerType === 'touch') return;
+      const { clientX, clientY } = event;
+      close.current();
+      let tries = 0;
+      const passOn = () => {
+        // The scrim is gone a moment after the state change; until then it would only hit itself.
+        if (box.isConnected && ++tries < 20) return void setTimeout(passOn, 16);
+        document
+          .elementFromPoint(clientX, clientY)
+          ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, view: window, button: 2, clientX, clientY }));
+      };
+      setTimeout(passOn, 0);
+    };
+    document.addEventListener('contextmenu', onContextMenu, true);
+    return () => document.removeEventListener('contextmenu', onContextMenu, true);
+  }, [open]);
   if (!point) return null;
 
   const menuH = 10 + (title ? 28 : 0) + items.length * ROW_H + (emoji?.length ? 50 : 0);
@@ -67,6 +99,7 @@ export function ContextMenu({
       <View style={{ flex: 1 }}>
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel={t('Close')} />
         <View
+          ref={panel}
           style={{
             position: 'absolute',
             left: x,
