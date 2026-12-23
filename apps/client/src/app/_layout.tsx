@@ -223,7 +223,7 @@ export default function RootLayout() {
   useEffect(() => {
     Promise.all([loadLang(), loadNoisePreference(), loadTheme(), loadChatPrefs()]).finally(() => setLangReady(true));
   }, []);
-  // The middle button scrolls only while held, not the browser's sticky autoscroll (Flock Issues).
+  // Middle-click scrolling like the browser's own, also in a chat's upside-down list (Flock Issues).
   useEffect(() => (Platform.OS === 'web' ? installMiddleScroll() : undefined), []);
   // Prevent browser ghost-dragging of <img> elements (avatars, chat photos, shared media).
   useEffect(() => {

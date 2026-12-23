@@ -311,78 +311,6 @@ export function ChatThread({
     });
   }, [conversationId, glideTo]);
 
-  // Desktop web: FlatList inverted uses scaleY(-1), which reverses browser middle-click autoscroll;
-  // handle middle-click drag here so pulling up scrolls up and pulling down scrolls down naturally.
-  useEffect(() => {
-    if (Platform.OS !== 'web' || !desktop || typeof window === 'undefined' || typeof document === 'undefined') return;
-    let active: { scroller: HTMLElement; originY: number; curY: number; moved: boolean; raf: number; layer: HTMLDivElement } | null = null;
-    // While it scrolls, a layer over the whole window carries the scroll cursor (on body alone, the
-    // bubbles' and links' own cursors won over it) and the round mark where the press began, like the
-    // browser's own middle-click scrolling.
-    const MARK =
-      '<svg width="28" height="28" viewBox="0 0 28 28" xmlns="http://www.w3.org/2000/svg"><circle cx="14" cy="14" r="12.5" fill="rgba(255,255,255,0.92)" stroke="rgba(0,0,0,0.55)"/><path d="M14 5l4 5h-8zM14 23l-4-5h8z" fill="#222"/><circle cx="14" cy="14" r="1.6" fill="#222"/></svg>';
-    const stop = () => {
-      if (!active) return;
-      cancelAnimationFrame(active.raf);
-      active.layer.remove();
-      active = null;
-    };
-    const tick = () => {
-      if (!active) return;
-      const dy = active.curY - active.originY;
-      if (Math.abs(dy) > 8) {
-        active.scroller.scrollTop -= dy * 0.22;
-      }
-      active.layer.style.cursor = dy > 8 ? 's-resize' : dy < -8 ? 'n-resize' : 'ns-resize';
-      active.raf = requestAnimationFrame(tick);
-    };
-    const onMouseDown = (e: MouseEvent) => {
-      if (active) {
-        e.preventDefault();
-        stop();
-        return;
-      }
-      if (e.button !== 1) return;
-      const scroller = (e.target as HTMLElement | null)?.closest?.('[data-chat-scroll]') as HTMLElement | null;
-      if (!scroller) return;
-      e.preventDefault();
-      const layer = document.createElement('div');
-      layer.setAttribute('aria-hidden', 'true');
-      layer.style.cssText = 'position:fixed;inset:0;z-index:2147483647;cursor:ns-resize;background:transparent';
-      const mark = document.createElement('div');
-      mark.style.cssText = `position:absolute;left:${e.clientX - 14}px;top:${e.clientY - 14}px;width:28px;height:28px;pointer-events:none`;
-      mark.innerHTML = MARK;
-      layer.appendChild(mark);
-      document.body.appendChild(layer);
-      active = { scroller, originY: e.clientY, curY: e.clientY, moved: false, raf: 0, layer };
-      active.raf = requestAnimationFrame(tick);
-    };
-    const onMouseMove = (e: MouseEvent) => {
-      if (!active) return;
-      if (Math.abs(e.clientY - active.originY) > 6) active.moved = true;
-      active.curY = e.clientY;
-    };
-    const onMouseUp = (e: MouseEvent) => {
-      if (active && e.button === 1 && active.moved) stop();
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') stop();
-    };
-    window.addEventListener('mousedown', onMouseDown, { capture: true });
-    window.addEventListener('mousemove', onMouseMove);
-    window.addEventListener('mouseup', onMouseUp);
-    window.addEventListener('keydown', onKey);
-    window.addEventListener('blur', stop);
-    return () => {
-      stop();
-      window.removeEventListener('mousedown', onMouseDown, { capture: true });
-      window.removeEventListener('mousemove', onMouseMove);
-      window.removeEventListener('mouseup', onMouseUp);
-      window.removeEventListener('keydown', onKey);
-      window.removeEventListener('blur', stop);
-    };
-  }, [desktop]);
-
   const rows = useMemo(() => buildRows(messages), [messages]);
   const rowsRef = useRef(rows);
   const messagesRef = useRef(messages);
@@ -1118,8 +1046,8 @@ export function ChatThread({
         />
       )}
       {/* Telegram's floating bars: a soft shade behind them. Selecting keeps it; it belongs to the edge. */}
-      {floatHeader && <EdgeShade edge="top" height={headerHeight + overlayRoom + 28} />}
-      {flat && floatDock && !searching && <EdgeShade edge="bottom" height={dockHeight + 28} />}
+      {floatHeader && <EdgeShade edge="top" />}
+      {flat && floatDock && !searching && <EdgeShade edge="bottom" />}
       {/* Liquid Glass on the web: the composer floats over the thread, so messages scroll on under its
           glass (user request, like Telegram). Native keeps it in the flow, where the keyboard moves it. */}
       <View
