@@ -168,7 +168,7 @@ export function MobileHeader({ title: pageTitle, pill, pillColor, actions, onBac
       {/* Admin-only: a new server release is available on GitHub (hidden when up to date). */}
       <ServerUpdateButton variant="header" />
       <Tooltip label={t('Your profile')} side="bottom" style={{ alignSelf: 'center' }}>
-        <Pressable onPress={() => router.navigate('/profile')} accessibilityRole="button" accessibilityLabel={t('Your profile')}>
+        <Pressable onPress={() => router.navigate('/settings/profile')} accessibilityRole="button" accessibilityLabel={t('Your profile')}>
           <Avatar user={user} size={38} />
         </Pressable>
       </Tooltip>

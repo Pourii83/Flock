@@ -40,7 +40,7 @@ import { useChat } from '@/state/chat-store';
 import { markRemount, rememberSettingsScroll, settingsScrollToRestore, settingsRestored } from '@/lib/settings-scroll';
 import { colors, DEFAULT_ACCENT, fonts, glassControl, isTelegram, material, radius, setAccent, tabBarRoom, TELEGRAM_DEFAULT_ACCENT, useAccent } from '@/theme';
 import { t } from '@/lib/i18n';
-import { setAutoDownloadPhotos, setAutoDownloadVideos, setCallAutoHide, setSwipeLoop, useAutoDownloadPhotos, useAutoDownloadVideos, useCallAutoHide, useSwipeLoop } from '@/lib/chat-prefs';
+import { CHAT_FOLDERS, FOLDER_LABEL, setAutoDownloadPhotos, setAutoDownloadVideos, setCallAutoHide, setFolderShown, setSwipeLoop, useAutoDownloadPhotos, useAutoDownloadVideos, useCallAutoHide, useChatFolders, useSwipeLoop } from '@/lib/chat-prefs';
 
 function InfoRow({ icon, label, value }: { icon: IconName; label: string; value: string }) {
   return (
@@ -475,6 +475,22 @@ function SwipeLoopSetting() {
   );
 }
 
+/** Which folders the strip above the chat list shows. "All" always stays, so it is not listed (Flock Issues). */
+function FolderSettings() {
+  const shown = useChatFolders();
+  return (
+    <>
+      <SubLabel>{t('Chat folders')}</SubLabel>
+      <T variant="bodySm" color={colors.textMuted}>
+        {t('Pick the folders shown above your chats. All is always there; with every other folder off, the row is hidden.')}
+      </T>
+      {CHAT_FOLDERS.filter((folder) => folder !== 'all').map((folder) => (
+        <SwitchRow key={folder} framed label={t(FOLDER_LABEL[folder])} value={shown.includes(folder)} onChange={(next) => void setFolderShown(folder, next)} />
+      ))}
+    </>
+  );
+}
+
 function CallAutoHideSetting() {
   const on = useCallAutoHide();
   return (
@@ -670,7 +686,7 @@ function SettingsBody({ only }: { only?: SectionKey }) {
       contentContainerStyle={{ paddingHorizontal: wide ? 20 : 14, paddingVertical: 20, gap: 16, paddingBottom: 24 + tabBarRoom(), maxWidth: 760, width: '100%', alignSelf: 'center' }}>
       {!only && (
         <Pressable
-          onPress={() => router.navigate('/profile')}
+          onPress={() => router.navigate(wide ? '/profile' : '/settings/profile')}
           accessibilityRole="button"
           accessibilityLabel={t('Your profile')}
           style={({ hovered }: any) => ({
@@ -733,6 +749,7 @@ function SettingsBody({ only }: { only?: SectionKey }) {
         <SettingsSection icon="message-circle" title={t('Chats & media')} subtitle={t('Media downloads and chat behavior on this device.')} section="chats" onY={recordY} bare={!!only}>
           <AutoDownloadSettings />
           <CacheSettings />
+          <FolderSettings />
           {!wide && <SwipeLoopSetting />}
         </SettingsSection>
       )}

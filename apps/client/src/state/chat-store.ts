@@ -338,6 +338,13 @@ class ChatStore {
     await api.updateConversation(id, { muted }).catch(() => this.patchConversation(id, () => ({ muted: !muted })));
   }
 
+  /** Mutes or unmutes several chats: shown at once, then saved one after another. */
+  async setMutedAll(ids: string[], muted: boolean) {
+    const change = this.state.conversations.filter((c) => ids.includes(c.id) && c.muted !== muted).map((c) => c.id);
+    change.forEach((id) => this.patchConversation(id, () => ({ muted })));
+    for (const id of change) await api.updateConversation(id, { muted }).catch(() => this.patchConversation(id, () => ({ muted: !muted })));
+  }
+
   async openConversation(id: string) {
     this.openConversationId = id;
     if (!this.state.messages[id]) await this.loadMessages(id);

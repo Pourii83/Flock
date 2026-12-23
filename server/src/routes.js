@@ -301,7 +301,7 @@ export function createRouter(realtime) {
     try {
       row = await repo.updateUser(req.userId, {
         displayName: displayName?.trim()?.slice(0, 60) || undefined,
-        bio: bio?.slice(0, 280),
+        bio: bio?.slice(0, 128),
         title: title?.slice(0, 60),
         username,
         accent,

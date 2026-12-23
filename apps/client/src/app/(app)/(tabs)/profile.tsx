@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from 'expo-router';
+import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, ScrollView, View, type TextInputInstance } from 'react-native';
 import { Pressable } from '@/components/pressable';
@@ -10,11 +10,12 @@ import { Button, Card, Field, Icon, SectionLabel, T } from '@/components/ui';
 import { useIsWide } from '@/hooks/use-layout';
 import { pickAvatar } from '@/lib/avatar-upload';
 import { confirm } from '@/lib/confirm';
-import { t } from '@/lib/i18n';
+import { num, t } from '@/lib/i18n';
 import { useAuth } from '@/state/auth';
 import { chatStore } from '@/state/chat-store';
 import { colors, material, radius, tabBarRoom } from '@/theme';
 
+const BIO_MAX = 128;
 const USERNAME_RE = /^[a-zA-Z0-9_.]{3,24}$/;
 
 /** Profile photo with tap-to-change and remove. */
@@ -169,7 +170,7 @@ function ProfileBody() {
     setSaving(true);
     setMessage(null);
     try {
-      await updateProfile({ displayName: displayName.trim(), title: title.trim(), bio: bio.trim(), ...(usernameChanged ? { username } : {}) });
+      await updateProfile({ displayName: displayName.trim(), title: title.trim(), ...(bio !== user?.bio ? { bio: bio.trim() } : {}), ...(usernameChanged ? { username } : {}) });
       setMessage({ text: t('Profile saved'), ok: true });
     } catch (e: any) {
       setMessage({ text: e.message, ok: false });
@@ -213,7 +214,13 @@ function ProfileBody() {
           error={usernameError}
         />
         <Field label={t('Role / title')} icon="briefcase" placeholder={t('Creative Technologist')} value={title} onChangeText={(v) => { clearSaved(); setTitle(v); }} maxLength={60} />
-        <Field label={t('Bio')} icon="edit-3" placeholder={t('A few words about you')} value={bio} onChangeText={(v) => { clearSaved(); setBio(v); }} maxLength={280} />
+        {/* Several lines with a counter, like a channel's description (Flock Issues). */}
+        <View style={{ gap: 4 }}>
+          <Field label={t('Bio')} icon="edit-3" placeholder={t('A few words about you')} value={bio} onChangeText={(v) => { clearSaved(); setBio(v); }} maxLength={BIO_MAX} multiline />
+          <T variant="bodySm" color={colors.textDim} style={{ alignSelf: 'flex-end', fontVariant: ['tabular-nums'] }}>
+            {`${num(bio.length)} / ${num(BIO_MAX)}`}
+          </T>
+        </View>
         {message && (
           <T variant="body" color={message.ok ? colors.teal : colors.danger}>
             {message.text}
@@ -330,16 +337,26 @@ function ChangePasswordSection() {
   );
 }
 
+/** Phones: the profile on a page of its own, like a section of Settings: a back arrow and no tab bar (Flock Issues). */
+export function ProfilePage() {
+  const wide = useIsWide();
+  // A phone turned sideways or a widened window has the profile as a page beside the rail.
+  useEffect(() => {
+    if (wide) router.dismissTo('/profile');
+  }, [wide]);
+  if (wide) return null;
+  return (
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.canvas }}>
+      <MobileHeader title={t('Profile')} onBack={() => (router.canGoBack() ? router.back() : router.replace('/settings'))} />
+      <ProfileBody />
+    </SafeAreaView>
+  );
+}
+
 export default function ProfileScreen() {
   const wide = useIsWide();
-  if (!wide) {
-    return (
-      <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.canvas }}>
-        <MobileHeader title={t('Profile')} />
-        <ProfileBody />
-      </SafeAreaView>
-    );
-  }
+  // Only acts while this hidden tab is the one in view (Redirect waits for the focus).
+  if (!wide) return <Redirect href="/settings/profile" />;
   return (
     <View style={{ flex: 1, backgroundColor: colors.canvas }}>
       <PaneBrand style={{ paddingHorizontal: 24 }} />

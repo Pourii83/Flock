@@ -15,6 +15,7 @@ import type { Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { callPreview, parseCallLog } from '@/lib/call-log';
 import { pinNoteRef, systemText } from '@/lib/system-message';
+import { glideScroll } from '@/lib/glide';
 import { chatStore, useChat, useConversation, useMessages, usePinned, usePinnedList } from '@/state/chat-store';
 import { chatColumn, chatSkin, colors, floatsPanes } from '@/theme';
 import { ChatWallpaper } from './chat-wallpaper';
@@ -32,6 +33,8 @@ import { BlockedBar, JoinCallBanner, PinnedBanner, ReadOnlyBar, SecretBanner } f
 import { SearchPanel } from './chat/search-panel';
 import { FloatingDayPill, JumpToNewest, SelectionBar } from './chat/overlays';
 import { Dissolve, DISSOLVE_MS } from './chat/dissolve';
+import { EdgeShade } from './chat/edge-shade';
+import { SwipeBack } from './chat/swipe-back';
 import { useDragSelect } from './chat/drag-select';
 
 function buildRows(messages: Message[]): Row[] {
@@ -154,7 +157,10 @@ export function ChatThread({
   const floatTop = floatsPanes() && Platform.OS === 'web';
   const [barsHeight, setBarsHeight] = useState(0);
   const [dockHeight, setDockHeight] = useState(0);
-  const [headerHeight, setHeaderHeight] = useState(0);
+  const [headerBox, setHeaderHeight] = useState(0);
+  // The search field stands in for the header while it is open.
+  const [searchHeight, setSearchHeight] = useState(0);
+  const headerHeight = searchOpen ? searchHeight : headerBox;
   const [privacyShield, setPrivacyShield] = useState(false);
   const [highlightId, setHighlightId] = useState<string | null>(null);
   // The words a reply quoted from the message it jumps to: marked in that message for as long as it glows.
@@ -280,18 +286,30 @@ export function ChatThread({
 
   // Clicking the already-open chat in the sidebar scrolls straight to the newest message.
   const cancelJumpRef = useRef(() => {});
+  /** Stops a scroll to the newest message (or back from a jump) part-way. */
+  const stopGlide = useRef(() => {});
+  const glideTo = useCallback((offset: number) => {
+    stopGlide.current();
+    const list = listRef.current;
+    const node = Platform.OS === 'web' ? (list as unknown as { getScrollableNode?: () => HTMLElement } | null)?.getScrollableNode?.() : null;
+    if (node) stopGlide.current = glideScroll(node, offset);
+    else {
+      try {
+        list?.scrollToOffset({ offset, animated: true });
+      } catch {
+        // Ignore if list isn't mounted yet.
+      }
+    }
+  }, []);
+  useEffect(() => () => stopGlide.current(), []);
   useEffect(() => {
     return onScrollToBottom((id) => {
       if (id !== conversationId) return;
       jumpOrigin.current = null;
       cancelJumpRef.current();
-      try {
-        listRef.current?.scrollToOffset({ offset: 0, animated: true });
-      } catch {
-        // Ignore if list isn't mounted yet.
-      }
+      glideTo(0);
     });
-  }, [conversationId]);
+  }, [conversationId, glideTo]);
 
   // Desktop web: FlatList inverted uses scaleY(-1), which reverses browser middle-click autoscroll;
   // handle middle-click drag here so pulling up scrolls up and pulling down scrolls down naturally.
@@ -612,6 +630,7 @@ export function ChatThread({
   const jumpSeq = useRef(0);
   const cancelJump = () => {
     jumpSeq.current += 1;
+    stopGlide.current();
     timers.current.settle?.forEach(clearTimeout);
     clearTimeout(timers.current.walk);
     clearTimeout(timers.current.highlight);
@@ -775,6 +794,7 @@ export function ChatThread({
     const node = (listRef.current as unknown as { getScrollableNode?: () => HTMLElement } | null)?.getScrollableNode?.();
     if (!node) return;
     const stop = () => {
+      stopGlide.current();
       jumpSeq.current++;
       setRacing(false);
       timers.current.settle?.forEach(clearTimeout);
@@ -865,9 +885,10 @@ export function ChatThread({
   ) : null;
 
   const floating = floatTop;
-  // Room the thread keeps under the floating bars and search field (8 above its 48), not under the
-  // results, which drop down over the messages.
-  const overlayRoom = floating ? barsHeight + (searchOpen ? 56 : 0) : 0;
+  // Searching: only the field stays, in the header's place (Flock Issues).
+  const searching = searchOpen && selection.length === 0;
+  // Room the thread keeps under the floating bars.
+  const overlayRoom = floating && !searching ? barsHeight : 0;
   const closeSearch = () => setSearchOpen(false);
   const pickResult = (message: Message) => {
     setSearchOpen(false);
@@ -904,8 +925,7 @@ export function ChatThread({
           onBack={onBack}
           detailsOpen={detailsOpen}
           onToggleDetails={onToggleDetails}
-          searchOpen={searchOpen}
-          onToggleSearch={() => setSearchOpen((v) => !v)}
+          onSearch={() => setSearchOpen(true)}
           pinnedBanner={flat ? pinnedBannerNode : null}
           voiceBar={flat ? <VoiceBar embedded /> : null}
         />
@@ -918,6 +938,7 @@ export function ChatThread({
   );
 
   return (
+    <SwipeBack enabled={!desktop && !!onBack && !searchOpen && selection.length === 0} onBack={onBack}>
     <KeyboardAvoidingView
       style={[
         { flex: 1, backgroundColor: colors.chat },
@@ -925,7 +946,14 @@ export function ChatThread({
       ]}
       behavior={keyboardBehavior}>
       <ChatWallpaper />
-      {floatHeader ? (
+      {searching ? (
+        <>
+          {!floatHeader && <View style={{ height: searchHeight }} />}
+          <View pointerEvents="box-none" style={{ position: 'absolute', top: 0, start: 0, end: 0, zIndex: 9 }}>
+            <SearchPanel desktop={desktop} onFieldHeight={setSearchHeight} conversationId={conversationId} onClose={closeSearch} onSelect={pickResult} />
+          </View>
+        </>
+      ) : floatHeader ? (
         <View pointerEvents="box-none" onLayout={(e) => setHeaderHeight(e.nativeEvent.layout.height)} style={{ position: 'absolute', top: 0, start: 0, end: 0, zIndex: 8 }}>
           {topChrome}
         </View>
@@ -933,7 +961,6 @@ export function ChatThread({
         // Above the messages: the voice bar's volume and speed cards hang down over them (Flock Issues).
         <View style={{ zIndex: 9 }}>{topChrome}</View>
       )}
-      {searchOpen && !floatTop && <SearchPanel conversationId={conversationId} onClose={closeSearch} onSelect={pickResult} />}
       {!!actionError && (
         <View style={{ paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.dangerTint, borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }}>
           <T variant="bodySm" color={colors.danger}>
@@ -963,6 +990,8 @@ export function ChatThread({
           ref={listRef}
           inverted
           keyboardShouldPersistTaps="handled"
+          // A sideways finger is the chat's (reply, back), not the browser's.
+          style={!desktop && Platform.OS === 'web' ? ({ touchAction: 'pan-y' } as object) : undefined}
           // Web: no scrollbar inside the thread, and a soft fade at the top edge while there is
           // older history above (both styled in theme.ts).
           {...(Platform.OS === 'web' ? ({ dataSet: { chatScroll: '1', scrolled: scrolledUp ? '1' : '0' } } as object) : {})}
@@ -1055,14 +1084,13 @@ export function ChatThread({
           }}
         />
       )}
-      {floating && (
+      {floating && !searching && (
         <View pointerEvents="box-none" style={{ position: 'absolute', top: floatHeader ? headerHeight : listTop, start: 0, end: 0, zIndex: 7 }}>
           <View pointerEvents="box-none" onLayout={(e) => setBarsHeight(e.nativeEvent.layout.height)}>
             {!flat && pinnedBannerNode}
             <JoinCallBanner conversation={conversation} desktop={desktop} />
             {!!conversation.secret && <SecretBanner conversation={conversation} desktop={desktop} />}
           </View>
-          {searchOpen && <SearchPanel floating column={flat ? { pad: desktop ? 16 : 10, max: desktop ? chatColumn() : undefined } : undefined} conversationId={conversationId} onClose={closeSearch} onSelect={pickResult} />}
         </View>
       )}
       {loadedMessages && (
@@ -1085,16 +1113,21 @@ export function ChatThread({
             const back = jumpOrigin.current;
             jumpOrigin.current = null;
             cancelJump();
-            listRef.current?.scrollToOffset({ offset: back ?? 0, animated: true });
+            glideTo(back ?? 0);
           }}
         />
       )}
+      {/* Telegram's floating bars: a soft shade behind them. Selecting keeps it; it belongs to the edge. */}
+      {floatHeader && <EdgeShade edge="top" height={headerHeight + overlayRoom + 28} />}
+      {flat && floatDock && !searching && <EdgeShade edge="bottom" height={dockHeight + 28} />}
       {/* Liquid Glass on the web: the composer floats over the thread, so messages scroll on under its
           glass (user request, like Telegram). Native keeps it in the flow, where the keyboard moves it. */}
       <View
         pointerEvents="box-none"
         onLayout={(e) => setDockHeight(e.nativeEvent.layout.height)}
-        style={floatDock ? { position: 'absolute', start: 0, end: 0, bottom: 0, zIndex: 4 } : undefined}>
+        {...(Platform.OS === 'web' ? ({ dataSet: { noSwipeBack: '1' } } as object) : {})}
+        // Hidden while searching, not taken away: a file or a reply waiting in it stays.
+        style={[floatDock ? { position: 'absolute', start: 0, end: 0, bottom: 0, zIndex: 4 } : null, searching ? { display: 'none' } : null]}>
         <TypingIndicator conversation={conversation} floating={floatDock} desktop={desktop} />
         {conversation.blocked ? (
           <BlockedBar conversation={conversation} />
@@ -1112,7 +1145,7 @@ export function ChatThread({
             onCancelEdit={() => setEditing(null)}
             onSent={() => {
               cancelJump();
-              listRef.current?.scrollToOffset({ offset: 0, animated: true });
+              glideTo(0);
             }}
             onEditLast={() => {
               const last = [...messages].reverse().find((m) => m.senderId === user?.id && (m.kind === 'text' || m.kind === 'file') && !m.pending && !m.failed);
@@ -1171,5 +1204,6 @@ export function ChatThread({
         </View>
       )}
     </KeyboardAvoidingView>
+    </SwipeBack>
   );
 }

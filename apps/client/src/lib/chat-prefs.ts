@@ -5,10 +5,17 @@ import { getItem, setItem } from './storage';
 // Small per-device preferences for the chat list. Stored locally (like the theme mode): they are
 // about how this device is handled, not about the account.
 
+/** The folders above the chat list, in tab order (a swipe steps through them). */
+export type ChatFolder = 'all' | 'unread' | 'people' | 'groups' | 'channels' | 'secret';
+export const CHAT_FOLDERS: ChatFolder[] = ['all', 'unread', 'people', 'groups', 'channels', 'secret'];
+export const FOLDER_LABEL: Record<ChatFolder, string> = { all: 'All', unread: 'Unread', people: 'People', groups: 'Groups', channels: 'Channels', secret: 'Secret' };
+
+const HIDDEN_FOLDERS_KEY = 'flock.folders.hidden';
 const SWIPE_LOOP_KEY = 'flock.swipeLoop';
 const AUTO_DOWNLOAD_PHOTOS_KEY = 'flock.autoDownload.photos';
 const AUTO_DOWNLOAD_VIDEOS_KEY = 'flock.autoDownload.videos';
 const CALL_AUTO_HIDE_KEY = 'flock.call.autoHide';
+let folders = CHAT_FOLDERS;
 let swipeLoop = false;
 let callAutoHide = true;
 let autoDownloadPhotos = true;
@@ -28,18 +35,35 @@ export const getAutoDownloadVideos = () => autoDownloadVideos;
 /** In a call showing a shared screen, the controls fade away after a few seconds (on by default). */
 export const getCallAutoHide = () => callAutoHide;
 
+/** The folders this device shows; "All" is always one of them. */
+export const getChatFolders = () => folders;
+const showAllBut = (hidden: string[]) => CHAT_FOLDERS.filter((folder) => folder === 'all' || !hidden.includes(folder));
+
 export async function loadChatPrefs() {
-  const [loop, photos, videos, autoHide] = await Promise.all([
+  const [loop, photos, videos, autoHide, hidden] = await Promise.all([
     getItem(SWIPE_LOOP_KEY),
     getItem(AUTO_DOWNLOAD_PHOTOS_KEY),
     getItem(AUTO_DOWNLOAD_VIDEOS_KEY),
     getItem(CALL_AUTO_HIDE_KEY),
+    getItem(HIDDEN_FOLDERS_KEY),
   ]);
+  folders = showAllBut((hidden ?? '').split(','));
   callAutoHide = autoHide !== '0';
   swipeLoop = loop === '1';
   autoDownloadPhotos = photos !== '0';
   autoDownloadVideos = videos !== '0';
   listeners.forEach((fn) => fn());
+}
+
+export async function setFolderShown(folder: ChatFolder, shown: boolean) {
+  const hidden = CHAT_FOLDERS.filter((f) => (f === folder ? !shown : !folders.includes(f)));
+  folders = showAllBut(hidden);
+  listeners.forEach((fn) => fn());
+  await setItem(HIDDEN_FOLDERS_KEY, hidden.join(','));
+}
+
+export function useChatFolders() {
+  return useSyncExternalStore(subscribe, getChatFolders, getChatFolders);
 }
 
 export async function setSwipeLoop(next: boolean) {

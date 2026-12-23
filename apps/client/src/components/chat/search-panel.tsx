@@ -6,27 +6,31 @@ import {
   View,
 } from 'react-native';
 import { Pressable } from '@/components/pressable';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { dayAndTime } from '@/lib/format';
 import type { Message } from '@/lib/types';
 import { chatStore } from '@/state/chat-store';
-import { colors, floatSurface, hoverFill, radius } from '@/theme';
+import { chatColumn, chatSkin, colors, floatSurface, hoverFill, material, radius } from '@/theme';
 import { Icon, SearchBar, T } from '../ui';
 import { t } from '@/lib/i18n';
 
-/** In-conversation message search with debounced server queries and a results list. */
+/**
+ * In-conversation message search with debounced server queries and a results list. The field stands
+ * where the chat's header was, at the header's own size, until its X brings the header back; the
+ * results hang under it over the messages (Flock Issues, like Telegram).
+ */
 export function SearchPanel({
   conversationId,
-  floating,
-  column,
+  desktop,
+  onFieldHeight,
   onClose,
   onSelect,
 }: {
   conversationId: string;
-  /** Liquid Glass: a glass field floating over the thread, as wide as the pinned message above it. */
-  floating?: boolean;
-  /** Telegram: the floating header's side inset and widest column, so the field lines up under it. */
-  column?: { pad: number; max?: number };
+  desktop: boolean;
+  /** The room the field takes at the top; the results under it don't count. */
+  onFieldHeight: (height: number) => void;
   onClose: () => void;
   onSelect: (message: Message) => void;
 }) {
@@ -84,20 +88,29 @@ export function SearchPanel({
     return () => document.removeEventListener('keydown', onKey);
   }, [onClose]);
 
-  // The field is a bar of its own, the X inside it: floating glass over the thread in Liquid Glass,
-  // otherwise a full-width strip under the header like the pinned message (Flock Issues).
-  const glassBox = {
-    ...floatSurface({ border: colors.border }),
-  };
+  const insets = useSafeAreaInsets();
+  // Telegram: a floating card like its header. The other themes: the header's bar with the field in it.
+  const flat = chatSkin().chrome === 'flat';
+  const pad = flat ? (desktop ? 16 : 10) : desktop ? 24 : 10;
+  const column = { width: '100%', maxWidth: flat && desktop ? chatColumn() : undefined, alignSelf: 'center' } as const;
   const found = !!error || (searched && !loading) || results.length > 0;
   return (
-    <View
-      pointerEvents="box-none"
-      style={
-        floating
-          ? { paddingHorizontal: column?.pad ?? 16, paddingTop: 12, gap: 8, alignItems: 'center' }
-          : { paddingTop: 8, backgroundColor: colors.canvas, borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }
-      }>
+    <View pointerEvents="box-none">
+      <View
+        onLayout={(e) => onFieldHeight(e.nativeEvent.layout.height)}
+        style={
+          flat
+            ? { paddingHorizontal: pad, paddingTop: desktop ? 10 : insets.top + 8 }
+            : {
+                paddingHorizontal: pad,
+                paddingTop: desktop ? 14 : insets.top + 8,
+                paddingBottom: 14,
+                backgroundColor: desktop ? colors.canvas : colors.bar,
+                ...material('chrome'),
+                borderBottomWidth: 1,
+                borderBottomColor: colors.surfaceHigh,
+              }
+        }>
       <SearchBar
         value={query}
         onChangeText={changeQuery}
@@ -107,13 +120,22 @@ export function SearchPanel({
         onClose={onClose}
         right={loading ? <ActivityIndicator color={colors.amberText} size="small" /> : undefined}
         style={
-          floating
-            ? { ...glassBox, height: 48, paddingHorizontal: 16, width: '100%', maxWidth: column?.max }
-            : { height: 48, paddingHorizontal: 16, borderRadius: 0, borderWidth: 0, backgroundColor: colors.panel }
+          flat
+            ? {
+                ...column,
+                height: desktop ? 62 : 58,
+                paddingHorizontal: 18,
+                borderRadius: radius.xl,
+                borderWidth: 0,
+                ...(Platform.OS === 'web' ? ({ boxShadow: '0 1px 6px -1px rgba(0, 0, 0, 0.22)' } as object) : { elevation: 3 }),
+              }
+            : { height: desktop ? 46 : 42 }
         }
       />
+      </View>
       {found && (
-      <View style={floating ? { ...glassBox, padding: 8, gap: 8, width: '100%', maxWidth: column?.max } : { paddingHorizontal: 16, paddingVertical: 10, gap: 8, borderTopWidth: 1, borderTopColor: colors.surfaceHigh }}>
+      <View pointerEvents="box-none" style={{ paddingHorizontal: pad, paddingTop: 8 }}>
+      <View style={{ ...floatSurface({ border: colors.border }), ...column, padding: 8, gap: 8 }}>
       {!!error && (
         <T variant="bodySm" color={colors.danger}>
           {error}
@@ -162,6 +184,7 @@ export function SearchPanel({
           )}
         />
       )}
+      </View>
       </View>
       )}
     </View>

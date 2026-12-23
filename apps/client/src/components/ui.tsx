@@ -486,6 +486,28 @@ export function UnreadBadge({ count, style }: { count: number; style?: StyleProp
 /** Height of a filter chip (its pill). */
 export const CHIP_HEIGHT = 32;
 
+/**
+ * The handlers that open an item's menu: a long press on touch screens, a right click with a mouse. A
+ * phone's browser reports its long press as a right click as well, so that one only stops the
+ * browser's own menu.
+ */
+export function menuPress(onMenu?: (event: unknown) => void): object {
+  if (!onMenu) return {};
+  return {
+    onLongPress: onMenu,
+    delayLongPress: 400,
+    ...(Platform.OS === 'web'
+      ? {
+          onContextMenu: (event: any) => {
+            event.preventDefault();
+            const touch = event.nativeEvent?.pointerType ? event.nativeEvent.pointerType !== 'mouse' : window.matchMedia('(pointer: coarse)').matches;
+            if (!touch) onMenu(event);
+          },
+        }
+      : {}),
+  };
+}
+
 export function Chip({
   label,
   active,
@@ -495,8 +517,11 @@ export function Chip({
   slid,
   onPressIn,
   onPressOut,
+  onMenu,
 }: {
   label: string;
+  /** Opens the chip's menu: a right click, or a long press on phones. */
+  onMenu?: (event: unknown) => void;
   active?: boolean;
   onPress?: () => void;
   count?: number;
@@ -515,6 +540,7 @@ export function Chip({
       onPress={onPress}
       onPressIn={onPressIn}
       onPressOut={onPressOut}
+      {...menuPress(onMenu)}
       {...({ dataSet: active && slid ? { lqChosen: 'true' } : {} } as object)}
       style={({ hovered }: any) => ({
         // What the chosen chip's colours turn to while clear glass travels over it.
@@ -524,6 +550,7 @@ export function Chip({
         borderRadius: radius.pill,
         flexDirection: 'row',
         alignItems: 'center',
+        justifyContent: 'center',
         gap: 6,
         backgroundColor: capsule
           ? active

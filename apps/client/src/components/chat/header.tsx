@@ -53,8 +53,7 @@ export function ThreadHeader({
   onBack,
   detailsOpen,
   onToggleDetails,
-  searchOpen,
-  onToggleSearch,
+  onSearch,
   pinnedBanner,
   voiceBar,
 }: {
@@ -63,8 +62,8 @@ export function ThreadHeader({
   onBack?: () => void;
   detailsOpen?: boolean;
   onToggleDetails?: () => void;
-  searchOpen?: boolean;
-  onToggleSearch?: () => void;
+  /** Opens the search, which takes this header's place. */
+  onSearch?: () => void;
   pinnedBanner?: ReactNode;
   /** Telegram: the voice player, inside the same floating card, under the title row. */
   voiceBar?: ReactNode;
@@ -122,23 +121,22 @@ export function ThreadHeader({
         </View>
       </Pressable>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-        {onToggleSearch && (
-          <Tooltip label={t('Search in conversation')} side="bottom" style={{ alignSelf: 'center' }}>
-            <IconButton
-              name="search"
-              label={t('Search in conversation')}
-              onPress={onToggleSearch}
-              size={actionSize}
-              iconSize={19}
-              rounded={actionRounded}
-              bg={searchOpen ? colors.surfaceHigh : 'transparent'}
-            />
-          </Tooltip>
-        )}
         {/* One call button: it starts a voice call; the camera is switched on from inside the call. */}
         {!conversation.isSaved && conversation.type !== 'channel' && !conversation.blocked && (
           <Tooltip label={t('Call')} side="bottom" style={{ alignSelf: 'center' }}>
             <IconButton name="phone" label={t('Call')} onPress={() => startCall(conversation, false)} size={actionSize} iconSize={19} rounded={actionRounded} />
+          </Tooltip>
+        )}
+        {onSearch && (
+          <Tooltip label={t('Search in conversation')} side="bottom" style={{ alignSelf: 'center' }}>
+            <IconButton
+              name="search"
+              label={t('Search in conversation')}
+              onPress={onSearch}
+              size={actionSize}
+              iconSize={19}
+              rounded={actionRounded}
+            />
           </Tooltip>
         )}
         {onToggleDetails && desktop && (

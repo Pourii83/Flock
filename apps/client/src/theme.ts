@@ -1340,9 +1340,9 @@ export function tabBarRoom(): number {
   return look === 'glass' ? 96 : look === 'telegram' ? 80 : 0;
 }
 
-/** The phone tab bar's size: Telegram's slimmer dock (smaller icons and labels), or the regular one. */
+/** The phone tab bar's size: Telegram's slimmer dock (smaller icons and labels, as wide as the folders' row), or the regular one. */
 export const tabBarSize = () =>
-  look === 'telegram' ? { icon: 22, label: 11, labelLine: 13, pad: 4, itemPad: 4, gap: 2, side: 20 } : { icon: 24, label: 12, labelLine: 16, pad: 5, itemPad: 6, gap: 4, side: 14 };
+  look === 'telegram' ? { icon: 22, label: 11, labelLine: 13, pad: 4, itemPad: 4, gap: 2, side: 16 } : { icon: 24, label: 12, labelLine: 16, pad: 5, itemPad: 6, gap: 4, side: 14 };
 
 /** Width at which the app switches to the desktop 3-column layout. */
 export const WIDE_BREAKPOINT = 900;

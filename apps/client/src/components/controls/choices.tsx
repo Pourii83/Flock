@@ -4,7 +4,7 @@ import { Pressable } from '@/components/pressable';
 
 import { num } from '@/lib/i18n';
 import { colors, glassControl, LIQUID_EASE, material, nestedRadius, radius } from '@/theme';
-import { Icon, T, UnreadBadge, type IconName } from '../ui';
+import { Icon, menuPress, T, UnreadBadge, type IconName } from '../ui';
 
 const web = Platform.OS === 'web';
 /** Colour and fill changes ease instead of snapping (web; the phone app has no CSS transitions). */
@@ -272,8 +272,11 @@ export function TabItem({
   count,
   badge,
   grow,
+  onMenu,
 }: {
   label: string;
+  /** Opens the tab's menu: a right click, or a long press on touch screens. */
+  onMenu?: (event: unknown) => void;
   selected: boolean;
   onPress: () => void;
   count?: number;
@@ -286,6 +289,7 @@ export function TabItem({
       accessibilityState={{ selected }}
       accessibilityLabel={label}
       onPress={onPress}
+      {...menuPress(onMenu)}
       style={({ hovered }: any) => ({
         ...(grow ? { flexGrow: 1 } : {}),
         height: 38,

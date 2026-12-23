@@ -1,6 +1,6 @@
-import { getSwipeLoop } from '@/lib/chat-prefs';
+import { FOLDER_LABEL, getSwipeLoop, useChatFolders, type ChatFolder } from '@/lib/chat-prefs';
 import { deleteChat } from '@/lib/delete-chat';
-import { DESK_SLIDE, SLIDE_DISTANCE, SLIDE_SPRING, slideIn, slideOpacity, slideSide } from '@/lib/page-slide';
+import { DESK_SLIDE, markPaging, SLIDE_DISTANCE, SLIDE_SPRING, slideIn, slideOpacity, slideSide } from '@/lib/page-slide';
 import { compareConversations } from '@/lib/conversation-order';
 import { router, useFocusEffect } from 'expo-router';
 import { Children, cloneElement, isValidElement, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
@@ -31,19 +31,27 @@ import { MobileHeader } from './shell';
 import { t, num, isRTL } from '@/lib/i18n';
 import { FlockLoader } from './loader';
 
-type Filter = 'all' | 'unread' | 'people' | 'groups' | 'channels';
-/** The filters in tab order (a swipe steps through them). */
-const FILTERS: Filter[] = ['all', 'unread', 'people', 'groups', 'channels'];
+type Filter = ChatFolder;
 /**
  * The filter a swipe lands on. Toward the end of the row is "next" (a leftward swipe in English,
  * rightward in Persian). Past either end it stays put, unless the loop setting is on: then it wraps
  * (user request; off by default).
  */
-function nextFilter(current: Filter, dx: number): Filter {
+function nextFilter(shown: Filter[], current: Filter, dx: number): Filter {
   const forward = isRTL() ? dx > 0 : dx < 0;
-  const index = FILTERS.indexOf(current) + (forward ? 1 : -1);
-  if (index >= 0 && index < FILTERS.length) return FILTERS[index]!;
-  return getSwipeLoop() ? FILTERS[(index + FILTERS.length) % FILTERS.length]! : current;
+  const index = shown.indexOf(current) + (forward ? 1 : -1);
+  if (index >= 0 && index < shown.length) return shown[index]!;
+  return getSwipeLoop() ? shown[(index + shown.length) % shown.length]! : current;
+}
+
+/** Whether a chat belongs in a folder. */
+function inFolder(c: Conversation, folder: Filter) {
+  if (folder === 'unread') return c.unreadCount > 0;
+  if (folder === 'people') return c.type === 'direct' && !isSavedConversation(c);
+  if (folder === 'groups') return c.type === 'group';
+  if (folder === 'channels') return c.type === 'channel';
+  if (folder === 'secret') return !!c.secret;
+  return true;
 }
 
 /** Window coordinates of a press. react-native-web exposes clientX/clientY or pageX/pageY. */
@@ -55,7 +63,7 @@ function pressPoint(event: any): { x: number; y: number } {
   return typeof x === 'number' && typeof y === 'number' ? { x, y } : { x: 24, y: 120 };
 }
 
-function useFilteredConversations(query: string, filter: Filter) {
+function useFilteredConversations(query: string, filter: Filter, unreadOnly: boolean) {
   const all = useChat((s) => s.conversations);
   const draftTimes = useDraftTimes();
   // A chat with an unsent draft moves up to when the draft was started (pinned chats stay first).
@@ -67,10 +75,7 @@ function useFilteredConversations(query: string, filter: Filter) {
   return useMemo(() => {
     const q = query.trim().toLowerCase();
     return conversations.filter((c) => {
-      if (filter === 'unread' && c.unreadCount === 0) return false;
-      if (filter === 'people' && (c.type !== 'direct' || isSavedConversation(c))) return false;
-      if (filter === 'groups' && c.type !== 'group') return false;
-      if (filter === 'channels' && c.type !== 'channel') return false;
+      if (!inFolder(c, filter) || (unreadOnly && c.unreadCount === 0)) return false;
       if (!q) return true;
       return (
         (isSavedConversation(c) ? t('Saved Messages') : c.name).toLowerCase().includes(q) ||
@@ -78,7 +83,7 @@ function useFilteredConversations(query: string, filter: Filter) {
         (c.lastMessage?.kind === 'file' ? c.lastMessage.attachment?.name : c.lastMessage?.kind === 'text' ? c.lastMessage.body : '')?.toLowerCase().includes(q)
       );
     });
-  }, [conversations, query, filter]);
+  }, [conversations, query, filter, unreadOnly]);
 }
 
 function Preview({ c, meId, typing, draft, ink }: { c: Conversation; meId?: string; typing: boolean; draft?: string; /** One colour for all of it (a selected Telegram row). */ ink?: string }) {
@@ -787,44 +792,70 @@ const TAB_HEIGHT = 38;
  * the phone's pills). They share the width evenly; on a narrow column they scroll like the pills,
  * with the same accent edge lines. The active tab is underlined in the accent color.
  */
-function FilterTabs({ tabs, active, onPick }: { tabs: { id: Filter; label: string; count?: number; badge?: number }[]; active: Filter; onPick: (id: Filter) => void }) {
+function FilterTabs({ tabs, active, onPick, onMenu }: { tabs: { id: Filter; label: string; count?: number; badge?: number }[]; active: Filter; onPick: (id: Filter) => void; onMenu: (id: Filter, event: unknown) => void }) {
   return (
     <View style={{ borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }}>
       <ChipRow desktop={false} cueHeight={TAB_HEIGHT} contentStyle={{ gap: 0, flexGrow: 1 }}>
         {tabs.map((tab) => (
-          <TabItem key={tab.id} grow label={tab.label} count={tab.count} badge={tab.badge} selected={tab.id === active} onPress={() => onPick(tab.id)} />
+          <TabItem key={tab.id} grow label={tab.label} count={tab.count} badge={tab.badge} selected={tab.id === active} onPress={() => onPick(tab.id)} onMenu={(event) => onMenu(tab.id, event)} />
         ))}
       </ChipRow>
     </View>
   );
 }
 
-export function ChatList({
-  variant,
+/** The chosen folder and, while they slide, the one beside it; `slot` is a folder's place in the row. */
+type Pages = { now: { folder: Filter; slot: number }; beside?: { folder: Filter; slot: number } };
+
+/** Where each folder was scrolled to, so coming back finds it there. */
+const folderScroll = new Map<Filter, number>();
+
+/** One folder's list of chats, with its own scroll and pull-to-refresh. */
+function FolderPage({
+  folder,
+  query,
+  unreadOnly,
+  desktop,
+  topRoom,
   selectedId,
+  pinOrder,
+  toTop,
   onOpen,
   onNewChat,
+  onShowAll,
 }: {
-  variant: 'mobile' | 'desktop';
+  folder: Filter;
+  query: string;
+  /** Only the folder's unread chats ("Show unread" in its menu). */
+  unreadOnly: boolean;
+  desktop: boolean;
+  /** Room above the first chat, for the folders' row floating over the list. */
+  topRoom: number;
   selectedId?: string;
+  pinOrder: string[];
+  /** Goes up by one each time the folder's own chip is tapped: back to the first chat. */
+  toTop: number;
   onOpen: (c: Conversation) => void;
   onNewChat: () => void;
+  onShowAll: () => void;
 }) {
-  const [query, setQuery] = useState('');
-  const [searchOpen, setSearchOpen] = useState(false);
-  const [filter, setFilter] = useState<Filter>('all');
-  const { width } = useWindowDimensions();
-  const [swipeX] = useState(() => new Animated.Value(0));
+  const list = useRef<FlatList<Conversation>>(null);
+  const wentTop = useRef(toTop);
+  useEffect(() => {
+    if (wentTop.current === toTop) return;
+    wentTop.current = toTop;
+    list.current?.scrollToOffset({ offset: 0, animated: true });
+  }, [toTop]);
+  const loaded = useChat((s) => s.loaded);
+  const chats = useFilteredConversations(query, folder, unreadOnly);
   const [mobileScrolling, setMobileScrolling] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [pullOffset, setPullOffset] = useState(0);
   const listScrollY = useRef(0);
-  const folderList = useRef<FlatList<Conversation>>(null);
-  const positions = useRef<Partial<Record<Filter, number>>>({});
   useEffect(() => {
-    const frame = requestAnimationFrame(() => folderList.current?.scrollToOffset({ offset: positions.current[filter] ?? 0, animated: false }));
+    const frame = requestAnimationFrame(() => list.current?.scrollToOffset({ offset: folderScroll.get(folder) ?? 0, animated: false }));
     return () => cancelAnimationFrame(frame);
-  }, [filter]);
+  }, [folder]);
   // Phones on the web: back on Chats from another tab, the list sometimes stayed blank, just the
   // wallpaper (an installed PWA on a Xiaomi phone, Flock Issues): it had measured itself while the tab
   // was hidden and drew no rows. If no row is on screen a moment after coming back, draw it afresh.
@@ -860,6 +891,114 @@ export function ChatList({
     }
   }, [refreshing]);
   useEffect(() => () => { if (scrollFadeRef.current) clearTimeout(scrollFadeRef.current); }, []);
+  useEffect(() => {
+    listCount.current = chats.length;
+  }, [chats.length]);
+
+  return (
+    <View
+      ref={listBox}
+      style={{ flex: 1 }}
+      {...(Platform.OS === 'web'
+        ? ({
+            onTouchStart: (e: any) => {
+              if (listScrollY.current <= 2 && !refreshing) pullStartY.current = e?.touches?.[0]?.clientY ?? null;
+            },
+            onTouchMove: (e: any) => {
+              if (pullStartY.current === null || listScrollY.current > 2 || refreshing) return;
+              const dy = (e?.touches?.[0]?.clientY ?? 0) - pullStartY.current;
+              setPullOffset(dy > 0 ? Math.min(72, dy * 0.5) : 0);
+            },
+            onTouchEnd: () => {
+              if (pullStartY.current === null) return;
+              pullStartY.current = null;
+              if (pullOffset >= 48) void refreshChats();
+              else setPullOffset(0);
+            },
+          } as object)
+        : {})}>
+      {(refreshing || pullOffset > 8) && (
+        <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: topRoom > 50 ? 54 : 8, paddingBottom: 6 }}>
+          <FlockLoader size={30} color={colors.amberText} style={{ opacity: refreshing ? 1 : Math.min(1, pullOffset / 48) }} />
+        </View>
+      )}
+      <FlatList
+        ref={list}
+        key={listEpoch}
+        data={chats}
+        keyExtractor={(c) => c.id}
+        {...(!desktop && Platform.OS === 'web' ? ({ dataSet: { mobileScroll: mobileScrolling ? 'active' : '1' } } as object) : {})}
+        showsVerticalScrollIndicator={desktop || mobileScrolling}
+        onScroll={(e) => {
+          listScrollY.current = e.nativeEvent.contentOffset.y;
+          if (!query) folderScroll.set(folder, listScrollY.current);
+          if (!desktop) bumpMobileScroll();
+        }}
+        scrollEventThrottle={16}
+        refreshControl={Platform.OS !== 'web' ? <RefreshControl refreshing={refreshing} onRefresh={() => void refreshChats()} tintColor={colors.amber} /> : undefined}
+        contentContainerStyle={{
+          ...(chats.length === 0 ? { flexGrow: 1 } : {}),
+          padding: 16,
+          paddingTop: topRoom,
+          gap: desktop ? 2 : 8,
+          paddingBottom: 24 + (desktop ? 0 : tabBarRoom()),
+        }}
+        renderItem={({ item }) => (
+          <ChatRow
+            c={item}
+            card={!desktop}
+            selected={item.id === selectedId}
+            onPress={() => onOpen(item)}
+            canMoveUp={item.pinned && pinOrder.indexOf(item.id) > 0}
+            canMoveDown={item.pinned && pinOrder.indexOf(item.id) < pinOrder.length - 1}
+          />
+        )}
+        ListEmptyComponent={
+          !loaded ? (
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
+              <FlockLoader color={colors.amberText} />
+            </View>
+          ) : (
+            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingVertical: 48, paddingHorizontal: 24 }}>
+              <Icon name={query ? 'search' : 'message-circle'} size={32} color={colors.textDim} />
+              <T variant="body" color={colors.textMuted} style={{ textAlign: 'center' }}>
+                {query ? t('No chats match your search.') : unreadOnly ? t('No unread chats here.') : folder !== 'all' ? t('Nothing here yet.') : t('No conversations yet. Start one with someone from your flock.')}
+              </T>
+              {!query && unreadOnly && <Button title={t('Show all chats')} size="sm" variant="ghost" onPress={onShowAll} />}
+              {!query && !unreadOnly && folder === 'all' && <Button title={t('Start a chat')} icon="plus" size="sm" onPress={onNewChat} />}
+            </View>
+          )
+        }
+      />
+    </View>
+  );
+}
+
+export function ChatList({
+  variant,
+  selectedId,
+  onOpen,
+  onNewChat,
+}: {
+  variant: 'mobile' | 'desktop';
+  selectedId?: string;
+  onOpen: (c: Conversation) => void;
+  onNewChat: () => void;
+}) {
+  const [query, setQuery] = useState('');
+  const [searchOpen, setSearchOpen] = useState(false);
+  const shown = useChatFolders();
+  const strip = shown.length > 1;
+  // The chosen folder has a place in an endless row (`slot`): the folder beside it, while a swipe or a
+  // tap brings it in, stands one place to its left or right (`beside`).
+  const [pages, setPages] = useState<Pages>({ now: { folder: 'all', slot: 0 } });
+  // A folder turned off in Settings while it was open gives way to All.
+  const filter = shown.includes(pages.now.folder) ? pages.now.folder : 'all';
+  const [unreadOnly, setUnreadOnly] = useState<Partial<Record<Filter, boolean>>>({});
+  const [folderMenu, setFolderMenu] = useState<{ folder: Filter; x: number; y: number } | null>(null);
+  const { width } = useWindowDimensions();
+  const [swipeX] = useState(() => new Animated.Value(0));
+  const [toTop, setToTop] = useState(0);
   const [newMenu, setNewMenu] = useState<{ x: number; y: number } | null>(null);
   const plusRef = useRef<ComponentRef<typeof View>>(null);
   // The "+" menu opens right under its button (not at the pointer), lining up with the button's
@@ -873,16 +1012,7 @@ export function ChatList({
       setNewMenu({ x: isRTL() ? x : x + w - MENU_WIDTH, y: y + h + 6 });
     });
   };
-  const loaded = useChat((s) => s.loaded);
   const all = useChat((s) => s.conversations);
-  const list = useFilteredConversations(query, filter);
-  useEffect(() => {
-    listCount.current = list.length;
-  }, [list.length]);
-  const unreadCount = all.filter((c) => c.unreadCount > 0).length;
-  const peopleCount = all.filter((c) => c.type === 'direct' && !isSavedConversation(c)).length;
-  const groupCount = all.filter((c) => c.type === 'group').length;
-  const channelCount = all.filter((c) => c.type === 'channel').length;
   const desktop = variant === 'desktop';
   // My pins top to bottom (from all chats, not just the filtered ones), for the Move up/down actions.
   const pinOrder = useMemo(() => all.filter((c) => c.pinned).sort((a, b) => compareConversations(a, b)).map((c) => c.id), [all]);
@@ -940,40 +1070,55 @@ export function ChatList({
     </>
   );
 
-  // Phones: the list follows a sideways swipe; let go past the line (or with a flick) and the next
-  // filter's list takes its place at once, coming in from the side the finger came from and springing
-  // home with the finger's speed. One motion, and a swipe either way is the other's mirror (the old
-  // slide-out, swap, slide-in had the list re-render mid-motion and stutter). A tapped chip slides
-  // the same way (pickFilter).
+  // Phones: the folders lie side by side. The next one's list comes in at the finger's side as the
+  // current one leaves with it (Flock Issues: it used to fade over an empty page, and the next list only
+  // came after letting go). `at` is the slot in view; a tapped chip slides the same way.
+  const [at] = useState(() => new Animated.Value(0));
+  const settle = useCallback(
+    (slot: number, velocity = 0) => {
+      markPaging(true);
+      Animated.spring(at, { toValue: slot, velocity, ...SLIDE_SPRING, overshootClamping: true, useNativeDriver: false }).start(({ finished }) => {
+        if (!finished) return; // taken over by the next move
+        markPaging(false);
+        setPages((p) => (p.beside && p.now.slot === slot ? { now: p.now } : p));
+      });
+    },
+    [at],
+  );
   const [swipe] = useState(() => {
-    let cur = { filter, width };
-    const back = (velocity = 0) => {
-      swipeX.stopAnimation();
-      Animated.spring(swipeX, { toValue: 0, velocity, ...SLIDE_SPRING, useNativeDriver: false }).start();
+    let cur = { shown, filter, slot: 0, width };
+    let from = 0;
+    let value = 0;
+    at.addListener((v) => (value = v.value));
+    /** The folder a finger moved `dx` brings in, and on which side; none past the ends. */
+    const target = (dx: number) => {
+      const folder = nextFilter(cur.shown, cur.filter, dx);
+      return folder === cur.filter ? null : { folder, slot: cur.slot + (dx < 0 ? 1 : -1) };
     };
     const responder = PanResponder.create({
       // Only a clearly sideways move: vertical scrolling and taps stay with the list.
-      onMoveShouldSetPanResponderCapture: (_e, g) => Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
-      onPanResponderGrant: () => swipeX.stopAnimation(),
+      onMoveShouldSetPanResponderCapture: (_e, g) => cur.shown.length > 1 && Math.abs(g.dx) > 14 && Math.abs(g.dx) > Math.abs(g.dy) * 1.6,
+      onPanResponderGrant: () => {
+        at.stopAnimation();
+        // Caught mid-slide: go on from there.
+        from = value;
+      },
       onPanResponderMove: (_e, g) => {
         // Counted from where the swipe was claimed, so the list doesn't jump by the claim distance.
-        const dx = g.dx - Math.sign(g.dx) * 14;
-        const canStep = nextFilter(cur.filter, g.dx) !== cur.filter;
-        swipeX.setValue(canStep ? dx : dx * 0.22);
+        const next = target(g.dx);
+        if (next) setPages((p) => (p.beside?.folder === next.folder && p.beside.slot === next.slot ? p : { now: p.now, beside: next }));
+        const to = from - (next ? g.dx : g.dx * 0.22) / cur.width;
+        at.setValue(Math.max(cur.slot - 1, Math.min(cur.slot + 1, to)));
       },
       onPanResponderRelease: (_e, g) => {
-        const target = nextFilter(cur.filter, g.dx);
-        const w = Math.max(240, cur.width);
-        const committed = (Math.abs(g.dx) > w * 0.18 || (Math.abs(g.vx) > 0.35 && Math.sign(g.vx) === Math.sign(g.dx))) && target !== cur.filter;
-        if (!committed) return back(g.vx);
-        cur = { ...cur, filter: target };
-        setFilter(target);
-        // The new list starts as far out on the other side as the old one had come, at least a slide's
-        // distance, and keeps the flick's speed on its way home.
-        const from = -Math.sign(g.dx) * Math.max(w * SLIDE_DISTANCE, w * 0.5 - Math.abs(g.dx) * 0.5);
-        slideIn(swipeX, from, g.vx);
+        const next = target(g.dx);
+        const speed = (-g.vx * 1000) / cur.width;
+        const far = Math.abs(g.dx) > cur.width * 0.18 || (Math.abs(g.vx) > 0.35 && Math.sign(g.vx) === Math.sign(g.dx));
+        if (!next || !far) return settle(cur.slot, speed);
+        setPages((p) => ({ now: next, beside: p.now }));
+        settle(next.slot, speed);
       },
-      onPanResponderTerminate: () => back(),
+      onPanResponderTerminate: () => settle(cur.slot),
       onPanResponderTerminationRequest: () => false,
     });
     return {
@@ -984,32 +1129,74 @@ export function ChatList({
     };
   });
   useEffect(() => {
-    swipe.setLatest({ filter, width });
-  }, [swipe, filter, width]);
+    swipe.setLatest({ shown, filter, slot: pages.now.slot, width });
+  }, [swipe, shown, filter, pages.now.slot, width]);
 
   // Desktop Telegram: a folder's list glides a short way in, like the pages (Flock Issues).
   const deskSlide = desktop && desktopGlide();
   // A tapped filter: on phones its list slides in like a swiped one, from the side its chip lies on.
   const pickFilter = (next: Filter) => {
     if (next === filter) {
-      folderList.current?.scrollToOffset({ offset: 0, animated: true });
+      setToTop((n) => n + 1);
       return;
     }
-    setFilter(next);
-    const side = slideSide(FILTERS.indexOf(next) > FILTERS.indexOf(filter));
-    if (!desktop) slideIn(swipeX, side * Math.max(240, width) * SLIDE_DISTANCE);
-    else if (deskSlide) slideIn(swipeX, side * DESK_SLIDE);
+    const side = slideSide(shown.indexOf(next) > shown.indexOf(filter));
+    if (desktop) {
+      setPages({ now: { folder: next, slot: 0 } });
+      if (deskSlide) slideIn(swipeX, side * DESK_SLIDE);
+      return;
+    }
+    const slot = pages.now.slot + side;
+    setPages({ now: { folder: next, slot }, beside: { folder: filter, slot: pages.now.slot } });
+    settle(slot);
   };
 
-  const chips = (
-    <ChipRow desktop={desktop} activeIndex={FILTERS.indexOf(filter)}>
-      <Chip label={t('All')} count={all.length} active={filter === 'all'} onPress={() => pickFilter('all')} />
-      <Chip label={t('Unread')} dot={unreadCount > 0} active={filter === 'unread'} onPress={() => pickFilter('unread')} />
-      <Chip label={t('People')} count={peopleCount} active={filter === 'people'} onPress={() => pickFilter('people')} />
-      <Chip label={t('Groups')} count={groupCount} active={filter === 'groups'} onPress={() => pickFilter('groups')} />
-      <Chip label={t('Channels')} count={channelCount} active={filter === 'channels'} onPress={() => pickFilter('channels')} />
+  const openFolderMenu = (folder: Filter, event: unknown) => setFolderMenu({ folder, ...pressPoint(event) });
+  const folderItems = (folder: Filter): ContextMenuItem[] => {
+    const chats = all.filter((c) => inFolder(c, folder));
+    const unread = chats.filter((c) => c.unreadCount > 0);
+    // Saved Messages has nobody to mute.
+    const loud = chats.filter((c) => !isSavedConversation(c));
+    const only = !!unreadOnly[folder];
+    return [
+      { icon: 'check-circle', label: t('Mark all as read'), disabled: !unread.length, onPress: () => unread.forEach((c) => chatStore.markRead(c.id)) },
+      ...(folder === 'unread'
+        ? []
+        : [
+            {
+              icon: 'message-circle' as const,
+              label: only ? t('Show all chats') : t('Show unread'),
+              onPress: () => {
+                setUnreadOnly((now) => ({ ...now, [folder]: !only }));
+                if (folder !== filter) pickFilter(folder);
+              },
+            },
+          ]),
+      { icon: 'bell-off', label: t('Mute all'), disabled: !loud.some((c) => !c.muted), onPress: () => void chatStore.setMutedAll(loud.map((c) => c.id), true) },
+      { icon: 'bell', label: t('Unmute all'), disabled: !loud.some((c) => c.muted), onPress: () => void chatStore.setMutedAll(loud.map((c) => c.id), false) },
+    ];
+  };
+  // A folder showing only its unread chats counts those, with a dot beside the number.
+  const folders = shown.map((id) => {
+    const chats = all.filter((c) => inFolder(c, id) && (!unreadOnly[id] || c.unreadCount > 0));
+    return { id, label: t(FOLDER_LABEL[id]), count: chats.length, only: !!unreadOnly[id] };
+  });
+
+  const chips = strip ? (
+    <ChipRow desktop={desktop} activeIndex={shown.indexOf(filter)}>
+      {folders.map((f) => (
+        <Chip
+          key={f.id}
+          label={f.label}
+          count={f.id === 'unread' ? undefined : f.count}
+          dot={(f.id === 'unread' || f.only) && f.count > 0}
+          active={filter === f.id}
+          onPress={() => pickFilter(f.id)}
+          onMenu={(event) => openFolderMenu(f.id, event)}
+        />
+      ))}
     </ChipRow>
-  );
+  ) : null;
 
   // Desktop: search is always there (Esc clears it) with "+" beside it, and the filters sit under it as tabs.
   const desktopTop = (
@@ -1032,27 +1219,24 @@ export function ChatList({
         </Tooltip>
       </View>
       {/* Liquid Glass & Telegram use pill filters; Classic keeps underlined text tabs. */}
-      {floatsPanes() ? (
+      {!strip ? null : floatsPanes() ? (
         chips
       ) : (
         <FilterTabs
           active={filter}
           onPick={pickFilter}
-          tabs={[
-            { id: 'all', label: t('All'), count: all.length },
-            { id: 'unread', label: t('Unread'), badge: unreadCount },
-            { id: 'people', label: t('People'), count: peopleCount },
-            { id: 'groups', label: t('Groups'), count: groupCount },
-            { id: 'channels', label: t('Channels'), count: channelCount },
-          ]}
+          onMenu={openFolderMenu}
+          tabs={folders.map((f) => ({ id: f.id, label: f.label, ...(f.id === 'unread' || f.only ? { badge: f.count } : { count: f.count }) }))}
         />
       )}
     </>
   );
 
-  const floatingChips = !desktop && floatsPanes();
+  const floatingChips = strip && !desktop && floatsPanes();
+  // A phone with only All left: no row, and no room kept for one.
+  const bare = !strip && !desktop;
   const header = (
-    <View style={{ gap: 12, paddingHorizontal: 16, paddingTop: desktop ? 16 : floatingChips ? 0 : 12, paddingBottom: floatingChips ? 0 : 10 }}>
+    <View style={{ gap: 12, paddingHorizontal: 16, paddingTop: desktop ? 16 : floatingChips || bare ? 0 : 12, paddingBottom: floatingChips || bare ? 0 : 10 }}>
       {desktop ? desktopTop : !floatingChips ? chips : null}
 
       {/* New version box: takes the place the sidebar search used to occupy. */}
@@ -1065,13 +1249,28 @@ export function ChatList({
           onChangeText={setQuery}
           onEscape={closeSearch}
           placeholder={t('Search chats, messages, people…')}
-          style={{ height: 52, marginTop: 10, marginBottom: floatingChips ? 6 : 0 }}
+          style={{ height: 52, marginTop: 10, marginBottom: floatingChips || bare ? 6 : 0 }}
         />
       )}
     </View>
   );
 
-  const swipeOpacity = desktop ? (deskSlide ? slideOpacity(swipeX, DESK_SLIDE / SLIDE_DISTANCE) : 1) : slideOpacity(swipeX, Math.max(240, width));
+  const page = (folder: Filter) => (
+    <FolderPage
+      folder={folder}
+      query={query}
+      unreadOnly={!!unreadOnly[folder]}
+      desktop={desktop}
+      topRoom={floatingChips ? 60 : bare ? 12 : 2}
+      selectedId={selectedId}
+      pinOrder={pinOrder}
+      toTop={toTop}
+      onOpen={onOpen}
+      onNewChat={onNewChat}
+      onShowAll={() => setUnreadOnly((now) => ({ ...now, [folder]: false }))}
+    />
+  );
+  const beside = pages.beside && shown.includes(pages.beside.folder) && pages.beside.folder !== filter ? pages.beside : null;
 
   return (
     <View style={{ flex: 1 }}>
@@ -1093,82 +1292,27 @@ export function ChatList({
             {chips}
           </View>
         )}
-        <Animated.View
-          ref={listBox}
-          style={[{ flex: 1 }, (!desktop || deskSlide) && { transform: [{ translateX: swipeX }], opacity: swipeOpacity }]}
-          {...(Platform.OS === 'web'
-            ? ({
-                onTouchStart: (e: any) => {
-                  if (listScrollY.current <= 2 && !refreshing) pullStartY.current = e?.touches?.[0]?.clientY ?? null;
-                },
-                onTouchMove: (e: any) => {
-                  if (pullStartY.current === null || listScrollY.current > 2 || refreshing) return;
-                  const dy = (e?.touches?.[0]?.clientY ?? 0) - pullStartY.current;
-                  setPullOffset(dy > 0 ? Math.min(72, dy * 0.5) : 0);
-                },
-                onTouchEnd: () => {
-                  if (pullStartY.current === null) return;
-                  pullStartY.current = null;
-                  if (pullOffset >= 48) void refreshChats();
-                  else setPullOffset(0);
-                },
-              } as object)
-            : {})}>
-          {(refreshing || pullOffset > 8) && (
-            <View style={{ alignItems: 'center', justifyContent: 'center', paddingTop: floatingChips ? 54 : 8, paddingBottom: 6 }}>
-              <FlockLoader size={30} color={colors.amberText} style={{ opacity: refreshing ? 1 : Math.min(1, pullOffset / 48) }} />
-            </View>
-          )}
-          <FlatList
-            ref={folderList}
-            key={listEpoch}
-            data={list}
-            keyExtractor={(c) => c.id}
-            {...(!desktop && Platform.OS === 'web' ? ({ dataSet: { mobileScroll: mobileScrolling ? 'active' : '1' } } as object) : {})}
-            showsVerticalScrollIndicator={desktop || mobileScrolling}
-            onScroll={(e) => {
-              listScrollY.current = e.nativeEvent.contentOffset.y;
-              if (!query) positions.current[filter] = listScrollY.current;
-              if (!desktop) bumpMobileScroll();
-            }}
-            scrollEventThrottle={16}
-            refreshControl={Platform.OS !== 'web' ? <RefreshControl refreshing={refreshing} onRefresh={() => void refreshChats()} tintColor={colors.amber} /> : undefined}
-            contentContainerStyle={{
-              ...(list.length === 0 ? { flexGrow: 1 } : {}),
-              padding: 16,
-              paddingTop: floatingChips ? 60 : 2,
-              gap: desktop ? 2 : 8,
-              paddingBottom: 24 + (desktop ? 0 : tabBarRoom()),
-            }}
-            renderItem={({ item }) => (
-              <ChatRow
-                c={item}
-                card={!desktop}
-                selected={item.id === selectedId}
-                onPress={() => onOpen(item)}
-                canMoveUp={item.pinned && pinOrder.indexOf(item.id) > 0}
-                canMoveDown={item.pinned && pinOrder.indexOf(item.id) < pinOrder.length - 1}
-              />
-            )}
-            ListEmptyComponent={
-              !loaded ? (
-                <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
-                  <FlockLoader color={colors.amberText} />
-                </View>
-              ) : (
-                <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12, paddingVertical: 48, paddingHorizontal: 24 }}>
-                  <Icon name={query ? 'search' : 'message-circle'} size={32} color={colors.textDim} />
-                  <T variant="body" color={colors.textMuted} style={{ textAlign: 'center' }}>
-                    {query ? t('No chats match your search.') : filter !== 'all' ? t('Nothing here yet.') : t('No conversations yet. Start one with someone from your flock.')}
-                  </T>
-                  {!query && filter === 'all' && <Button title={t('Start a chat')} icon="plus" size="sm" onPress={onNewChat} />}
-                </View>
-              )
-            }
-          />
-        </Animated.View>
+        {desktop ? (
+          <Animated.View style={[{ flex: 1 }, deskSlide && { transform: [{ translateX: swipeX }], opacity: slideOpacity(swipeX, DESK_SLIDE / SLIDE_DISTANCE) }]}>{page(filter)}</Animated.View>
+        ) : (
+          [{ folder: filter, slot: pages.now.slot }, ...(beside ? [beside] : [])].map((p) => (
+            // Keyed by folder: the one that came in stays the same list once it is the chosen one.
+            <Animated.View
+              key={p.folder}
+              pointerEvents={p.folder === filter ? 'auto' : 'none'}
+              style={[StyleSheet.absoluteFill, { transform: [{ translateX: Animated.multiply(Animated.subtract(p.slot, at), width) }] }]}>
+              {page(p.folder)}
+            </Animated.View>
+          ))
+        )}
       </View>
       <ContextMenu point={newMenu} items={newChatItems} onClose={() => setNewMenu(null)} />
+      <ContextMenu
+        point={folderMenu}
+        title={folderMenu ? t(FOLDER_LABEL[folderMenu.folder]) : undefined}
+        items={folderMenu ? folderItems(folderMenu.folder) : []}
+        onClose={() => setFolderMenu(null)}
+      />
       <ChangelogModal />
     </View>
   );
