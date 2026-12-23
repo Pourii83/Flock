@@ -245,10 +245,17 @@ export function JoinAudio({ joining }: { joining: boolean }) {
     setTone((await playTestTone(outputId)) ? 'idle' : 'failed');
   };
 
+  // The same rule as in the call: with the sound off the microphone is off too, and opening the
+  // microphone brings the sound back.
+  const micOff = muted || speakerMuted;
   const chooseMute = () => {
-    const next = !muted;
+    const next = !micOff;
     setMuted(next);
     saveStartMuted(next);
+    if (!next && speakerMuted) {
+      setSpeakerMuted(false);
+      saveStartSpeakerMuted(false);
+    }
   };
 
   const chooseSpeaker = () => {
@@ -296,9 +303,9 @@ export function JoinAudio({ joining }: { joining: boolean }) {
           </Pressable>
           {kind === 'input' ? (
             <RoundToggle
-              on={!muted}
-              icon={muted ? 'mic-off' : 'mic'}
-              label={muted ? t('Unmute') : t('Mute')}
+              on={!micOff}
+              icon={micOff ? 'mic-off' : 'mic'}
+              label={micOff ? t('Unmute') : t('Mute')}
               onPress={chooseMute}
             />
           ) : (

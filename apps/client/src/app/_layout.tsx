@@ -99,13 +99,16 @@ function RootStack() {
     // Give the fresh navigator a tick to finish mounting, then go back to the captured route.
     const timer = setTimeout(() => {
       try {
-        router.replace(restoreTo.current as never);
+        // A settings page goes back on top of the list, so Back still leads there after a repaint.
+        const section = restoreTo.current.startsWith('/settings/');
+        router.replace((section ? '/settings' : restoreTo.current) as never);
+        if (section) router.push(restoreTo.current as never);
       } catch {
         // The navigator can briefly be unavailable while it mounts; the user stays on the root.
       }
       reveal = setTimeout(() => {
         setShown(true);
-        appRevealed(restoreTo.current === '/settings');
+        appRevealed(restoreTo.current === '/settings' || restoreTo.current.startsWith('/settings/'));
       }, 40);
     }, 60);
     return () => {

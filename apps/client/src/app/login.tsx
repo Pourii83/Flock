@@ -55,7 +55,7 @@ export default function LoginScreen() {
           ref={passwordRef}
           label={t('Password')}
           icon="lock"
-          placeholder="••••••••"
+          placeholder={t('Enter your password')}
           secureTextEntry={!showPassword}
           autoComplete="current-password"
           textContentType="password"

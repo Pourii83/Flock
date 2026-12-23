@@ -149,6 +149,54 @@ export function FormatBar({ desktop, onFormat }: { desktop: boolean; onFormat: (
   );
 }
 
+/** The camera entry is for phones and tablets: a computer's browser would only open its file window. */
+const cameraOffered = () => Platform.OS !== 'web' || touchKeyboard();
+
+/** The address box for a selected word: the format bar's own float, in the same place (Flock Issues). */
+function LinkBar({ desktop, url, valid, onChange, onSubmit, onClose }: { desktop: boolean; url: string; valid: boolean; onChange: (url: string) => void; onSubmit: () => void; onClose: () => void }) {
+  return (
+    <View
+      {...appear}
+      style={{
+        position: 'absolute',
+        bottom: '100%',
+        start: desktop ? 24 : 12,
+        ...(desktop ? { width: 380, maxWidth: '90%' } : { end: 12 }),
+        zIndex: 21,
+        marginBottom: 8,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 2,
+        padding: 4,
+        ...floatSurface({ corner: radius.pill }),
+        ...(Platform.OS === 'web' ? ({ boxShadow: '0 8px 24px rgba(0,0,0,0.35)' } as object) : {}),
+      }}>
+      <View style={{ paddingStart: 12, paddingEnd: 6 }}>
+        <Icon name="link" size={17} color={colors.textMuted} />
+      </View>
+      <TextInput
+        autoFocus
+        accessibilityLabel={t('Add link')}
+        placeholder="https://example.com"
+        placeholderTextColor={colors.textMuted}
+        value={url}
+        autoCapitalize="none"
+        autoCorrect={false}
+        keyboardType="url"
+        returnKeyType="done"
+        submitBehavior="submit"
+        onSubmitEditing={() => valid && onSubmit()}
+        onKeyPress={(e) => e.nativeEvent.key === 'Escape' && onClose()}
+        onChangeText={onChange}
+        // An address reads left to right in Persian too.
+        style={[{ flex: 1, minWidth: 0, height: 36, paddingVertical: 0, color: colors.text, fontFamily: fonts.medium, fontSize: 16, textAlign: 'left', writingDirection: 'ltr' }, noOutline]}
+      />
+      <IconButton name="check" label={t('Add link')} disabled={!valid} onPress={onSubmit} size={36} iconSize={17} color={valid ? colors.amberText : colors.textMuted} />
+      <IconButton name="x" label={t('Cancel')} onPress={onClose} size={36} iconSize={17} />
+    </View>
+  );
+}
+
 /** A soft ring behind the record button that swells with the microphone's loudness, like Telegram's. */
 export function RecordHalo({ level, paused, size = 52, reach = 0.55, corner }: { level: () => number; paused: boolean; size?: number; reach?: number; corner?: number }) {
   const [scale] = useState(() => new Animated.Value(1.15));
@@ -704,7 +752,7 @@ export function Composer({
     // the menu opens over the button instead of off to one side (user report).
     node.measureInWindow((x, y, width) => {
       const menuWidth = 200;
-      const menuHeight = 10 + 2 * 44;
+      const menuHeight = 10 + (cameraOffered() ? 3 : 2) * 44;
       const towardEnd = x + width / 2 > windowWidth / 2;
       // Hung from the bottom edge: when a phone keyboard closes the box drops to the bottom and the menu
       // keeps its place right above it, instead of staying in mid-screen (user report).
@@ -735,6 +783,28 @@ export function Composer({
         } as DocumentPicker.DocumentPickerAsset;
       }),
     );
+  };
+  /** Takes a picture with the phone's camera; it waits in the composer like a chosen one (Flock Issues). */
+  const takePhoto = async () => {
+    setUploadError('');
+    try {
+      if (!(await ImagePicker.requestCameraPermissionsAsync()).granted) return setUploadError(t('Allow Flock to use the camera in the phone’s settings.'));
+      const taken = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1, cameraType: ImagePicker.CameraType.back });
+      const photo = taken.canceled ? null : taken.assets?.[0];
+      if (!photo) return;
+      await stageAssets([
+        {
+          uri: photo.uri,
+          name: photo.fileName || `photo-${Date.now()}.jpg`,
+          size: photo.fileSize,
+          mimeType: photo.mimeType || 'image/jpeg',
+          lastModified: Date.now(),
+          ...(photo.file ? { file: photo.file } : {}),
+        } as DocumentPicker.DocumentPickerAsset,
+      ]);
+    } catch {
+      setUploadError(t('Could not open the camera'));
+    }
   };
   const pickFile = async () => {
     setUploadError('');
@@ -1055,21 +1125,22 @@ export function Composer({
         </View>
       )}
       {link && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', padding: 8, backgroundColor: colors.base }}>
-          <TextInput autoFocus accessibilityLabel={t('Add link')} placeholder="https://example.com" placeholderTextColor={colors.textMuted}
-            style={{ flex: 1, color: colors.text, padding: 8 }} value={link.url} autoCapitalize="none" keyboardType="url"
-            onChangeText={(url) => setLink({ ...link, url })} />
-          <IconButton name="check" label={t('Add link')} disabled={text !== link.source || !/^https?:\/\/[^\s<>")]+$/i.test(link.url.trim())}
-            onPress={() => {
-              const label = text.slice(link.start, link.end).replaceAll(']', '］');
-              const url = link.url.trim();
-              const value = text.slice(0, link.start) + '[' + label + '](' + url + ')' + text.slice(link.end);
-              onChange(value);
-              inputRef.current?.focus();
-              setLink(null);
-            }} />
-          <IconButton name="x" label={t('Cancel')} onPress={() => setLink(null)} />
-        </View>
+        <LinkBar
+          desktop={desktop}
+          url={link.url}
+          valid={text === link.source && /^https?:\/\/[^\s<>")]+$/i.test(link.url.trim())}
+          onChange={(url) => setLink({ ...link, url })}
+          onClose={() => {
+            setLink(null);
+            inputRef.current?.focus();
+          }}
+          onSubmit={() => {
+            const label = text.slice(link.start, link.end).replaceAll(']', '］');
+            onChange(text.slice(0, link.start) + '[' + label + '](' + link.url.trim() + ')' + text.slice(link.end));
+            inputRef.current?.focus();
+            setLink(null);
+          }}
+        />
       )}
       {!link && formatting && !voice.recording && !voiceClip && (
         <FormatBar desktop={desktop} onFormat={applyFormat} />
@@ -1404,6 +1475,7 @@ export function Composer({
         point={attachMenu}
         onClose={() => setAttachMenu(null)}
         items={[
+          ...(cameraOffered() ? [{ icon: 'camera' as const, label: t('Take photo'), onPress: () => void takePhoto() }] : []),
           { icon: 'image', label: t('Photo or video'), onPress: () => void pickMedia() },
           { icon: 'file', label: t('File'), onPress: () => void pickFile() },
         ]}

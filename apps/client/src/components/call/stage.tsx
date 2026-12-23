@@ -327,24 +327,12 @@ export function Tile({
           <Icon name="refresh-ccw" size={17} color="#fff" />
         </Pressable>
       )}
-      {/* A prominent muted badge: the name chip at the bottom is easy to miss on a busy stage. */}
-      {!p.placeholder && p.muted && !p.screen && (
-        <View
-          accessibilityLabel={t('Muted')}
-          style={[
-            styles.glass,
-            {
-              position: 'absolute',
-              top: compact ? 6 : 10,
-              end: compact ? 6 : 10,
-              width: compact ? 22 : 26,
-              height: compact ? 22 : 26,
-              alignItems: 'center',
-              justifyContent: 'center',
-              borderColor: colors.danger,
-            },
-          ]}>
-          <Icon name="mic-off" size={compact ? 12 : 14} color={colors.danger} />
+      {/* Prominent badges for a muted microphone and for the sound turned off (Flock Issues): the name
+          chip at the bottom is easy to miss on a busy stage. */}
+      {!p.placeholder && (p.muted || p.deafened) && !p.screen && (
+        <View style={{ position: 'absolute', top: compact ? 6 : 10, end: compact ? 6 : 10, flexDirection: 'row', gap: compact ? 4 : 6 }}>
+          {p.deafened && <TileBadge icon="volume-x" label={t('Sound off')} compact={compact} />}
+          {p.muted && <TileBadge icon="mic-off" label={t('Muted')} compact={compact} />}
         </View>
       )}
       {!p.placeholder && (
@@ -370,6 +358,7 @@ export function Tile({
           ]}>
           {p.connecting && <Icon name="loader" size={12} color={colors.textMuted} />}
           {p.muted && <Icon name="mic-off" size={12} color={colors.danger} />}
+          {p.deafened && <Icon name="volume-x" size={12} color={colors.danger} />}
           {p.screen && <Icon name="monitor" size={12} color={colors.amberText} />}
           <T variant={compact ? 'labelSm' : 'label'} numberOfLines={1} style={{ flexShrink: 1 }}>
             {name}
@@ -378,6 +367,16 @@ export function Tile({
         </View>
       )}
     </Pressable>
+  );
+}
+
+/** A round red badge in a tile's top corner: microphone off, or sound off. */
+function TileBadge({ icon, label, compact }: { icon: IconName; label: string; compact?: boolean }) {
+  const size = compact ? 22 : 26;
+  return (
+    <View accessibilityLabel={label} style={[styles.glass, { width: size, height: size, alignItems: 'center', justifyContent: 'center', borderColor: colors.danger }]}>
+      <Icon name={icon} size={compact ? 12 : 14} color={colors.danger} />
+    </View>
   );
 }
 

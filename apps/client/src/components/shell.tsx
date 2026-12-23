@@ -12,7 +12,7 @@ import { Avatar } from './avatar';
 import { FlockMark } from './logo';
 import { ServerUpdateButton } from './server-update';
 import { TypingDots } from './typing-dots';
-import { T, Tooltip } from './ui';
+import { IconButton, T, Tooltip } from './ui';
 import { t } from '@/lib/i18n';
 
 /** A short status pill next to a page title ("Synced", "Offline"). */
@@ -99,7 +99,7 @@ export function PaneBrand({ style }: { style?: object }) {
  * Phone header: the Flock mark (opens app info) with the page's title beside it, the page's own buttons,
  * and the profile avatar. One row, so the page content starts right under it.
  */
-export function MobileHeader({ title: pageTitle, pill, pillColor, actions }: { title?: string; pill?: string; pillColor?: string; actions?: ReactNode }) {
+export function MobileHeader({ title: pageTitle, pill, pillColor, actions, onBack }: { title?: string; pill?: string; pillColor?: string; actions?: ReactNode; /** A page opened from another one: a back arrow takes the logo's place. */ onBack?: () => void }) {
   const { user } = useAuth();
   const [about, setAbout] = useState(false);
   const insets = useSafeAreaInsets();
@@ -128,27 +128,31 @@ export function MobileHeader({ title: pageTitle, pill, pillColor, actions }: { t
         zIndex: 12,
       }}>
       <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 0 }}>
-        <Tooltip label={aboutLabel} side="bottom" style={{ alignSelf: 'center' }}>
-          <Pressable
-            onPress={() => setAbout(true)}
-            accessibilityRole="button"
-            accessibilityLabel={aboutLabel}
-            hitSlop={6}
-            style={({ hovered }: any) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              borderRadius: radius.lg,
-              backgroundColor: hovered ? colors.surface : 'transparent',
-            })}>
-            <FlockMark size={30} tint={colors.text} />
-            {!title && (
-              <T variant="headlineSm" style={{ fontSize: 24 }}>
-                {t('Flock')}
-              </T>
-            )}
-          </Pressable>
-        </Tooltip>
+        {onBack ? (
+          <IconButton name="arrow-left" label={t('Back')} onPress={onBack} size={40} iconSize={22} />
+        ) : (
+          <Tooltip label={aboutLabel} side="bottom" style={{ alignSelf: 'center' }}>
+            <Pressable
+              onPress={() => setAbout(true)}
+              accessibilityRole="button"
+              accessibilityLabel={aboutLabel}
+              hitSlop={6}
+              style={({ hovered }: any) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                borderRadius: radius.lg,
+                backgroundColor: hovered ? colors.surface : 'transparent',
+              })}>
+              <FlockMark size={30} tint={colors.text} />
+              {!title && (
+                <T variant="headlineSm" style={{ fontSize: 24 }}>
+                  {t('Flock')}
+                </T>
+              )}
+            </Pressable>
+          </Tooltip>
+        )}
         {title ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 }}>
             <T variant="headlineSm" numberOfLines={1} style={{ fontSize: status === 'online' ? 24 : 19, letterSpacing: 0, flexShrink: 1 }}>

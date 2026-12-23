@@ -101,6 +101,8 @@ export type CallRemote = {
   speaking?: boolean;
   /** They muted their microphone (announced over signaling). */
   muted?: boolean;
+  /** They turned the call's sound off, so they hear nobody (announced over signaling). */
+  deafened?: boolean;
   /** How well my connection to them is doing (absent until measured). */
   net?: NetQuality;
   userId: string;
@@ -153,6 +155,8 @@ export type CallState = {
   speakerOn: boolean;
   /** Every received call sound is muted from the speaker button (voices, reactions and chat blips). */
   speakerMuted: boolean;
+  /** Turning the sound off also muted my microphone: turning it on again gives the microphone back. */
+  micMutedBySpeaker: boolean;
   frontCamera: boolean;
   localStream: MediaStream | null;
   screenStream: MediaStream | null;
@@ -221,6 +225,7 @@ const IDLE: CallState = {
   sharingScreen: false,
   speakerOn: false,
   speakerMuted: false,
+  micMutedBySpeaker: false,
   frontCamera: true,
   localStream: null,
   screenStream: null,
@@ -614,7 +619,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const announceMedia = useCallback(
     (to?: string) => {
       const c = callRef.current;
-      signal({ type: 'media', video: !!screenTrack.current || !c.cameraOff, screen: !!screenTrack.current, muted: c.micMuted }, to);
+      signal({ type: 'media', video: !!screenTrack.current || !c.cameraOff, screen: !!screenTrack.current, muted: c.micMuted, deafened: c.speakerMuted }, to);
       // A newcomer adopts the call's voice quality if someone already changed it.
       if (to && c.voiceBitrateAt) signal({ type: 'quality', voiceBitrate: c.voiceBitrate, at: c.voiceBitrateAt }, to);
     },
@@ -858,11 +863,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (data?.type === 'muted' && typeof data.muted === 'boolean') {
-        upsertRemote(from, { muted: data.muted });
+        upsertRemote(from, { muted: data.muted, ...(typeof data.deafened === 'boolean' ? { deafened: data.deafened } : {}) });
         return;
       }
       if (data?.type === 'media') {
-        upsertRemote(from, { video: !!data.video, screen: !!data.screen, ...(typeof data.muted === 'boolean' ? { muted: data.muted } : {}) });
+        upsertRemote(from, { video: !!data.video, screen: !!data.screen, ...(typeof data.muted === 'boolean' ? { muted: data.muted } : {}), ...(typeof data.deafened === 'boolean' ? { deafened: data.deafened } : {}) });
         return;
       }
       if (data?.type === 'offer') {
@@ -1190,8 +1195,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
         answeredAt: Date.now(),
         title: t('Meeting'),
         guest: !account,
-        micMuted: !!start?.muted,
+        // With the sound off the microphone is off too, as in the call itself (toggleSpeakerMute).
+        micMuted: !!start?.muted || !!start?.speakerMuted,
         speakerMuted: !!start?.speakerMuted,
+        micMutedBySpeaker: !!start?.speakerMuted && !start.muted,
       });
       acceptedHere.current = true;
       const stillHere = mediaKeeper();
@@ -1213,7 +1220,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       });
       const ready = await mediaReady.current;
       // The tracks already follow it (see prepareMedia); the others still have to be told.
-      if (ready && callRef.current.micMuted) signal({ type: 'muted', muted: true });
+      if (ready && callRef.current.micMuted) signal({ type: 'muted', muted: true, deafened: callRef.current.speakerMuted });
       for (const participant of (res.participants ?? []) as User[]) {
         if (!stillHere()) return null;
         upsertRemote(participant.id, { user: participant });
@@ -1368,14 +1375,23 @@ export function CallProvider({ children }: { children: ReactNode }) {
     [patch, refreshAudioDevices, replaceMicrophone],
   );
 
+  /** Sets my microphone and the call's sound together, and lets the others show it on my tile. */
+  const setMyAudio = useCallback(
+    (next: { micMuted: boolean; speakerMuted: boolean; micMutedBySpeaker: boolean }) => {
+      callRef.current.localStream?.getAudioTracks().forEach((t) => (t.enabled = !next.micMuted));
+      patch(next);
+      signal({ type: 'muted', muted: next.micMuted, deafened: next.speakerMuted });
+    },
+    [patch, signal],
+  );
+
   const toggleMic = useCallback(() => {
     const c = callRef.current;
-    const muted = !c.micMuted;
-    c.localStream?.getAudioTracks().forEach((t) => (t.enabled = !muted));
-    patch({ micMuted: muted });
-    // Let the others show the muted badge next to this participant.
-    signal({ type: 'muted', muted });
-  }, [patch, signal]);
+    const micMuted = !c.micMuted;
+    // Speaking while hearing nobody makes no sense: opening the microphone brings the sound back too,
+    // like Discord (Flock Issues).
+    setMyAudio({ micMuted, speakerMuted: micMuted && c.speakerMuted, micMutedBySpeaker: false });
+  }, [setMyAudio]);
 
   const toggleCamera = useCallback(async () => {
     const c = callRef.current;
@@ -1584,10 +1600,15 @@ export function CallProvider({ children }: { children: ReactNode }) {
     void selectAudioOutput(callRef.current.speakerOn ? 'AUTOMATIC' : 'SPEAKER_PHONE');
   }, [selectAudioOutput]);
 
-  /** Speaker button: silences every received call sound without touching the per-person volumes. */
+  /**
+   * Speaker button: silences every received call sound without touching the per-person volumes. The
+   * microphone goes off with it, and comes back with it unless it was already off (Flock Issues, like Discord).
+   */
   const toggleSpeakerMute = useCallback(() => {
-    setCall((c) => ({ ...c, speakerMuted: !c.speakerMuted }));
-  }, [setCall]);
+    const c = callRef.current;
+    if (c.speakerMuted) setMyAudio({ micMuted: c.micMuted && !c.micMutedBySpeaker, speakerMuted: false, micMutedBySpeaker: false });
+    else setMyAudio({ micMuted: true, speakerMuted: true, micMutedBySpeaker: !c.micMuted });
+  }, [setMyAudio]);
 
   /**
    * Browser front/back switch. Asks for the other *facing* (not the next device in the list, which
@@ -1854,7 +1875,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     const attempt = prepareMedia(false);
     mediaReady.current = attempt;
     if (!(await attempt)) return;
-    if (callRef.current.micMuted) signal({ type: 'muted', muted: true });
+    if (callRef.current.micMuted) signal({ type: 'muted', muted: true, deafened: callRef.current.speakerMuted });
     for (const remote of callRef.current.remotes) await offerTo(remote.userId).catch((e) => console.warn('[flock] offer failed', e));
   }, [patch, prepareMedia, signal, offerTo]);
 

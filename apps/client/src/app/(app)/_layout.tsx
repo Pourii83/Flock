@@ -20,6 +20,7 @@ export default function AppLayout() {
     <Stack screenOptions={{ headerShown: false, contentStyle: pageStyle() }} screenLayout={Platform.OS === 'web' ? undefined : PhonePage}>
       <Stack.Screen name="(tabs)" />
       <Stack.Screen name="chat/[id]" options={{ animation: 'slide_from_right' }} />
+      <Stack.Screen name="settings/[section]" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="info/[id]" options={{ animation: 'slide_from_right' }} />
       <Stack.Screen name="new-chat" options={sheet} />
       <Stack.Screen name="new-group" options={sheet} />

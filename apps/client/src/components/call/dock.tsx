@@ -3,7 +3,7 @@ import { View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 
 import { useIsWide } from '@/hooks/use-layout';
-import { colors, hoverFill, material, radius } from '@/theme';
+import { colors, hoverFill, material } from '@/theme';
 import { HandIcon, Icon, T, Tooltip, type IconName, UnreadBadge } from '../ui';
 import { t } from '@/lib/i18n';
 

@@ -144,6 +144,7 @@ function ActiveCall() {
       net: call.localNet,
       // A blocked microphone: the loader is on my tile, since I'm the one not connected (Flock Issues).
       muted: call.micMuted || call.mediaBlocked,
+      deafened: call.speakerMuted,
       connecting: call.mediaBlocked,
       screen: call.sharingScreen,
       screenStream: call.sharingScreen ? call.screenStream : null,
@@ -158,6 +159,7 @@ function ActiveCall() {
       audio: r.stream,
       net: r.net,
       muted: r.muted,
+      deafened: r.deafened,
       screen: r.screen && hasVideo(r),
       screenStream: r.screen && hasVideo(r) ? r.stream : null,
       // They are in the call; with my microphone blocked the missing link is mine, not theirs.
@@ -318,6 +320,7 @@ function ActiveCall() {
             <Animated.View style={[styles.glass, { position: 'absolute', start: 16, bottom: padBottom, paddingHorizontal: 12, paddingVertical: 5, flexDirection: 'row', gap: 6, alignItems: 'center' }, webTransition('bottom') as object]}>
               <T variant="label">{callName(call, single.user)}</T>
               {single.muted && <Icon name="mic-off" size={14} color={colors.danger} />}
+              {single.deafened && <Icon name="volume-x" size={14} color={colors.danger} />}
               <NetBadge q={single.net} size={18} label={netBadgeLabel(single.net, single.user?.displayName)} />
             </Animated.View>
             <Animated.View style={[{ position: 'absolute', end: 16, bottom: padBottom }, webTransition('bottom') as object]}>

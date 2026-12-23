@@ -283,7 +283,7 @@ function ChangePasswordSection() {
         <Field
           label={t('Current password')}
           icon="key"
-          placeholder="••••••••"
+          placeholder={t('Enter your password')}
           secureTextEntry={!show}
           autoComplete="current-password"
           textContentType="password"
@@ -297,7 +297,7 @@ function ChangePasswordSection() {
           ref={nextRef}
           label={t('New password')}
           icon="lock"
-          placeholder="••••••••"
+          placeholder={t('At least 6 characters')}
           secureTextEntry={!show}
           autoComplete="new-password"
           textContentType="newPassword"
@@ -310,7 +310,7 @@ function ChangePasswordSection() {
           ref={repeatRef}
           label={t('Repeat new password')}
           icon="lock"
-          placeholder="••••••••"
+          placeholder={t('Repeat your password')}
           secureTextEntry={!show}
           autoComplete="new-password"
           textContentType="newPassword"

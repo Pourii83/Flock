@@ -166,6 +166,8 @@ export type Person = {
   /** The shared screen itself, for the dimmed preview on a tile while it isn't open. */
   screenStream?: MediaStream | null;
   muted?: boolean;
+  /** They turned the call's sound off and hear nobody. */
+  deafened?: boolean;
   /** Hand raised in a group call. */
   raised?: boolean;
   connecting?: boolean;

@@ -48,7 +48,7 @@ export default function ChangePasswordScreen() {
         <Field
           label={t('Password you were given')}
           icon="key"
-          placeholder="••••••••"
+          placeholder={t('Enter your password')}
           secureTextEntry={!show}
           autoComplete="current-password"
           textContentType="password"
@@ -62,7 +62,7 @@ export default function ChangePasswordScreen() {
           ref={nextRef}
           label={t('New password')}
           icon="lock"
-          placeholder="••••••••"
+          placeholder={t('At least 6 characters')}
           secureTextEntry={!show}
           autoComplete="new-password"
           textContentType="newPassword"
@@ -75,7 +75,7 @@ export default function ChangePasswordScreen() {
           ref={repeatRef}
           label={t('Repeat new password')}
           icon="lock"
-          placeholder="••••••••"
+          placeholder={t('Repeat your password')}
           secureTextEntry={!show}
           autoComplete="new-password"
           textContentType="newPassword"

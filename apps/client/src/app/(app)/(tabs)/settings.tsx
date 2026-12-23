@@ -64,11 +64,14 @@ function ActionRow({
   label,
   value,
   onPress,
+  strong,
 }: {
   icon: IconName;
   label: string;
   value?: string;
   onPress: () => void;
+  /** The row's name is what is read here, not a caption beside a value. */
+  strong?: boolean;
 }) {
   return (
     <Pressable
@@ -88,7 +91,7 @@ function ActionRow({
       <View style={{ width: 38, height: 38, borderRadius: 12, backgroundColor: colors.surfaceHigh, alignItems: 'center', justifyContent: 'center' }}>
         <Icon name={icon} size={17} color={colors.amberText} />
       </View>
-      <T variant="body" color={colors.textMuted} style={{ flex: 1 }}>
+      <T variant={strong ? 'labelLg' : 'body'} color={strong ? colors.text : colors.textMuted} style={{ flex: 1 }}>
         {label}
       </T>
       {!!value && (
@@ -401,7 +404,7 @@ function NotificationSettings() {
   );
 }
 
-type SectionKey = 'theme' | 'appearance' | 'chats' | 'language' | 'audio' | 'notifications' | 'server' | 'admin' | 'about';
+export type SectionKey = 'theme' | 'appearance' | 'chats' | 'language' | 'audio' | 'notifications' | 'server' | 'admin' | 'about';
 
 /** One settings card (Stitch): an amber icon tile, a title and a one-line description over its controls. */
 function SettingsSection({
@@ -411,6 +414,7 @@ function SettingsSection({
   children,
   section,
   onY,
+  bare,
 }: {
   icon: IconName;
   title: string;
@@ -418,24 +422,32 @@ function SettingsSection({
   children: ReactNode;
   section: SectionKey;
   onY?: (section: SectionKey, y: number) => void;
+  /** On its own page the header already carries the title. */
+  bare?: boolean;
 }) {
   return (
     <View
       onLayout={(e) => onY?.(section, e.nativeEvent.layout.y)}
       style={[{ backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: 20, gap: 18 }, material('card')]}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-        <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: colors.amberTint, alignItems: 'center', justifyContent: 'center' }}>
-          <Icon name={icon} size={20} color={colors.amberText} />
+      {bare ? (
+        <T variant="bodySm" color={colors.textMuted}>
+          {subtitle}
+        </T>
+      ) : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+          <View style={{ width: 42, height: 42, borderRadius: 13, backgroundColor: colors.amberTint, alignItems: 'center', justifyContent: 'center' }}>
+            <Icon name={icon} size={20} color={colors.amberText} />
+          </View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T variant="headlineSm" style={{ fontSize: 18 }}>
+              {title}
+            </T>
+            <T variant="bodySm" color={colors.textMuted}>
+              {subtitle}
+            </T>
+          </View>
         </View>
-        <View style={{ flex: 1, gap: 2 }}>
-          <T variant="headlineSm" style={{ fontSize: 18 }}>
-            {title}
-          </T>
-          <T variant="bodySm" color={colors.textMuted}>
-            {subtitle}
-          </T>
-        </View>
-      </View>
+      )}
       {children}
     </View>
   );
@@ -557,12 +569,21 @@ function CacheSettings() {
   );
 }
 
-function SettingsBody() {
+/**
+ * Everything in one long page on wide windows. Phones get a list of the sections' names, each opening
+ * a page of its own (`only`, Flock Issues).
+ */
+function SettingsBody({ only }: { only?: SectionKey }) {
+  const wide = useIsWide();
+  const list = !wide && !only;
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
   const restored = useRef(false);
   const viewHeight = useRef(0);
   // Web: put the page back at its old spot before the first paint, so it never shows the top first.
   useLayoutEffect(() => {
+    if (list) return;
+    // Until this page is scrolled, a theme change comes back to its top, not to another page's spot.
+    if (only) rememberSettingsScroll(0);
     const y = settingsScrollToRestore();
     if (y <= 0 || Platform.OS !== 'web') return;
     const node = (scrollRef.current as unknown as { getScrollableNode?: () => HTMLElement } | null)?.getScrollableNode?.();
@@ -589,13 +610,12 @@ function SettingsBody() {
     };
     frame = requestAnimationFrame(retry);
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [list, only]);
   const { user, logout } = useAuth();
   const serverUrl = useServerUrl();
   const connected = useChat((s) => s.connected);
   const brand = useBranding();
   const [about, setAbout] = useState(false);
-  const wide = useIsWide();
   // Desktop: a section menu beside the page jumps to each card (Stitch Settings).
   const offsets = useRef<Partial<Record<SectionKey, number>>>({});
   const [activeSection, setActiveSection] = useState<SectionKey>('theme');
@@ -619,16 +639,20 @@ function SettingsBody() {
     { key: 'about', icon: 'info', label: t('About'), show: true },
   ];
 
+  const shows = (key: SectionKey) => (wide && !only) || only === key;
+
   const page = (
     <ScrollView
       ref={scrollRef}
       {...(!wide && Platform.OS === 'web' ? ({ dataSet: { mobileScroll: '1' } } as object) : {})}
       scrollEventThrottle={32}
-      onScroll={(event) => rememberSettingsScroll(event.nativeEvent.contentOffset.y)}
+      onScroll={(event) => {
+        if (!list) rememberSettingsScroll(event.nativeEvent.contentOffset.y);
+      }}
       onContentSizeChange={(_w, height) => {
         // Right after a repaint-remount, return to where the page was. The page grows as its
         // sections render, so keep going until it is tall enough to reach the old spot.
-        if (restored.current) return;
+        if (restored.current || list) return;
         const y = settingsScrollToRestore();
         if (y > 0) scrollRef.current?.scrollTo({ y, animated: false });
         // Web: trust only where the page really is (an early, shorter layout clamps the scroll).
@@ -644,98 +668,124 @@ function SettingsBody() {
       }}
       style={wide ? { flex: 1 } : undefined}
       contentContainerStyle={{ paddingHorizontal: wide ? 20 : 14, paddingVertical: 20, gap: 16, paddingBottom: 24 + tabBarRoom(), maxWidth: 760, width: '100%', alignSelf: 'center' }}>
-      <Pressable
-        onPress={() => router.navigate('/profile')}
-        accessibilityRole="button"
-        accessibilityLabel={t('Your profile')}
-        style={({ hovered }: any) => ({
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: 14,
-          padding: 16,
-          borderRadius: radius.xl,
-          borderWidth: 1,
-          borderColor: colors.border,
-          backgroundColor: hovered ? colors.surfaceHigh : colors.surface,
-          ...material('card'),
-        })}>
-        <Avatar user={user ? { ...user, online: connected } : null} size={56} ringBg={colors.surface} />
-        <View style={{ flex: 1 }}>
-          <T variant="headlineSm" numberOfLines={1}>
-            {user?.displayName}
-          </T>
-          <T variant="bodySm" color={colors.amberText} numberOfLines={1}>
-            @{user?.username}
-          </T>
+      {!only && (
+        <Pressable
+          onPress={() => router.navigate('/profile')}
+          accessibilityRole="button"
+          accessibilityLabel={t('Your profile')}
+          style={({ hovered }: any) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 14,
+            padding: 16,
+            borderRadius: radius.xl,
+            borderWidth: 1,
+            borderColor: colors.border,
+            backgroundColor: hovered ? colors.surfaceHigh : colors.surface,
+            ...material('card'),
+          })}>
+          <Avatar user={user ? { ...user, online: connected } : null} size={56} ringBg={colors.surface} />
+          <View style={{ flex: 1 }}>
+            <T variant="headlineSm" numberOfLines={1}>
+              {user?.displayName}
+            </T>
+            <T variant="bodySm" color={colors.amberText} numberOfLines={1}>
+              @{user?.username}
+            </T>
+          </View>
+          <Icon name="chevron-right" size={18} color={colors.textMuted} />
+        </Pressable>
+      )}
+
+      {list && (
+        <View style={[{ backgroundColor: colors.surface, borderRadius: radius.xl, borderWidth: 1, borderColor: colors.border, padding: 12 }, material('card')]}>
+          {sections
+            .filter((x) => x.show)
+            .map((x) => (
+              // The admin section is one button to its own screen: straight there.
+              <ActionRow key={x.key} icon={x.icon} label={x.label} strong onPress={() => router.push(x.key === 'admin' ? '/admin' : (`/settings/${x.key}` as never))} />
+            ))}
         </View>
-        <Icon name="chevron-right" size={18} color={colors.textMuted} />
-      </Pressable>
+      )}
 
-      <SettingsSection icon="layers" title={t('Theme')} subtitle={t('The look of the whole app, from its colors to its bubbles.')} section="theme" onY={recordY}>
-        <StylePicker />
-      </SettingsSection>
+      {shows('theme') && (
+        <SettingsSection icon="layers" title={t('Theme')} subtitle={t('The look of the whole app, from its colors to its bubbles.')} section="theme" onY={recordY} bare={!!only}>
+          <StylePicker />
+        </SettingsSection>
+      )}
 
-      <SettingsSection
-        icon="droplet"
-        title={t('Appearance')}
-        subtitle={t('Light or dark, and the accent color.')}
-        section="appearance"
-        onY={recordY}>
-        <SubLabel>{t('Mode')}</SubLabel>
-        <ThemePicker />
-        <SubLabel>{t('Accent color')}</SubLabel>
-        <AccentPicker />
-      </SettingsSection>
+      {shows('appearance') && (
+        <SettingsSection
+          icon="droplet"
+          title={t('Appearance')}
+          subtitle={t('Light or dark, and the accent color.')}
+          section="appearance"
+          onY={recordY}
+          bare={!!only}>
+          <SubLabel>{t('Mode')}</SubLabel>
+          <ThemePicker />
+          <SubLabel>{t('Accent color')}</SubLabel>
+          <AccentPicker />
+        </SettingsSection>
+      )}
 
-      <SettingsSection icon="message-circle" title={t('Chats & media')} subtitle={t('Media downloads and chat behavior on this device.')} section="chats" onY={recordY}>
-        <AutoDownloadSettings />
-        <CacheSettings />
-        {!wide && <SwipeLoopSetting />}
-      </SettingsSection>
+      {shows('chats') && (
+        <SettingsSection icon="message-circle" title={t('Chats & media')} subtitle={t('Media downloads and chat behavior on this device.')} section="chats" onY={recordY} bare={!!only}>
+          <AutoDownloadSettings />
+          <CacheSettings />
+          {!wide && <SwipeLoopSetting />}
+        </SettingsSection>
+      )}
 
-      <SettingsSection icon="globe" title={t('Language')} subtitle={t('English or Persian; Persian lays the app out right to left.')} section="language" onY={recordY}>
-        <LanguagePicker />
-      </SettingsSection>
+      {shows('language') && (
+        <SettingsSection icon="globe" title={t('Language')} subtitle={t('English or Persian; Persian lays the app out right to left.')} section="language" onY={recordY} bare={!!only}>
+          <LanguagePicker />
+        </SettingsSection>
+      )}
 
-      <SettingsSection icon="mic" title={t('Calls & audio')} subtitle={t('Default noise cancellation for your microphone in calls.')} section="audio" onY={recordY}>
-        <NoisePicker />
-        <CallAutoHideSetting />
-        {micTestSupported && <MicTest />}
-      </SettingsSection>
+      {shows('audio') && (
+        <SettingsSection icon="mic" title={t('Calls & audio')} subtitle={t('Default noise cancellation for your microphone in calls.')} section="audio" onY={recordY} bare={!!only}>
+          <NoisePicker />
+          <CallAutoHideSetting />
+          {micTestSupported && <MicTest />}
+        </SettingsSection>
+      )}
 
-      {notificationsSupported && (
-        <SettingsSection icon="bell" title={t('Notifications')} subtitle={t('What reaches you while Flock is in the background.')} section="notifications" onY={recordY}>
+      {shows('notifications') && notificationsSupported && (
+        <SettingsSection icon="bell" title={t('Notifications')} subtitle={t('What reaches you while Flock is in the background.')} section="notifications" onY={recordY} bare={!!only}>
           <NotificationSettings />
         </SettingsSection>
       )}
 
-      {isInstalledApp && (
-        <SettingsSection icon="server" title={t('Server')} subtitle={t('The Flock server this app talks to.')} section="server" onY={recordY}>
+      {shows('server') && isInstalledApp && (
+        <SettingsSection icon="server" title={t('Server')} subtitle={t('The Flock server this app talks to.')} section="server" onY={recordY} bare={!!only}>
           <ServerSettings />
         </SettingsSection>
       )}
 
-      {user?.isAdmin && (
-        <SettingsSection icon="sliders" title={t('Server admin')} subtitle={t('Users, sign-up and upload limits for everyone on this server.')} section="admin" onY={recordY}>
+      {shows('admin') && user?.isAdmin && (
+        <SettingsSection icon="sliders" title={t('Server admin')} subtitle={t('Users, sign-up and upload limits for everyone on this server.')} section="admin" onY={recordY} bare={!!only}>
           <Button title={t('App settings')} icon="sliders" variant="ghost" onPress={() => router.push('/admin')} />
         </SettingsSection>
       )}
 
-      <SettingsSection icon="info" title={t('About')} subtitle={t('Connection, server and version.')} section="about" onY={recordY}>
-        <View>
-          <InfoRow icon="activity" label={t('Connection')} value={connected ? t('Live') : t('Reconnecting…')} />
-          <InfoRow icon="server" label={t('Server')} value={serverUrl.replace(/^https?:\/\//, '')} />
-          <InfoRow icon="smartphone" label={t('Platform')} value={Platform.OS === 'web' ? t('Web / Desktop') : Platform.OS} />
-          <InfoRow icon="info" label={t('Version')} value={Constants.expoConfig?.version ?? '—'} />
-          <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
-          {/* The repository link lives in the About dialog only (user request). */}
-          <ActionRow icon="info" label={t('About {name}', { name: brand.appName })} onPress={() => setAbout(true)} />
-          {/* In a browser tab: add the app to the home screen, also after its tip was closed (Flock Issues). */}
-          {canInstallApp() && <ActionRow icon="download" label={t('Install Flock')} onPress={() => void installApp()} />}
-        </View>
-      </SettingsSection>
+      {shows('about') && (
+        <SettingsSection icon="info" title={t('About')} subtitle={t('Connection, server and version.')} section="about" onY={recordY} bare={!!only}>
+          <View>
+            <InfoRow icon="activity" label={t('Connection')} value={connected ? t('Live') : t('Reconnecting…')} />
+            <InfoRow icon="server" label={t('Server')} value={serverUrl.replace(/^https?:\/\//, '')} />
+            <InfoRow icon="smartphone" label={t('Platform')} value={Platform.OS === 'web' ? t('Web / Desktop') : Platform.OS} />
+            <InfoRow icon="info" label={t('Version')} value={Constants.expoConfig?.version ?? '—'} />
+            <View style={{ height: 1, backgroundColor: colors.border, marginVertical: 4 }} />
+            {/* The repository link lives in the About dialog only (user request). */}
+            <ActionRow icon="info" label={t('About {name}', { name: brand.appName })} onPress={() => setAbout(true)} />
+            {/* In a browser tab: add the app to the home screen, also after its tip was closed (Flock Issues). */}
+            {canInstallApp() && <ActionRow icon="download" label={t('Install Flock')} onPress={() => void installApp()} />}
+          </View>
+        </SettingsSection>
+      )}
 
-      <Button title={t('Sign out')} icon="log-out" variant="danger" onPress={logout} />
+      {!only && <Button title={t('Sign out')} icon="log-out" variant="danger" onPress={logout} />}
 
       <AppInfoDialog visible={about} onClose={() => setAbout(false)} />
     </ScrollView>
@@ -779,6 +829,37 @@ function SettingsBody() {
       </SidebarPane>
       {page}
     </View>
+  );
+}
+
+const SECTION_TITLES: Record<SectionKey, string> = {
+  theme: 'Theme',
+  appearance: 'Appearance',
+  chats: 'Chats & media',
+  language: 'Language',
+  audio: 'Calls & audio',
+  notifications: 'Notifications',
+  server: 'Server',
+  admin: 'Server admin',
+  about: 'About',
+};
+
+/** Phones: one section of Settings on a page of its own, opened from the list. */
+export function SettingsSectionPage({ section }: { section: string }) {
+  const wide = useIsWide();
+  const known = Object.hasOwn(SECTION_TITLES, section);
+  const close = () => (router.canGoBack() ? router.back() : router.replace('/settings'));
+  // A phone turned sideways or a widened window has the whole page beside the menu: back to that.
+  useEffect(() => {
+    if (wide || !known) close();
+  }, [wide, known]);
+  if (wide || !known) return null;
+  const key = section as SectionKey;
+  return (
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.canvas }}>
+      <MobileHeader title={t(SECTION_TITLES[key])} onBack={close} />
+      <SettingsBody only={key} />
+    </SafeAreaView>
   );
 }
 
