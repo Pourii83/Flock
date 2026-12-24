@@ -15,7 +15,7 @@ import {
 import { Pressable } from '@/components/pressable';
 
 import { EMOJI_ALIASES, EMOJI_CATEGORY_TABS, EMOJI_GROUPS, EMOJI_NAMES, type EmojiCategoryId } from '@/lib/emoji';
-import { isRTL, t } from '@/lib/i18n';
+import { t } from '@/lib/i18n';
 import { getItem, setItem } from '@/lib/storage';
 import { colors, fonts, frostedOnGlass, hoverFill, nestedRadius, radius } from '@/theme';
 import { Icon, T, Tooltip, noOutline, persianFont } from './ui';
@@ -214,7 +214,7 @@ export function EmojiPicker({
             borderColor: colors.surfaceHigh,
             paddingHorizontal: 10,
           }}>
-          {!isRTL() && <Icon name="search" size={15} color={colors.textMuted} />}
+          <Icon name="search" size={15} color={colors.textMuted} />
           <TextInput
             ref={searchRef}
             value={query}
@@ -233,7 +233,6 @@ export function EmojiPicker({
               <Icon name="x" size={14} color={colors.textMuted} />
             </Pressable>
           )}
-          {isRTL() && <Icon name="search" size={15} color={colors.textMuted} />}
         </View>
         {!!onClose && (
           <Tooltip label={t('Close')}>
