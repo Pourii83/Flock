@@ -4,7 +4,6 @@ import { Pressable } from '@/components/pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useIsWide } from '@/hooks/use-layout';
-import { prefersReducedMotion } from '@/lib/spring';
 import { REACTION_MS, type CallReaction } from '@/state/calls';
 import { colors, radius } from '@/theme';
 import { Avatar } from '../avatar';
@@ -470,14 +469,15 @@ export function ScreenStage({
       : 'chevron-down';
   const stripToggleLabel = fullWidth ? t('Show participants') : t('Hide participants');
   // The strip slides shut and open instead of popping (Flock Issues): its width (its height on a
-  // phone), the gap beside it and the stage's padding all follow one value.
+  // phone), the gap beside it and the stage's padding all follow one value. Also with the system's
+  // animations turned off: it is short, answers a press, and without it the picture jumps (Flock Issues).
   const [open] = useState(() => new Animated.Value(fullWidth ? 0 : 1));
   const [stripShown, setStripShown] = useState(!fullWidth);
   if (!fullWidth && !stripShown) setStripShown(true);
   useEffect(() => {
     const animation = Animated.timing(open, {
       toValue: fullWidth ? 0 : 1,
-      duration: prefersReducedMotion() ? 0 : 280,
+      duration: 280,
       easing: Easing.out(Easing.cubic),
       useNativeDriver: false,
     });
