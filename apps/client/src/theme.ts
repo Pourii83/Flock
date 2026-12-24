@@ -1207,7 +1207,14 @@ export function applyTheme(next: ThemeMode) {
       @keyframes flock-pop { from { opacity: 0; transform: scale(0.92); } to { opacity: 1; transform: none; } }
       @keyframes flock-appear { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
       @keyframes flock-appear-down { from { opacity: 0; transform: translateY(-6px); } to { opacity: 1; transform: none; } }
-      @media (prefers-reduced-motion: reduce) { [data-appear] { animation: none; } }
+      [data-menu-pop='in'] { animation: flock-menu-in 260ms cubic-bezier(0.2, 0.9, 0.25, 1) both; }
+      [data-menu-pop='out'] { animation: flock-menu-out 150ms ease-out both; }
+      @keyframes flock-menu-in { from { opacity: 0; scale: 0.82; } 55% { opacity: 1; } to { opacity: 1; scale: 1; } }
+      @keyframes flock-menu-out { from { opacity: 1; scale: 1; } to { opacity: 0; scale: 0.94; } }
+      /* Persian: an empty field waits for Persian, so its hint starts on the right (Flock Issues); what is
+         typed keeps the side of its own language. Not where the hint is an address or a colour code. */
+      html[dir='rtl'] :is(input, textarea):placeholder-shown:not([placeholder^='http'], [placeholder^='#']) { direction: rtl; text-align: right; }
+      @media (prefers-reduced-motion: reduce) { [data-appear], [data-menu-pop] { animation: none; } }
       @keyframes flock-spoiler {
         from { background-position: 0 0, 2px 3px, 5px 1px; }
         to { background-position: 8px -12px, -10px 9px, 14px 19px; }

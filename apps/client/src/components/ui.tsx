@@ -375,6 +375,7 @@ export function SearchBar({
   onClose?: () => void;
   closeLabel?: string;
 }) {
+  const glass = <Icon name="search" size={17} color={colors.textMuted} />;
   return (
     <View
       style={[
@@ -391,7 +392,8 @@ export function SearchBar({
         },
         style,
       ]}>
-      <Icon name="search" size={17} color={colors.textMuted} />
+      {/* On the left in both languages: in Persian the text has the right side to itself (Flock Issues). */}
+      {!isRTL() && glass}
       <TextInput
         value={value}
         onChangeText={onChangeText}
@@ -414,6 +416,7 @@ export function SearchBar({
           <Icon name="x" size={16} color={colors.textMuted} />
         </Pressable>
       )}
+      {isRTL() && glass}
       {!value && shortcut && (
         <View style={{ backgroundColor: colors.surfaceHigh, borderRadius: 6, paddingHorizontal: 7, paddingVertical: 2 }}>
           <T variant="labelSm" color={colors.textMuted}>

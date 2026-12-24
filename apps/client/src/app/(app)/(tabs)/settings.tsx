@@ -17,7 +17,8 @@ import { ThemePicker } from '@/components/theme-picker';
 import { MobileHeader } from '@/components/shell';
 import { SidebarPane } from '@/components/sidebar-pane';
 import { clearVideoThumbCache } from '@/components/video-thumb';
-import { Button, Icon, T, noOutline, type IconName } from '@/components/ui';
+import { EmojiPickerModal } from '@/components/emoji-picker';
+import { Button, Icon, IconButton, T, noOutline, type IconName } from '@/components/ui';
 import { useIsWide } from '@/hooks/use-layout';
 import { ServerField, useServerField } from '@/components/server-field';
 import { useBranding } from '@/lib/brand';
@@ -38,9 +39,9 @@ import {
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
 import { markRemount, rememberSettingsScroll, settingsScrollToRestore, settingsRestored } from '@/lib/settings-scroll';
-import { colors, DEFAULT_ACCENT, fonts, glassControl, isTelegram, material, radius, setAccent, tabBarRoom, TELEGRAM_DEFAULT_ACCENT, useAccent } from '@/theme';
+import { colors, controlRadius, DEFAULT_ACCENT, fonts, glassControl, isTelegram, material, radius, setAccent, tabBarRoom, TELEGRAM_DEFAULT_ACCENT, useAccent } from '@/theme';
 import { t } from '@/lib/i18n';
-import { CHAT_FOLDERS, FOLDER_LABEL, setAutoDownloadPhotos, setAutoDownloadVideos, setCallAutoHide, setFolderShown, setSwipeLoop, useAutoDownloadPhotos, useAutoDownloadVideos, useCallAutoHide, useChatFolders, useSwipeLoop } from '@/lib/chat-prefs';
+import { FOLDER_LABEL, moveFolder, QUICK_REACTIONS, setQuickReaction, useFolderOrder, useQuickReaction, setAutoDownloadPhotos, setAutoDownloadVideos, setCallAutoHide, setFolderShown, setSwipeLoop, useAutoDownloadPhotos, useAutoDownloadVideos, useCallAutoHide, useChatFolders, useSwipeLoop } from '@/lib/chat-prefs';
 
 function InfoRow({ icon, label, value }: { icon: IconName; label: string; value: string }) {
   return (
@@ -478,15 +479,52 @@ function SwipeLoopSetting() {
 /** Which folders the strip above the chat list shows. "All" always stays, so it is not listed (Flock Issues). */
 function FolderSettings() {
   const shown = useChatFolders();
+  const order = useFolderOrder().filter((folder) => folder !== 'all');
   return (
     <>
       <SubLabel>{t('Chat folders')}</SubLabel>
       <T variant="bodySm" color={colors.textMuted}>
-        {t('Pick the folders shown above your chats. All is always there; with every other folder off, the row is hidden.')}
+        {t('Pick the folders shown above your chats. All is always there; with every other folder off, the row is hidden. The arrows change their order.')}
       </T>
-      {CHAT_FOLDERS.filter((folder) => folder !== 'all').map((folder) => (
-        <SwitchRow key={folder} framed label={t(FOLDER_LABEL[folder])} value={shown.includes(folder)} onChange={(next) => void setFolderShown(folder, next)} />
+      {order.map((folder, index) => (
+        <View key={folder} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <SwitchRow framed label={t(FOLDER_LABEL[folder])} value={shown.includes(folder)} onChange={(next) => void setFolderShown(folder, next)} />
+          </View>
+          <IconButton name="chevron-up" label={`${t('Move up')}: ${t(FOLDER_LABEL[folder])}`} size={36} iconSize={18} rounded={controlRadius()} disabled={index === 0} onPress={() => void moveFolder(folder, -1)} />
+          <IconButton name="chevron-down" label={`${t('Move down')}: ${t(FOLDER_LABEL[folder])}`} size={36} iconSize={18} rounded={controlRadius()} disabled={index === order.length - 1} onPress={() => void moveFolder(folder, 1)} />
+        </View>
       ))}
+    </>
+  );
+}
+
+/** The emoji a double click puts on a message (Flock Issues). */
+function QuickReactionSetting() {
+  const chosen = useQuickReaction();
+  const [picking, setPicking] = useState(false);
+  const offered: string[] = (QUICK_REACTIONS as readonly string[]).includes(chosen) ? [...QUICK_REACTIONS] : [...QUICK_REACTIONS, chosen];
+  return (
+    <>
+      <SubLabel>{t('Quick reaction')}</SubLabel>
+      <T variant="bodySm" color={colors.textMuted}>
+        {t('Double-click a message, or double-tap it on a phone, to react with this emoji. Doing it again takes it back.')}
+      </T>
+      <View accessibilityRole="radiogroup" style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 }}>
+        {offered.map((emoji) => (
+          <ChoiceChip key={emoji} label={emoji} selected={emoji === chosen} onPress={() => void setQuickReaction(emoji)} />
+        ))}
+        <IconButton name="plus" label={t('Choose another emoji')} size={34} iconSize={17} bg={colors.surface} onPress={() => setPicking(true)} />
+      </View>
+      {picking && (
+        <EmojiPickerModal
+          onPick={(emoji) => {
+            void setQuickReaction(emoji);
+            setPicking(false);
+          }}
+          onClose={() => setPicking(false)}
+        />
+      )}
     </>
   );
 }
@@ -749,6 +787,7 @@ function SettingsBody({ only }: { only?: SectionKey }) {
         <SettingsSection icon="message-circle" title={t('Chats & media')} subtitle={t('Media downloads and chat behavior on this device.')} section="chats" onY={recordY} bare={!!only}>
           <AutoDownloadSettings />
           <CacheSettings />
+          <QuickReactionSetting />
           <FolderSettings />
           {!wide && <SwipeLoopSetting />}
         </SettingsSection>

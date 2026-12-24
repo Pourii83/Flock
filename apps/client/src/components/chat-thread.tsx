@@ -34,6 +34,7 @@ import { SearchPanel } from './chat/search-panel';
 import { FloatingDayPill, JumpToNewest, SelectionBar } from './chat/overlays';
 import { Dissolve, DISSOLVE_MS } from './chat/dissolve';
 import { EdgeShade } from './chat/edge-shade';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SwipeBack } from './chat/swipe-back';
 import { useDragSelect } from './chat/drag-select';
 
@@ -64,6 +65,10 @@ function buildRows(messages: Message[]): Row[] {
  * another chat and back returns to the same place instead of jumping to the bottom (user request).
  */
 const savedScroll = new Map<string, number>();
+
+/** Telegram on phones: the middle of the floating header's title row, from the top of the page. */
+const HEADER_MIDDLE = 41;
+
 
 /** Group events ("Maya added Leo") stay out of a selection: nobody can delete or forward them. */
 const selectable = (m: Message) => m.kind !== 'system' || pinNoteRef(m.body) !== null;
@@ -151,6 +156,7 @@ export function ChatThread({
   // Telegram Web floats its composer over the wallpaper too.
   const floatDock = floatsPanes() && Platform.OS === 'web';
   const floatHeader = flat && !desktop;
+  const insets = useSafeAreaInsets();
   // Liquid Glass and Telegram (web): the pinned message, the search, a running call and the secret
   // chat note float over the thread, so the messages pass behind them instead of stopping at a filled
   // band under the header (Flock Issues). Telegram keeps its pinned message attached to the header.
@@ -1046,8 +1052,8 @@ export function ChatThread({
         />
       )}
       {/* Telegram's floating bars: a soft shade behind them. Selecting keeps it; it belongs to the edge. */}
-      {floatHeader && <EdgeShade edge="top" />}
-      {flat && floatDock && !searching && <EdgeShade edge="bottom" sides={desktop} />}
+      {floatHeader && <EdgeShade edge="top" reach={HEADER_MIDDLE} />}
+      {flat && floatDock && !searching && <EdgeShade edge="bottom" reach={desktop ? 44 : Math.max(insets.bottom, 8) + 25} sides={desktop} />}
       {/* Liquid Glass on the web: the composer floats over the thread, so messages scroll on under its
           glass (user request, like Telegram). Native keeps it in the flow, where the keyboard moves it. */}
       <View

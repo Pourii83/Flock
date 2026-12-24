@@ -18,7 +18,7 @@ import { plainPreview, systemText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { barLift, chosenChip, clear, colors, controlRadius, desktopGlide, floatsPanes, fonts, liquidFull, liquidWeb, material, radius, slidesHighlight, tabBarRoom } from '@/theme';
+import { barLift, chosenChip, clear, colors, controlRadius, desktopGlide, floatsPanes, fonts, isTelegram, liquidFull, liquidWeb, material, radius, slidesHighlight, tabBarRoom } from '@/theme';
 import { chatRowInk, chatRowSkin } from '@/skins/chat-row';
 import { ConversationAvatar, MegaphoneIcon, isSavedConversation } from './avatar';
 import { TabItem } from './controls';
@@ -29,6 +29,7 @@ import { VoiceBar } from './voice-bar';
 import { InstallTip } from './install-tip';
 import { MobileHeader } from './shell';
 import { t, num, isRTL } from '@/lib/i18n';
+import { EdgeShade } from './chat/edge-shade';
 import { FlockLoader } from './loader';
 
 type Filter = ChatFolder;
@@ -1287,6 +1288,7 @@ export function ChatList({
       <View
         style={[{ flex: 1, overflow: 'hidden' }, !desktop && Platform.OS === 'web' ? ({ touchAction: 'pan-y' } as object) : null]}
         {...(desktop ? {} : swipe.responder.panHandlers)}>
+        {floatingChips && isTelegram() && <EdgeShade edge="top" reach={8 + (CHIP_HEIGHT + 10) / 2} />}
         {floatingChips && (
           <View pointerEvents="box-none" style={{ position: 'absolute', top: 8, start: 16, end: 16, zIndex: 10 }}>
             {chips}

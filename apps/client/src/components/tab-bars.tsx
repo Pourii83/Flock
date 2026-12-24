@@ -6,13 +6,14 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAuth } from '@/state/auth';
 import { useChat } from '@/state/chat-store';
-import { barLift, chosenChip, colors, controlRadius, floatingPane, floatsPanes, liquidFull, liquidPhone, liquidWeb, material, radius, slidesHighlight, tabBarSize } from '@/theme';
+import { barLift, chosenChip, colors, controlRadius, floatingPane, floatsPanes, isTelegram, liquidFull, liquidPhone, liquidWeb, material, radius, slidesHighlight, tabBarSize } from '@/theme';
 import { AppInfoDialog } from './app-info-dialog';
 import { Avatar } from './avatar';
 import { FlockMark } from './logo';
 import { ServerUpdateButton } from './server-update';
 import { Icon, noOutline, T, Tooltip, UnreadBadge, type IconName } from './ui';
 import { t } from '@/lib/i18n';
+import { EdgeShade } from './chat/edge-shade';
 import { useSlidingHighlight } from './controls/sliding';
 
 export const TABS: Record<string, { icon: IconName; label: string }> = {
@@ -167,7 +168,11 @@ export function BottomTabBar(props: BottomTabBarProps) {
   const glide = floating && Platform.OS !== 'web';
   const slots = usePhonePill(glide, chosen);
 
+  const lift = Math.max(insets.bottom, 10);
+
   return (
+    <>
+    {isTelegram() && <EdgeShade edge="bottom" reach={lift + 28} />}
     <View
       style={
         floating
@@ -177,7 +182,7 @@ export function BottomTabBar(props: BottomTabBarProps) {
               position: 'absolute',
               start: size.side,
               end: size.side,
-              bottom: Math.max(insets.bottom, 10),
+              bottom: lift,
               zIndex: 20,
               flexDirection: 'row',
               padding: size.pad,
@@ -265,6 +270,7 @@ export function BottomTabBar(props: BottomTabBarProps) {
       )}
       </View>
     </View>
+    </>
   );
 }
 

@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Linking,
@@ -14,7 +14,7 @@ import { clock } from '@/lib/format';
 import { attachmentSource, openAttachment } from '@/lib/attachments';
 import { VideoThumb } from '../video-thumb';
 import { VoicePlayer } from '../voice-player';
-import { useAutoDownloadPhotos, useAutoDownloadVideos } from '@/lib/chat-prefs';
+import { getQuickReaction, useAutoDownloadPhotos, useAutoDownloadVideos } from '@/lib/chat-prefs';
 import { useSealedUrl } from '@/lib/sealed-files';
 import { api } from '@/lib/api';
 import { replyText } from '@/lib/system-message';
@@ -35,8 +35,20 @@ import { ReplyThumb, Row, bytesLabel, useMentions } from './shared';
  * Telegram's bubble tail: a curved spur at the bubble's bottom corner on the sender's side, in the
  * bubble's own color. Drawn pointing right and mirrored for the other side (and for Persian).
  */
+// A message's row runs left to right in every language (mine on the right). The phone apps read "start"
+// from the row; react-native-web reads it from the page, so in Persian the tails, corners and indents
+// landed on the wrong side (Flock Issues). There the sides are named outright.
+const WEB = Platform.OS === 'web';
+const toLeft = (n: number) => (WEB ? { left: n } : { start: n });
+const toRight = (n: number) => (WEB ? { right: n } : { end: n });
+const indentLeft = (n: number) => (WEB ? { paddingLeft: n } : { paddingStart: n });
+const cornerRadii = (c: { topLeft: number; topRight: number; bottomLeft: number; bottomRight: number }) =>
+  WEB
+    ? { borderTopLeftRadius: c.topLeft, borderTopRightRadius: c.topRight, borderBottomLeftRadius: c.bottomLeft, borderBottomRightRadius: c.bottomRight }
+    : { borderTopStartRadius: c.topLeft, borderTopEndRadius: c.topRight, borderBottomStartRadius: c.bottomLeft, borderBottomEndRadius: c.bottomRight };
+
 function GLinkPreview({ body, ink }: { body: string; ink: string }) {
-  // [label](address): the preview is of the address, never of what the label says.
+  // [label](address): the preview is of the address, never of what the label says.
   const url = body.replace(/\[[^\]\n]+\]\((https?:\/\/[^\s<>")]+)\)/gi, '$1').match(/https:\/\/[^\s<>"')\]]+/i)?.[0]?.replace(/[.,!?;]+$/, '');
   const [result, setResult] = useState<{ url: string; title: string; description?: string } | null>(null);
   useEffect(() => {
@@ -64,7 +76,7 @@ export function BubbleTail({ color, mine }: { color: string; mine: boolean }) {
       pointerEvents="none"
       style={[
         { position: 'absolute', bottom: 0, width: 9, height: 14 },
-        mine ? { end: -8 } : { start: -8 },
+        mine ? toRight(-8) : toLeft(-8),
         flip ? { transform: [{ scaleX: -1 }] } : null,
       ]}>
       <Svg width={9} height={14} viewBox="0 0 9 14">
@@ -187,16 +199,16 @@ export function Bubble({
   // Each corner of the bubble: the speaker's corner pinched, and a grouped bubble's joined corners small.
   const corners = telegram
     ? {
-        borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
-        borderBottomStartRadius: !mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
-        borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
-        borderBottomEndRadius: mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
+        topLeft: !mine && !first ? skin.bubbleGrouped : r,
+        bottomLeft: !mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
+        topRight: mine && !first ? skin.bubbleGrouped : r,
+        bottomRight: mine ? (last ? skin.bubbleCorner : skin.bubbleGrouped) : r,
       }
     : {
-        borderBottomStartRadius: !mine ? skin.bubbleCorner : r,
-        borderTopStartRadius: !mine && !first ? skin.bubbleGrouped : r,
-        borderBottomEndRadius: mine ? skin.bubbleCorner : r,
-        borderTopEndRadius: mine && !first ? skin.bubbleGrouped : r,
+        bottomLeft: !mine ? skin.bubbleCorner : r,
+        topLeft: !mine && !first ? skin.bubbleGrouped : r,
+        bottomRight: mine ? skin.bubbleCorner : r,
+        topRight: mine && !first ? skin.bubbleGrouped : r,
       };
   // A photo or video follows those corners from just inside the bubble's edge, so no corner of the
   // bubble's colour shows past the picture (Flock Issues). Under a quote or a "forwarded" line its
@@ -205,10 +217,10 @@ export function Bubble({
   const inner = (c: number) => Math.max(0, c - edge);
   const headed = !!m.replyTo || !!m.forwardedFrom;
   const mediaCorners = {
-    topStart: headed ? 4 : inner(corners.borderTopStartRadius),
-    topEnd: headed ? 4 : inner(corners.borderTopEndRadius),
-    bottomStart: inner(corners.borderBottomStartRadius),
-    bottomEnd: inner(corners.borderBottomEndRadius),
+    topLeft: headed ? 4 : inner(corners.topLeft),
+    topRight: headed ? 4 : inner(corners.topRight),
+    bottomLeft: inner(corners.bottomLeft),
+    bottomRight: inner(corners.bottomRight),
   };
   // Pending messages don't exist on the server yet; a failed one has a small menu of its own
   // (copy its text, or cancel the send).
@@ -260,6 +272,33 @@ export function Bubble({
       x: event?.clientX ?? event?.nativeEvent?.pageX ?? event?.nativeEvent?.locationX ?? 24,
       y: event?.clientY ?? event?.nativeEvent?.pageY ?? event?.nativeEvent?.locationY ?? 120,
     });
+  };
+  // A double click, or a double tap on a phone, puts the quick reaction on the message (Settings,
+  // Chats & media) and takes it back (Flock Issues). What is pressed inside the bubble keeps its own click.
+  const quickReact = () => void chatStore.react(m, getQuickReaction());
+  // react-native-web passes no double click on, so it is read from the second click's release.
+  const onSecondClick = (event: any) => {
+    if (event.button !== 0 || event.detail !== 2) return;
+    const hit = (event.target as HTMLElement).closest('a, button, [role="button"], [role="link"], [data-flock-link], video, audio, input');
+    if (hit && hit !== event.currentTarget && event.currentTarget.contains(hit)) return;
+    window.getSelection()?.removeAllRanges();
+    quickReact();
+  };
+  // A single tap opens the menu, once it is clear that no second one follows.
+  const firstTap = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => void (firstTap.current && clearTimeout(firstTap.current)), []);
+  const onTap = (event: any) => {
+    if (!canAct) return openAtTouch(event);
+    if (firstTap.current) {
+      clearTimeout(firstTap.current);
+      firstTap.current = null;
+      return quickReact();
+    }
+    const at = { clientX: event?.clientX, clientY: event?.clientY, nativeEvent: { pageX: event?.nativeEvent?.pageX, pageY: event?.nativeEvent?.pageY } };
+    firstTap.current = setTimeout(() => {
+      firstTap.current = null;
+      openAtTouch(at);
+    }, 240);
   };
   // Long-press enters selection mode; afterwards a tap toggles the message in/out.
   const toggleSelection = () => {
@@ -332,7 +371,7 @@ export function Bubble({
     <Pressable
       {...(web ? ({ dataSet: { messageId: m.id }, onContextMenu: menuable && !selectionMode ? openAtPointer : undefined, onPointerEnter: () => setHovered(true), onPointerLeave: () => setHovered(false) } as object) : {})}
       // While selecting, a tap anywhere on the row picks or drops the message (not only the tick).
-      onPress={selectionMode ? toggleSelection : !desktop ? openAtTouch : undefined}
+      onPress={selectionMode ? toggleSelection : !desktop ? onTap : undefined}
       style={{
         flexDirection: 'row',
         alignItems: 'flex-end',
@@ -363,7 +402,7 @@ export function Bubble({
         <View
           style={{
             position: 'absolute',
-            start: desktop ? 4 : 8,
+            ...toLeft(desktop ? 4 : 8),
             bottom: (!skin.metaInBubble ? 24 : 6) + 3,
             width: 24,
             height: 24,
@@ -405,7 +444,7 @@ export function Bubble({
           ...(selectionMode && !desktop && !mine ? { transform: [{ translateX: 30 }] } : null),
         }}>
         {showSender && (
-          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'baseline', paddingHorizontal: 4, paddingStart: hasAvatarCol ? 48 : 4 }}>
+          <View style={{ flexDirection: 'row', gap: 8, alignItems: 'baseline', paddingRight: 4, ...indentLeft(hasAvatarCol ? 48 : 4) }}>
             <T variant="labelLg">{sender?.displayName ?? t('Someone')}</T>
           </View>
         )}
@@ -423,10 +462,10 @@ export function Bubble({
             ]}
             {...(!desktop ? swipeReply.responder.panHandlers : {})}>
             <Pressable
-              onPress={selectionMode ? toggleSelection : m.failed ? () => chatStore.retry(m) : !desktop ? openAtTouch : undefined}
+              onPress={selectionMode ? toggleSelection : m.failed ? () => chatStore.retry(m) : !desktop ? onTap : undefined}
               onLongPress={longPress}
               delayLongPress={350}
-              {...(web && menuable && !selectionMode ? ({ onDoubleClick: canAct ? onReply : undefined, onContextMenu: openAtPointer } as object) : {})}
+              {...(web && menuable && !selectionMode ? ({ onMouseUp: canAct && desktop ? onSecondClick : undefined, onContextMenu: openAtPointer } as object) : {})}
               style={[
                 {
                   backgroundColor: bubbleBg,
@@ -436,7 +475,7 @@ export function Bubble({
                   paddingHorizontal: framedMedia ? 0 : telegram ? 12 : 16,
                   paddingVertical: framedMedia ? 0 : telegram ? 7 : 11,
                   borderRadius: r,
-                  ...corners,
+                  ...cornerRadii(corners),
                   opacity: m.pending ? 0.75 : 1,
                   gap: framedMedia ? 0 : telegram ? 2 : 8,
                   // Their messages are cards with a hairline edge; mine are amber. Highlighting only
@@ -532,13 +571,13 @@ export function Bubble({
           {!mine && hoverControls}
         </View>
         {!skin.metaInBubble && !photoTime && (
-          <View style={hasAvatarCol ? { paddingStart: 44 } : undefined}>
+          <View style={hasAvatarCol ? indentLeft(44) : undefined}>
             <ReactionChips message={m} mine={mine} meId={meId} />
           </View>
         )}
         {/* Every message shows its own time; pin/edited state lives in the same row. */}
         {!skin.metaInBubble && !photoTime && (
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 4, paddingStart: hasAvatarCol ? 48 : 4 }}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, paddingRight: 4, ...indentLeft(hasAvatarCol ? 48 : 4) }}>
             {meta}
           </View>
         )}
@@ -564,7 +603,7 @@ export function AttachmentCard({
   /** The bubble frames the photo/video itself (no padding). */
   framed?: boolean;
   /** The bubble's inner corners, which a framed photo or video follows. */
-  corners?: { topStart: number; topEnd: number; bottomStart: number; bottomEnd: number };
+  corners?: { topLeft: number; topRight: number; bottomLeft: number; bottomRight: number };
 }) {
   const mentions = useMentions(message.conversationId);
   // A secret-chat file is downloaded and decrypted first; it then shows from a local URL.
@@ -639,13 +678,10 @@ export function AttachmentCard({
     else void download(attachment);
   };
   const open = caption || chatSkin().metaInBubble;
-  const frameCorners = corners ?? { topStart: radius.lg - 1, topEnd: radius.lg - 1, bottomStart: radius.lg - 1, bottomEnd: radius.lg - 1 };
+  const frameCorners = corners ?? { topLeft: radius.lg - 1, topRight: radius.lg - 1, bottomLeft: radius.lg - 1, bottomRight: radius.lg - 1 };
   const frameRadius = framed
     ? {
-        borderTopStartRadius: frameCorners.topStart,
-        borderTopEndRadius: frameCorners.topEnd,
-        borderBottomStartRadius: open ? 4 : frameCorners.bottomStart,
-        borderBottomEndRadius: open ? 4 : frameCorners.bottomEnd,
+        ...cornerRadii(open ? { ...frameCorners, bottomLeft: 4, bottomRight: 4 } : frameCorners),
       }
     : { borderRadius: 12 };
 

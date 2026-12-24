@@ -1,11 +1,11 @@
 // App-styled context menu used for message long-press/right-click and sidebar chat menus.
 // Positions itself at the press point, clamped to the window, and closes on a scrim press.
-import { useEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import Svg, { Path } from 'react-native-svg';
 import { Modal, Platform, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '@/components/pressable';
 
-import { colors, floatSurface, hoverFill, LIQUID_EASE, liquidFull, liquidWeb, material, nestedRadius, radius } from '@/theme';
+import { colors, floatSurface, hoverFill, isTelegram, LIQUID_EASE, liquidFull, liquidWeb, material, nestedRadius, radius } from '@/theme';
 import { Icon, PushPin, T, type IconName } from './ui';
 import { t } from '@/lib/i18n';
 
@@ -52,6 +52,8 @@ export function ContextMenu({
   // growing a touch (Lite); in Full one lens of glass slides between the rows under the mouse.
   const liquid = liquidWeb();
   const full = liquid && liquidFull();
+  // Telegram on the web: it grows softly out of that point and fades away on closing (Flock Issues).
+  const soft = Platform.OS === 'web' && isTelegram();
   const rowY = useRef<number[]>([]);
   const [hover, setHover] = useState(false);
   const [lensY, setLensY] = useState(0);
@@ -88,6 +90,24 @@ export function ContextMenu({
     document.addEventListener('contextmenu', onContextMenu, true);
     return () => document.removeEventListener('contextmenu', onContextMenu, true);
   }, [open]);
+  // The menu is taken away at once wherever it is used, so what fades is a copy of it.
+  const drawn = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (!open || !soft) return;
+    return () => {
+      const box = drawn.current;
+      drawn.current = null;
+      if (!box) return;
+      const layer = document.createElement('div');
+      layer.setAttribute('aria-hidden', 'true');
+      layer.style.cssText = 'position:fixed;inset:0;z-index:9999;pointer-events:none';
+      const copy = box.cloneNode(true) as HTMLElement;
+      copy.dataset.menuPop = 'out';
+      layer.appendChild(copy);
+      document.body.appendChild(layer);
+      setTimeout(() => layer.remove(), 150);
+    };
+  }, [open, soft]);
   if (!point) return null;
 
   const menuH = 10 + (title ? 28 : 0) + items.length * ROW_H + (emoji?.length ? 50 : 0);
@@ -95,11 +115,14 @@ export function ContextMenu({
   const y = point.y + menuH + 8 > height ? Math.max(8, height - menuH - 8) : Math.max(8, point.y);
 
   return (
-    <Modal transparent animationType={liquid ? 'none' : 'fade'} visible onRequestClose={onClose}>
+    <Modal transparent animationType={liquid || soft ? 'none' : 'fade'} visible onRequestClose={onClose}>
       <View style={{ flex: 1 }}>
         <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel={t('Close')} />
         <View
-          ref={panel}
+          ref={(node) => {
+            panel.current = node;
+            if (node) drawn.current = node as unknown as HTMLElement;
+          }}
           style={{
             position: 'absolute',
             left: x,
@@ -108,14 +131,14 @@ export function ContextMenu({
             ...floatSurface({ corner: liquid ? 22 : radius.lg }),
             paddingVertical: 4,
             ...(shadow as object),
-            ...(liquid
+            ...(liquid || soft
               ? ({
                   transformOrigin:
                     point.bottom != null ? `${Math.round(point.x - x)}px 100%` : `${Math.round(point.x - x)}px ${Math.round(point.y - y)}px`,
                 } as object)
               : {}),
           }}
-          {...(liquid ? ({ dataSet: { lqPour: full ? 'full' : 'lite' } } as object) : {})}>
+          {...(liquid ? ({ dataSet: { lqPour: full ? 'full' : 'lite' } } as object) : soft ? ({ dataSet: { menuPop: 'in' } } as object) : {})}>
           {full && (
             <View
               pointerEvents="none"

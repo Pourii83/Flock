@@ -6,6 +6,7 @@ import { ActivityIndicator, Modal, Platform, ScrollView, TextInput, View, useWin
 import { Pressable } from '@/components/pressable';
 
 import { api } from '@/lib/api';
+import { QUICK_REACTIONS } from '@/lib/chat-prefs';
 import { confirm } from '@/lib/confirm';
 import { dayAndTime } from '@/lib/format';
 import type { Conversation, Message } from '@/lib/types';
@@ -25,8 +26,6 @@ import { SwitchRow } from './controls';
 export function canOwnerRemove(conversation: Conversation, message: Message) {
   return conversation.type !== 'direct' && conversation.myRole === 'owner' && (message.kind === 'text' || message.kind === 'file' || message.kind === 'system');
 }
-
-const QUICK_REACTIONS = ['❤️', '👍', '😂', '😢', '🙏', '👎'] as const;
 
 export function MessageMenu({
   message,

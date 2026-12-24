@@ -1,11 +1,8 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import { Platform, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { clear, colors, getThemeMode } from '@/theme';
 
-/** How far it reaches from the edge of the page, whatever the bars there hold (a reply, several lines). */
-const REACH = 96;
 /** An eased fall-off: a straight one ends in a visible line. */
 const STEPS = [1, 0.97, 0.9, 0.78, 0.63, 0.46, 0.3, 0.17, 0.07, 0.02, 0];
 
@@ -19,15 +16,15 @@ const BLURS = [
 const SIDE = 96;
 
 /**
- * Telegram: the messages passing behind the floating header and composer sink into a soft shade, so
- * the bars stand out from them (Flock Issues). By night it is the page's own colour, not black: black
+ * Telegram: what passes behind a floating bar (the chat's header and composer, the folders' row, the
+ * phone's tab bar) sinks into a soft shade, so the bar stands out from it (Flock Issues). `reach` is how
+ * far that goes from the edge: to the middle of the bar at its usual height, so nothing shows past it
+ * and a reply or several lines don't stretch it. By night it is the page's own colour, not black: black
  * over a page that is nearly black has only a handful of tones, and showed as steps.
  */
-export function EdgeShade({ edge, sides = false }: { edge: 'top' | 'bottom'; sides?: boolean }) {
-  const insets = useSafeAreaInsets();
+export function EdgeShade({ edge, reach: height, sides = false }: { edge: 'top' | 'bottom'; reach: number; sides?: boolean }) {
   const [tone, depth] = getThemeMode() === 'dark' ? [clear(colors.base), Platform.OS === 'web' ? 0.7 : 0.85] : ['rgba(0, 0, 0, 0)', 0.16];
   const stops = STEPS.map((k) => tone.replace(/[^,]+\)$/, ` ${(depth * k).toFixed(3)})`)) as [string, string, ...string[]];
-  const height = REACH + insets[edge];
   if (Platform.OS === 'web') {
     const away = edge === 'top' ? 'to bottom' : 'to top';
     const across = `linear-gradient(to right, transparent, #000 ${SIDE * 0.6}px, #000 calc(100% - ${SIDE * 0.6}px), transparent)`;
