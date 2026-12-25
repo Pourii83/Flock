@@ -714,7 +714,6 @@ const fa: Record<string, string> = {
   'Stop watching': 'بستن صفحه',
   'Watch together': 'تماشای مشترک',
   'YouTube': 'یوتیوب',
-  'Link': 'لینک',
   'Shared link': 'لینک مشترک',
   'Shared by you': 'اشتراک‌گذاشته توسط شما',
   'Shared by {name}': 'اشتراک‌گذاشته توسط {name}',

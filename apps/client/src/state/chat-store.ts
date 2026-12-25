@@ -515,7 +515,14 @@ class ChatStore {
     const conversation = this.state.conversations.find((c) => c.id === m.conversationId);
     if (conversation?.lastMessage?.id === m.id) this.patchConversation(m.conversationId, () => ({ lastMessage: m }));
     // Only refresh the banner when it already shows this message; an edit must not replace a newer pin.
-    if (pinnedAt && this.state.pinned[m.conversationId]?.id === m.id) this.setPinnedLocal(m.conversationId, m);
+    // It never asks the server again: loading the pins comes through here too, and the two called each
+    // other without end, some ten requests a second for as long as such a chat was open.
+    if (pinnedAt && this.state.pinned[m.conversationId]?.id === m.id) {
+      this.set((s) => ({
+        pinned: { ...s.pinned, [m.conversationId]: m },
+        pinnedList: { ...s.pinnedList, [m.conversationId]: (s.pinnedList[m.conversationId] ?? []).map((p) => (p.id === m.id ? m : p)) },
+      }));
+    }
   }
 
   /** Messages deleted while the app is open: the thread plays its dissolve only for these. */

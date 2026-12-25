@@ -171,30 +171,32 @@ export function MediaViewer({
   const [copiedText, setCopiedText] = useState(false);
 
   useEffect(() => {
-    if (!active || !isText) return;
+    if (!activeUrl || !isText) return;
     let cancelled = false;
-    const full = isLocalUrl(active.url) ? active.url : `${getApiUrl()}${active.url}`;
-    fetch(full, isLocalUrl(active.url) ? undefined : { headers: getAuthHeaders() })
+    const full = isLocalUrl(activeUrl) ? activeUrl : `${getApiUrl()}${activeUrl}`;
+    fetch(full, isLocalUrl(activeUrl) ? undefined : { headers: getAuthHeaders() })
       .then(async (res) => {
         if (!res.ok) throw new Error(res.status === 410 ? t('File expired') : t('Could not download file'));
         return res.text();
       })
       .then((body) => {
-        if (!cancelled) setTextDoc({ url: active.url, body });
+        if (!cancelled) setTextDoc({ url: activeUrl, body });
       })
       .catch((e) => {
-        if (!cancelled) setError({ url: active.url, text: e instanceof Error ? e.message : t('Could not download file') });
+        if (!cancelled) setError({ url: activeUrl, text: e instanceof Error ? e.message : t('Could not download file') });
       });
     return () => {
       cancelled = true;
     };
-  }, [active, isText]);
+  }, [activeUrl, isText]);
 
+  // Once per picture, by its address: the parent hands over a fresh `media` on every render, and each one
+  // started the opening again, so the picture kept fading in and out (Flock Issues).
   useEffect(() => {
-    if (!active) return;
+    if (!activeUrl) return;
     pop.setValue(0);
     Animated.timing(pop, { toValue: 1, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web' }).start();
-  }, [active, pop]);
+  }, [activeUrl, pop]);
 
   const isOpen = !!active;
   const closedByHistoryRef = useRef(false);

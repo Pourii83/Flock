@@ -13,11 +13,11 @@ import { PanelShell } from './popovers';
 
 const isWeb = Platform.OS === 'web';
 
+// Any other link needs no choice: it is what is left when none of these is picked.
 const KIND_OPTIONS: { kind: CallMediaKind; label: string; icon: IconName }[] = [
   { kind: 'youtube', label: 'YouTube', icon: 'tv' },
   { kind: 'video', label: 'Video', icon: 'film' },
   { kind: 'audio', label: 'Audio', icon: 'music' },
-  { kind: 'link', label: 'Link', icon: 'link' },
 ];
 
 function kindIcon(kind: CallMediaKind): IconName {
@@ -847,8 +847,10 @@ export function WatchSharePanel({ onClose }: { onClose: () => void }) {
               <Pressable
                 key={option.kind}
                 onPress={() => {
-                  setKind(option.kind);
-                  setTouchedKind(true);
+                  // Pressed again, the choice goes back to what the link itself says.
+                  const undo = on && touchedKind;
+                  setKind(undo ? detectMediaKind(url) : option.kind);
+                  setTouchedKind(!undo);
                 }}
                 accessibilityRole="button"
                 accessibilityState={{ selected: on }}
