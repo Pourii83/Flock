@@ -145,6 +145,17 @@ export function Receipt({ message, conversation }: { message: Message; conversat
   return <Icon name={read ? 'check-circle' : 'check'} size={13} color={read ? colors.teal : colors.textMuted} />;
 }
 
+/** Web: is there text that can be selected right under the pointer (not just the nearest, as browsers answer)? */
+function textAt(x: number, y: number) {
+  const doc = document as any;
+  const caret = doc.caretPositionFromPoint?.(x, y) ?? doc.caretRangeFromPoint?.(x, y);
+  const node: Node | undefined = caret?.offsetNode ?? caret?.startContainer;
+  if (node?.nodeType !== Node.TEXT_NODE || !node.parentElement || getComputedStyle(node.parentElement).userSelect === 'none') return false;
+  const range = document.createRange();
+  range.selectNodeContents(node);
+  return [...range.getClientRects()].some((r) => x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2);
+}
+
 export function Bubble({
   row,
   conversation,
@@ -276,11 +287,22 @@ export function Bubble({
   // A double click, or a double tap on a phone, puts the quick reaction on the message (Settings,
   // Chats & media) and takes it back (Flock Issues). What is pressed inside the bubble keeps its own click.
   const quickReact = () => void chatStore.react(m, getQuickReaction());
-  // react-native-web passes no double click on, so it is read from the second click's release.
+  // On computers only a double click on empty space reacts, in the bubble or beside it, as in Telegram: on
+  // words it selects the word, as everywhere (Flock Issues). react-native-web passes no double click on, so
+  // it is read from the second press and its release.
+  const onEmptySpace = (event: any) =>
+    event.button === 0 &&
+    !(event.target as HTMLElement).closest('a, button, [role="button"], [role="link"], [data-flock-link], video, audio, input') &&
+    !textAt(event.clientX, event.clientY);
+  // Both presses count: a first one on a reaction takes it away, and the second then lands on what was under it.
+  const firstPressEmpty = useRef(false);
+  const onPress = (event: any) => {
+    if (event.detail === 1) firstPressEmpty.current = onEmptySpace(event);
+    // Or the browser would select the nearest word.
+    else if (event.detail === 2 && firstPressEmpty.current && onEmptySpace(event)) event.preventDefault();
+  };
   const onSecondClick = (event: any) => {
-    if (event.button !== 0 || event.detail !== 2) return;
-    const hit = (event.target as HTMLElement).closest('a, button, [role="button"], [role="link"], [data-flock-link], video, audio, input');
-    if (hit && hit !== event.currentTarget && event.currentTarget.contains(hit)) return;
+    if (event.detail !== 2 || !firstPressEmpty.current || !onEmptySpace(event)) return;
     window.getSelection()?.removeAllRanges();
     quickReact();
   };
@@ -369,7 +391,7 @@ export function Bubble({
 
   return (
     <Pressable
-      {...(web ? ({ dataSet: { messageId: m.id }, onContextMenu: menuable && !selectionMode ? openAtPointer : undefined, onPointerEnter: () => setHovered(true), onPointerLeave: () => setHovered(false) } as object) : {})}
+      {...(web ? ({ dataSet: { messageId: m.id }, ...(canAct && desktop && !selectionMode ? { onMouseDown: onPress, onMouseUp: onSecondClick } : {}), onContextMenu: menuable && !selectionMode ? openAtPointer : undefined, onPointerEnter: () => setHovered(true), onPointerLeave: () => setHovered(false) } as object) : {})}
       // While selecting, a tap anywhere on the row picks or drops the message (not only the tick).
       onPress={selectionMode ? toggleSelection : !desktop ? onTap : undefined}
       style={{
@@ -465,7 +487,7 @@ export function Bubble({
               onPress={selectionMode ? toggleSelection : m.failed ? () => chatStore.retry(m) : !desktop ? onTap : undefined}
               onLongPress={longPress}
               delayLongPress={350}
-              {...(web && menuable && !selectionMode ? ({ onMouseUp: canAct && desktop ? onSecondClick : undefined, onContextMenu: openAtPointer } as object) : {})}
+              {...(web && menuable && !selectionMode ? ({ onContextMenu: openAtPointer } as object) : {})}
               style={[
                 {
                   backgroundColor: bubbleBg,
