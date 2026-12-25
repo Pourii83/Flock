@@ -588,7 +588,7 @@ function ActiveCall() {
       </SafeAreaView>
 
       {/* Watch together: the shared link's player floats over the stage while everyone watches. */}
-      <WatchCard top={insets.top + headerHeight + 8} endInset={stageEnd} />
+      <WatchCard top={insets.top + headerHeight + 8} endInset={stageEnd} stage={stageBox} />
 
       {selfViewShown && (
         <SelfView

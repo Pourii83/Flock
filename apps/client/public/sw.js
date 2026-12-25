@@ -5,7 +5,7 @@
 // (/_expo/static/js/web/<route>-<hash>.js) and fonts are only requested when a screen needs them,
 // so an installed PWA opened offline would otherwise get a blank page. The list is found by
 // reading index.html and the bundles it loads, so it follows each build without a manifest.
-const CACHE = 'flock-v4';
+const CACHE = 'flock-v5';
 const SHELL = ['/', '/manifest.json', '/boot.js', '/favicon.png', '/icon-192.png', '/icon-512.png'];
 const NAV_TIMEOUT_MS = 4000;
 

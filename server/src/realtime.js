@@ -10,7 +10,7 @@ const RING_TIMEOUT_MS = 35_000;
  * A participant whose connection dropped (bad network, packet loss) stays in the call this long
  * before it ends for them: the app tries to reconnect three times, five seconds apart.
  */
-const RECONNECT_GRACE_MS = 15_000;
+const RECONNECT_GRACE_MS = 45_000;
 
 /** Socket events one connection may send in ten seconds. */
 const EVENTS_PER_10S = 1000;

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Linking, Platform, TextInput, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 
+import { useIsWide } from '@/hooks/use-layout';
 import { timer } from '@/lib/format';
 import { t } from '@/lib/i18n';
 import { useCalls, type CallMedia, type CallMediaKind, type CallMediaPermissions } from '@/state/calls';
@@ -101,6 +102,7 @@ function MediaBody({
   canMute,
   controlMedia,
   full,
+  sized,
   onToggleFull,
 }: {
   media: CallMedia;
@@ -111,6 +113,8 @@ function MediaBody({
   controlMedia: (action: 'play' | 'pause' | 'seek' | 'mute' | 'unmute' | 'sync', value?: number) => void;
   /** The player fills the screen, its controls under the picture. */
   full: boolean;
+  /** The card has a width of the viewer's own: the picture follows it, however tall. */
+  sized: boolean;
   onToggleFull: () => void;
 }) {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
@@ -395,7 +399,7 @@ function MediaBody({
               preload="auto"
               style={{
                 width: '100%',
-                ...(full ? { height: '100%' } : { aspectRatio: '16 / 9', maxHeight: '46vh', borderRadius: radius.lg }),
+                ...(full ? { height: '100%' } : { aspectRatio: '16 / 9', ...(sized ? {} : { maxHeight: '46vh' }), borderRadius: radius.lg }),
                 backgroundColor: '#000',
                 display: 'block',
                 objectFit: 'contain',
@@ -464,8 +468,100 @@ function MediaBody({
   );
 }
 
+/** Where the viewer has put the card on a computer, in pixels from the stage's top left corner. */
+type Box = { x: number; y: number; w: number };
+const CARD_WIDTH = 520;
+const CARD_MIN = 320;
+const EDGE = 12;
+/** Kept until the app closes, so the next link opens where the last one was. */
+let lastBox: Box | null = null;
+
+/**
+ * Computers: the card is moved by its header and sized by its sides and lower corners (Flock Issues). A
+ * double click on the header puts it back. Parts to grab carry data-watch-grab: move, l or r.
+ */
+function useCardBox(root: { current: ComponentRef<typeof View> | null }, card: { current: ComponentRef<typeof View> | null }, stage: { width: number; height: number }, on: boolean) {
+  const [box, setBox] = useState<Box | null>(lastBox);
+  const latest = useRef(stage);
+  useEffect(() => {
+    latest.current = stage;
+  });
+  useEffect(() => {
+    const node = root.current as unknown as HTMLElement | null;
+    if (!on || !node) return;
+    const save = (next: Box | null) => {
+      lastBox = next;
+      setBox(next);
+    };
+    const grabbed = (event: Event) => {
+      const target = event.target as HTMLElement;
+      // The header's buttons stay buttons.
+      return target.closest('[role="button"], button, a') ? null : target.closest<HTMLElement>('[data-watch-grab]');
+    };
+    let stop: (() => void) | null = null;
+    const down = (event: PointerEvent) => {
+      const part = grabbed(event);
+      const el = card.current as unknown as HTMLElement | null;
+      if (!part || !el || event.button !== 0) return;
+      event.preventDefault();
+      stop?.();
+      const origin = (node.offsetParent ?? document.body).getBoundingClientRect();
+      const r = el.getBoundingClientRect();
+      const start = { x: r.left - origin.left, y: r.top - origin.top, w: r.width };
+      const kind = part.dataset.watchGrab;
+      const { width, height } = latest.current;
+      // The picture grows with the width; everything else in the card keeps its height.
+      const widest = ((height - 16 - (r.height - (r.width * 9) / 16)) * 16) / 9;
+      const move = (e: PointerEvent) => {
+        const dx = e.clientX - event.clientX;
+        if (kind === 'move') {
+          return save({
+            x: Math.max(EDGE, Math.min(width - EDGE - start.w, start.x + dx)),
+            y: Math.max(8, Math.min(height - 8 - r.height, start.y + e.clientY - event.clientY)),
+            w: start.w,
+          });
+        }
+        const right = kind === 'r';
+        const room = right ? width - EDGE - start.x : start.x + start.w - EDGE;
+        const w = Math.max(CARD_MIN, Math.min(room, widest, start.w + (right ? dx : -dx)));
+        save({ x: right ? start.x : start.x + start.w - w, y: start.y, w });
+      };
+      const end = () => {
+        part.removeEventListener('pointermove', move);
+        part.removeEventListener('pointerup', end);
+        part.removeEventListener('pointercancel', end);
+        stop = null;
+      };
+      stop = end;
+      // Captured, or the YouTube frame swallows the moves over it.
+      part.setPointerCapture(event.pointerId);
+      part.addEventListener('pointermove', move);
+      part.addEventListener('pointerup', end);
+      part.addEventListener('pointercancel', end);
+    };
+    const reset = (event: Event) => {
+      if (grabbed(event)?.dataset.watchGrab === 'move') save(null);
+    };
+    node.addEventListener('pointerdown', down);
+    node.addEventListener('dblclick', reset);
+    return () => {
+      stop?.();
+      node.removeEventListener('pointerdown', down);
+      node.removeEventListener('dblclick', reset);
+    };
+  }, [on, root, card]);
+  return on ? box : null;
+}
+
+const GRABS = [
+  { kind: 'l', style: { left: -4, top: 48, bottom: 16, width: 9, cursor: 'ew-resize' } },
+  { kind: 'r', style: { right: -4, top: 48, bottom: 16, width: 9, cursor: 'ew-resize' } },
+  { kind: 'l', style: { left: -4, bottom: -4, width: 20, height: 20, cursor: 'nesw-resize' } },
+  { kind: 'r', style: { right: -4, bottom: -4, width: 20, height: 20, cursor: 'nwse-resize' } },
+] as const;
+
 /** The floating player card over the call stage while a link is shared. */
-export function WatchCard({ top, endInset }: { top: number; endInset: number }) {
+export function WatchCard({ top, endInset, stage }: { top: number; endInset: number; stage: { width: number; height: number } }) {
   const { call, controlMedia, setMediaPermission, stopMedia, self } = useCalls();
   const media = call.sharedMedia;
   // Like a screen share, a new link arrives as its controls only. The player opens when someone asks
@@ -476,6 +572,13 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
   const [fullFor, setFullFor] = useState<string | null>(null);
   const root = useRef<ComponentRef<typeof View>>(null);
   const full = !!media && fullFor === media.id && openedFor === media.id;
+  // Taken off my screen; the link stays shared for the others, and a small button brings it back (Flock Issues).
+  const [hiddenFor, setHiddenFor] = useState<string | null>(null);
+  const hidden = !!media && hiddenFor === media.id;
+  const card = useRef<ComponentRef<typeof View>>(null);
+  const [cardHeight, setCardHeight] = useState(0);
+  const movable = useIsWide() && isWeb && !!media && !full && !hidden;
+  const box = useCardBox(root, card, stage, movable);
   useEffect(() => {
     if (!isWeb || !full) return;
     const node = root.current as unknown as HTMLElement | null;
@@ -494,6 +597,31 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
     };
   }, [full]);
   if (!media) return null;
+  if (hidden) {
+    return (
+      <View style={{ position: 'absolute', top, end: endInset + 12, zIndex: 15 }}>
+        <Tooltip label={t('Bring back the shared link')}>
+          <Pressable
+            onPress={() => setHiddenFor(null)}
+            accessibilityRole="button"
+            accessibilityLabel={t('Bring back the shared link')}
+            hitSlop={6}
+            style={({ pressed, hovered }: any) => ({
+              width: 40,
+              height: 40,
+              borderRadius: radius.pill,
+              alignItems: 'center',
+              justifyContent: 'center',
+              borderWidth: 1,
+              borderColor: colors.hairline,
+              backgroundColor: pressed || hovered ? colors.surfaceHighest : colors.panel,
+            })}>
+            <Icon name={kindIcon(media.kind)} size={17} color={colors.amberText} />
+          </Pressable>
+        </Tooltip>
+      </View>
+    );
+  }
   // Collapsed until someone opens it, and again for the next link that arrives.
   const collapsed = openedFor !== media.id;
   const owner = media.sharedBy === self?.id;
@@ -508,6 +636,13 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
     // Asked for within the press, or the browser refuses.
     (root.current as unknown as HTMLElement | null)?.requestFullscreen?.({ navigationUI: 'hide' })?.catch(() => {});
   };
+  // Always inside the stage, also after the window or the pinned chat changed its size.
+  const width = box ? Math.max(CARD_MIN, Math.min(collapsed ? Math.min(box.w, CARD_WIDTH) : box.w, stage.width - 2 * EDGE)) : 0;
+  const place = box && {
+    left: Math.max(EDGE, Math.min(box.x, stage.width - EDGE - width)),
+    top: Math.max(8, Math.min(box.y, stage.height - 8 - cardHeight)),
+    width,
+  };
   const setPermission = (permission: keyof CallMediaPermissions, allowed: boolean) => setMediaPermission(permission, allowed);
   return (
     <View
@@ -517,13 +652,15 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
         { position: 'absolute', alignItems: 'center' },
         full
           ? { top: 0, bottom: 0, start: 0, end: 0, zIndex: 60, backgroundColor: '#000' }
-          : { top, start: 12, end: endInset + 12, zIndex: 15 },
+          : { ...(place ?? { top, start: 12, end: endInset + 12 }), zIndex: 15 },
       ]}>
+      <View
+        ref={card}
+        onLayout={(e) => setCardHeight(e.nativeEvent.layout.height)}
+        style={[{ width: '100%', maxWidth: place || full ? '100%' : CARD_WIDTH }, full && { flex: 1 }]}>
       <View
         style={[
           {
-            width: '100%',
-            maxWidth: 520,
             borderRadius: radius.xl,
             borderWidth: 1,
             borderColor: colors.hairline,
@@ -532,11 +669,16 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
             ...material('float'),
           },
           isWeb ? ({ boxShadow: '0 14px 38px rgba(0,0,0,0.42)' } as object) : null,
-          full && { flex: 1, maxWidth: '100%', borderRadius: 0, borderWidth: 0 },
+          full && { flex: 1, borderRadius: 0, borderWidth: 0 },
           full && ({ padding: 'env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)' } as object),
         ]}>
         {!full && (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8 }}>
+        <View
+          {...(movable ? ({ dataSet: { watchGrab: 'move' } } as object) : {})}
+          style={[
+            { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 8 },
+            movable && ({ cursor: 'grab', userSelect: 'none', touchAction: 'none' } as object),
+          ]}>
           <View style={{ width: 30, height: 30, borderRadius: 10, backgroundColor: colors.amberTint, alignItems: 'center', justifyContent: 'center' }}>
             <Icon name={kindIcon(media.kind)} size={16} color={colors.amberText} />
           </View>
@@ -551,6 +693,7 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
           <Tooltip label={collapsed ? t('Show player') : t('Minimize player')}>
             <Pressable
               onPress={() => setOpenedFor(collapsed ? media.id : null)}
+              accessibilityRole="button"
               accessibilityLabel={collapsed ? t('Show player') : t('Minimize player')}
               style={({ pressed, hovered }: any) => ({
                 flexDirection: 'row',
@@ -569,10 +712,23 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
               <Icon name={collapsed ? 'play' : 'chevron-up'} size={collapsed ? 13 : 16} color={collapsed ? colors.amberText : colors.textMuted} />
             </Pressable>
           </Tooltip>
+          <Tooltip label={t('Hide from my screen')}>
+            <Pressable
+              onPress={() => {
+                setOpenedFor(null);
+                setHiddenFor(media.id);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel={t('Hide from my screen')}
+              style={({ pressed, hovered }: any) => ({ padding: 6, borderRadius: 10, backgroundColor: hoverFill({ pressed, hovered }) })}>
+              <Icon name="eye-off" size={15} color={colors.textMuted} />
+            </Pressable>
+          </Tooltip>
           {owner && (
             <Tooltip label={t('Stop sharing the link')}>
               <Pressable
                 onPress={stopMedia}
+                accessibilityRole="button"
                 accessibilityLabel={t('Stop sharing the link')}
                 style={({ pressed, hovered }: any) => ({ padding: 6, borderRadius: 10, backgroundColor: pressed || hovered ? colors.dangerTintStrong : colors.dangerTint })}>
                 <Icon name="x" size={15} color={colors.danger} />
@@ -581,7 +737,7 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
           )}
         </View>
         )}
-        {!collapsed && <MediaBody key={media.id} media={media} owner={owner} canPlay={canPlay} canSeek={canSeek} canMute={canMute} controlMedia={controlMedia} full={full} onToggleFull={toggleFull} />}
+        {!collapsed && <MediaBody key={media.id} media={media} owner={owner} canPlay={canPlay} canSeek={canSeek} canMute={canMute} controlMedia={controlMedia} full={full} sized={!!place} onToggleFull={toggleFull} />}
         {media.kind !== 'link' && !full && (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6, paddingHorizontal: 12, paddingVertical: collapsed ? 4 : 0, paddingBottom: 10 }}>
             {owner ? (
@@ -602,6 +758,12 @@ export function WatchCard({ top, endInset }: { top: number; endInset: number }) 
             )}
           </View>
         )}
+      </View>
+        {/* Outside the card's own box, whose round corners would cut the corners off. */}
+        {movable && !collapsed && media.kind !== 'link' && media.kind !== 'audio' &&
+          GRABS.map(({ kind, style }, i) => (
+            <View key={i} {...({ dataSet: { watchGrab: kind } } as object)} style={{ position: 'absolute', touchAction: 'none', ...style } as object} />
+          ))}
       </View>
     </View>
   );

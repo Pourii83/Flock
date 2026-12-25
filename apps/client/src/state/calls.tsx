@@ -18,6 +18,7 @@ import {
   screenShareUnavailableMessage,
   webrtcBlockedMessage,
 } from '@/lib/rtc';
+import { isIos } from '@/lib/pwa-install';
 import { keepScreenAwake } from '@/lib/screen-awake';
 import type { Conversation, User } from '@/lib/types';
 import { useAuth } from './auth';
@@ -319,7 +320,26 @@ type CallApi = {
   historyVersion: number;
 };
 
-type Peer = { pc: RTCPeerConnection; pending: RTCIceCandidateInit[]; offerer: boolean };
+type Peer = {
+  pc: RTCPeerConnection;
+  pending: RTCIceCandidateInit[];
+  offerer: boolean;
+  /** Number of my last offer. Answers carry it back, so one to an older offer is not taken for the newest. */
+  offerNo: number;
+  /** Tries to bring a dropped link back right away. */
+  restart: () => void;
+};
+
+/** Waits between attempts to bring a dropped link back; the last one repeats for as long as the call runs. */
+const RETRY_MS = [5000, 7000, 10_000, 15_000];
+
+/**
+ * The most a camera sends in all, shared between everyone in the call. Without a limit the browser goes
+ * up until the line is full: on mobile data the sound and the connection itself then got stuck behind
+ * the picture, and video calls kept dropping (Flock Issues).
+ */
+const CAMERA_BITRATE = Platform.OS !== 'web' || isIos() || (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)) ? 900_000 : 1_800_000;
+const CAMERA_BITRATE_MIN = 200_000;
 
 const CallContext = createContext<CallApi | null>(null);
 
@@ -510,7 +530,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
           const params: any = sender.getParameters();
           if (!params.encodings?.length) continue;
           for (const encoding of params.encodings) {
-            if (kind === 'audio') encoding.maxBitrate = c.voiceBitrate * 1000;
+            if (kind === 'audio') {
+              encoding.maxBitrate = c.voiceBitrate * 1000;
+              // On a full line the voice goes first.
+              if (Platform.OS === 'web') encoding.priority = encoding.networkPriority = 'high';
+            }
             if (kind === 'video') {
               if (screen) {
                 encoding.maxBitrate = preset.maxBitrate;
@@ -518,8 +542,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
                 if (Platform.OS === 'android' && sourceLongEdge) encoding.scaleResolutionDownBy = Math.max(1, sourceLongEdge / targetLongEdge);
                 else delete encoding.scaleResolutionDownBy;
               } else {
-                delete encoding.maxBitrate;
-                delete encoding.maxFramerate;
+                encoding.maxBitrate = Math.max(CAMERA_BITRATE_MIN, Math.round(CAMERA_BITRATE / peers.current.size));
+                encoding.maxFramerate = 30;
                 delete encoding.scaleResolutionDownBy;
               }
             }
@@ -601,7 +625,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
   /** Signaling to one participant, or to everyone else in the call when `to` is omitted. */
   const signal = useCallback((data: unknown, to?: string) => {
     const { callId } = callRef.current;
-    if (callId) chatStore.socket?.emit('call:signal', { callId, to, data });
+    // Kept back while offline, socket.io would send them before the call:rejoin, and the server drops those.
+    if (callId && chatStore.socket?.connected) chatStore.socket.emit('call:signal', { callId, to, data });
   }, []);
 
   const lastReaction = useRef(0);
@@ -728,25 +753,34 @@ export function CallProvider({ children }: { children: ReactNode }) {
         patch({ notice: Platform.OS === 'web' ? webrtcBlockedMessage() : t(NATIVE_NOTICE) });
         return null;
       }
-      const entry: Peer = { pc, pending: [], offerer };
+      const entry: Peer = { pc, pending: [], offerer, offerNo: 0, restart: () => {} };
       peers.current.set(userId, entry);
-      // A link that drops (packet loss, Wi-Fi ↔ mobile data…) gets three ICE restarts, five seconds
-      // apart, before it is given up on; the offerer of the pair renegotiates, so offers don't collide.
+      // A link that drops (packet loss, Wi-Fi ↔ mobile data…) is restarted for as long as the call runs: a
+      // phone can be without a line for a minute. The offerer of the pair renegotiates; the other side
+      // asks for it, and offers by itself every second time (an older app doesn't know the question).
       let retryTimer: ReturnType<typeof setTimeout> | null = null;
       let attempts = 0;
       const restart = async () => {
         retryTimer = null;
         if (peers.current.get(userId)?.pc !== pc || ['connected', 'completed', 'closed'].includes(pc.iceConnectionState)) return;
-        if (attempts >= 3) return;
+        retryTimer = setTimeout(() => void restart(), RETRY_MS[Math.min(attempts, RETRY_MS.length - 1)]);
+        // Offline: nothing would arrive. The reconnect restarts it.
+        if (!chatStore.socket?.connected) return;
         attempts += 1;
-        if (offerer) {
-          try {
-            const offer = await pc.createOffer({ iceRestart: true });
-            await pc.setLocalDescription(offer);
-            signal({ type: 'offer', sdp: offer.sdp }, userId);
-          } catch {}
+        if (!offerer && attempts % 2 === 1) {
+          signal({ type: 'restart' }, userId);
+          return;
         }
-        retryTimer = setTimeout(() => void restart(), 5000);
+        try {
+          const offer = await pc.createOffer({ iceRestart: true });
+          await pc.setLocalDescription(offer);
+          signal({ type: 'offer', sdp: offer.sdp, n: ++entry.offerNo }, userId);
+        } catch {}
+      };
+      entry.restart = () => {
+        if (retryTimer) clearTimeout(retryTimer);
+        attempts = 0;
+        void restart();
       };
       pc.oniceconnectionstatechange = () => {
         const state = pc.iceConnectionState;
@@ -789,7 +823,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       const offer = await entry.pc.createOffer();
       await entry.pc.setLocalDescription(offer);
       await applySenderQuality();
-      signal({ type: 'offer', sdp: offer.sdp }, userId);
+      signal({ type: 'offer', sdp: offer.sdp, n: ++entry.offerNo }, userId);
     },
     [makePeer, signal, upsertRemote, applySenderQuality],
   );
@@ -875,6 +909,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
         const entry = peers.current.get(from) ?? makePeer(from, false);
         if (!entry) return;
         const { pc } = entry;
+        // Both offered at once: the offerer's stands, the other side takes its own back.
+        if (pc.signalingState === 'have-local-offer') {
+          if (entry.offerer) return;
+          await pc.setLocalDescription({ type: 'rollback' }).catch(() => {});
+        }
         await pc.setRemoteDescription({ type: 'offer', sdp: data.sdp });
         // Send our mic and current video back on the slots the offer created.
         for (const tr of pc.getTransceivers()) {
@@ -889,13 +928,19 @@ export function CallProvider({ children }: { children: ReactNode }) {
         const answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
         await applySenderQuality();
-        signal({ type: 'answer', sdp: answer.sdp }, from);
+        signal({ type: 'answer', sdp: answer.sdp, n: data.n }, from);
         announceMedia(from);
         return;
       }
       const entry = peers.current.get(from);
       if (!entry) return;
+      if (data?.type === 'restart') {
+        if (!['connected', 'completed'].includes(entry.pc.iceConnectionState)) entry.restart();
+        return;
+      }
       if (data?.type === 'answer') {
+        // An answer to an offer that a newer one (or theirs) has replaced.
+        if (entry.pc.signalingState !== 'have-local-offer' || (typeof data.n === 'number' && data.n !== entry.offerNo)) return;
         await entry.pc.setRemoteDescription({ type: 'answer', sdp: data.sdp });
         for (const cand of entry.pending) await entry.pc.addIceCandidate(cand).catch(() => {});
         entry.pending = [];
@@ -965,6 +1010,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (current.callId !== callId) return;
       if (current.phase === 'active' && current.isGroup && !current.speakerMuted && current.remotes.some((r) => r.userId === userId)) playParticipantSound(false);
       closePeer(userId);
+      // Fewer people: each of them gets a larger share of my camera's limit.
+      void applySenderQuality();
     };
 
     const onRingStop = ({ callId }: { callId: string }) => {
@@ -1003,14 +1050,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
         }
         if (res?.media !== undefined) patch({ sharedMedia: normalizeMedia(res.media, res.now) });
         // Links that died while I was away renegotiate from my side.
-        for (const [userId, { pc }] of peers.current) {
-          if (['connected', 'completed'].includes(pc.iceConnectionState)) continue;
-          pc.createOffer({ iceRestart: true })
-            .then(async (offer) => {
-              await pc.setLocalDescription(offer);
-              signal({ type: 'offer', sdp: offer.sdp }, userId);
-            })
-            .catch(() => {});
+        for (const [userId, peer] of peers.current) {
+          // What I switched on or off meanwhile never reached them.
+          announceMedia(userId);
+          if (!['connected', 'completed'].includes(peer.pc.iceConnectionState)) peer.restart();
         }
       });
     };
@@ -1035,7 +1078,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       socket.off('call:ended', onEnded);
       socket.off('call:media', onMedia);
     };
-  }, [user, connected, cleanup, patch, setCall, closePeer, upsertRemote, handleSignal, signal]);
+  }, [user, connected, cleanup, patch, setCall, closePeer, upsertRemote, handleSignal, signal, announceMedia, applySenderQuality]);
 
   // Watch real audio flow: video can work while audio silently doesn't (muted device, blocked playback…).
   useEffect(() => {
@@ -1663,6 +1706,46 @@ export function CallProvider({ children }: { children: ReactNode }) {
     patch({ frontCamera: !c.frontCamera });
   }, [patch, flipWebCamera]);
 
+
+  // Phones close the camera when another app or a phone call takes it, and it stays closed: the others then
+  // see a still picture. Open it again once the page is in front. Links that dropped meanwhile are
+  // retried at once, also when the line comes back.
+  useEffect(() => {
+    if (!inCall || Platform.OS !== 'web' || typeof document === 'undefined') return;
+    let opening = false;
+    const reopenCamera = async () => {
+      const c = callRef.current;
+      const old = cameraTrack.current;
+      if (opening || c.cameraOff || !c.localStream || old?.readyState !== 'ended') return;
+      opening = true;
+      const keep = mediaKeeper();
+      try {
+        const cam = c.frontCamera ? await getCameraTrack(c.videoDeviceId) : await getFacingCameraTrack('environment');
+        if (!keep(cam)) return;
+        if (callRef.current.cameraOff || cameraTrack.current !== old) return cam.stop();
+        cameraTrack.current = cam;
+        c.localStream.removeTrack(old);
+        c.localStream.addTrack(cam);
+        setCall((s) => ({ ...s, mediaVersion: s.mediaVersion + 1 }));
+        await syncVideoSender();
+      } catch {
+        // Still taken: tried again the next time the page comes to the front.
+      } finally {
+        opening = false;
+      }
+    };
+    const back = () => {
+      if (document.visibilityState !== 'visible') return;
+      for (const { pc, restart } of peers.current.values()) if (['disconnected', 'failed'].includes(pc.iceConnectionState)) restart();
+      void reopenCamera();
+    };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('online', back);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('online', back);
+    };
+  }, [inCall, mediaKeeper, setCall, syncVideoSender]);
 
   const setMinimized = useCallback((minimized: boolean) => patch({ minimized }), [patch]);
   const setMiniPreview = useCallback((miniPreview: boolean) => patch({ miniPreview }), [patch]);

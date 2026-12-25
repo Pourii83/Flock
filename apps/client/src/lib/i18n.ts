@@ -721,6 +721,8 @@ const fa: Record<string, string> = {
   'Watch': 'تماشا',
   'Show player': 'نمایش پخش‌کننده',
   'Minimize player': 'کوچک کردن پخش‌کننده',
+  'Hide from my screen': 'پنهان کردن از صفحهٔ من',
+  'Bring back the shared link': 'نمایش دوبارهٔ لینک مشترک',
   'Full screen': 'تمام‌صفحه',
   'Exit full screen': 'خروج از تمام‌صفحه',
   'Others can:': 'دیگران می‌توانند:',
