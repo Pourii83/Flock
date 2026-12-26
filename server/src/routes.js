@@ -43,11 +43,15 @@ export function createRouter(realtime) {
   // Public branding: the admin's app name, project link and the installed version.
   r.get('/branding', publicLimit, async (_req, res) => {
     const s = getSettings();
+    res.set('Cache-Control', 'no-cache');
     res.json({ appName: s.appName, repoUrl: MAIN_REPO_URL, showRepoLinks: true, version: await installedVersion() });
   });
 
   // Public update info: the installed version and the changelog packaged with it.
-  r.get('/update', publicLimit, async (_req, res) => res.json({ version: await installedVersion(), notes: await releaseNotes(), notesFa: await releaseNotesFa() }));
+  r.get('/update', publicLimit, async (_req, res) => {
+    res.set('Cache-Control', 'no-cache');
+    res.json({ version: await installedVersion(), notes: await releaseNotes(), notesFa: await releaseNotesFa() });
+  });
 
   // ---------- auth ----------
 

@@ -111,33 +111,36 @@ const WORDS = {
   fa: { photo: 'عکس', video: 'ویدیو', voice: 'پیام صوتی', file: 'فایل', encrypted: 'پیام رمزنگاری‌شده', newMessage: 'پیام تازه', call: 'تماس ورودی', videoCall: 'تماس تصویری ورودی', invite: 'دعوت به تماس گروهی' },
 };
 
+// Sends in small groups, so a big conversation doesn't fire hundreds of requests at once.
+const DELIVER_BATCH = 100;
 async function deliver(rows, build) {
-  await Promise.all(
-    rows.map(async (row) => {
-      const payload = build(row);
-      if (!payload) return;
-      try {
-        if (row.provider === 'direct') return sendDirect(row.id, payload);
-        if (row.provider === 'fcm') {
-          if (fcm && (await sendFcm(row.id, payload)) === 'gone') await query('DELETE FROM push_devices WHERE id = $1', [row.id]);
-          return;
+  for (let i = 0; i < rows.length; i += DELIVER_BATCH) {
+    await Promise.all(
+      rows.slice(i, i + DELIVER_BATCH).map(async (row) => {
+        const payload = build(row);
+        if (!payload) return;
+        try {
+          if (row.provider === 'direct') return sendDirect(row.id, payload);
+          if (row.provider === 'fcm') {
+            if (fcm && (await sendFcm(row.id, payload)) === 'gone') await query('DELETE FROM push_devices WHERE id = $1', [row.id]);
+            return;
+          }
+          if (!ready || !knownPushService(row.endpoint)) return;
+          await webpush.sendNotification(
+            { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+            JSON.stringify(payload),
+            { TTL: 60 * 60, timeout: 15_000, urgency: payload.kind === 'call' ? 'high' : 'normal', topic: payload.topic },
+          );
+        } catch (error) {
+          if (row.provider) return console.warn(`[flock] ${row.provider} push failed`, error?.message ?? error);
+          // The browser dropped this subscription (uninstalled, cleared, signed out): forget it.
+          if (error?.statusCode === 404 || error?.statusCode === 410) await query('DELETE FROM push_subscriptions WHERE endpoint = $1', [row.endpoint]);
+          else console.warn('[flock] push failed', error?.statusCode ?? '', error?.body ?? error?.message ?? error);
         }
-        if (!ready || !knownPushService(row.endpoint)) return;
-        await webpush.sendNotification(
-          { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
-          JSON.stringify(payload),
-          { TTL: 60 * 60, timeout: 15_000, urgency: payload.kind === 'call' ? 'high' : 'normal', topic: payload.topic },
-        );
-      } catch (error) {
-        if (row.provider) return console.warn(`[flock] ${row.provider} push failed`, error?.message ?? error);
-        // The browser dropped this subscription (uninstalled, cleared, signed out): forget it.
-        if (error?.statusCode === 404 || error?.statusCode === 410) await query('DELETE FROM push_subscriptions WHERE endpoint = $1', [row.endpoint]);
-        else console.warn('[flock] push failed', error?.statusCode ?? '', error?.body ?? error?.message ?? error);
-      }
-    }),
-  );
+      }),
+    );
+  }
 }
-
 /** A new message: everyone else in the conversation who hasn't muted it gets a notification. */
 export async function pushMessage(message) {
   if (!message) return;
@@ -341,6 +344,7 @@ export async function registerDevice(userId, { provider, token, key, preview = t
     const t = String(token ?? '');
     if (t.length < 20 || t.length > 4096 || !/^[\w:.-]+$/.test(t)) throw new Error('Invalid device token');
     await query(upsert, values(t));
+    await capDevices(userId, provider);
     return {};
   }
   if (provider === 'direct') {
@@ -349,9 +353,19 @@ export async function registerDevice(userId, { provider, token, key, preview = t
     const owner = await one('SELECT user_id FROM push_devices WHERE id = $1', [directId(raw)]);
     if (owner && owner.user_id !== userId) return registerDevice(userId, { provider, preview, lang });
     await query(upsert, values(directId(raw)));
+    await capDevices(userId, provider);
     return { key: raw };
   }
   throw new Error('Unknown notification provider');
+}
+
+/** Keeps the most recent ${MAX_SUBSCRIPTIONS} devices of one provider per account. */
+async function capDevices(userId, provider) {
+  await query(
+    `DELETE FROM push_devices WHERE user_id = $1 AND provider = $2 AND id NOT IN
+       (SELECT id FROM push_devices WHERE user_id = $1 AND provider = $2 ORDER BY created_at DESC LIMIT ${MAX_SUBSCRIPTIONS})`,
+    [userId, provider],
+  );
 }
 
 /** Every device of this account stops getting notifications (the password was changed). */

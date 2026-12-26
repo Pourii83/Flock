@@ -4,6 +4,12 @@ import { isOnline } from './presence.js';
 
 // ---------- users ----------
 
+/** The columns publicUser() reads: never loads password hashes or admin flags. */
+const USER_COLUMNS = (alias = '') =>
+  ['id', 'username', 'display_name', 'bio', 'title', 'avatar_color', 'avatar_path', 'last_seen']
+    .map((c) => (alias ? `${alias}.${c}` : c))
+    .join(', ');
+
 export function publicUser(row) {
   if (!row) return null;
   return {
@@ -30,19 +36,36 @@ export const getUserByUsername = (username) =>
   one('SELECT * FROM users WHERE lower(username) = lower($1)', [username]);
 
 export async function createUser({ username, displayName, passwordHash, mustChangePassword = false }) {
-  return one(
+  const user = await one(
     `INSERT INTO users (id, username, display_name, password_hash, avatar_color, created_at, must_change_password)
      VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *`,
     [newId(), username, displayName, passwordHash, randomAvatarColor(), now(), !!mustChangePassword],
   );
+  setMustChangeCache(user.id, !!user.must_change_password);
+  return user;
 }
 
 /** A new password; clears the "change it after first sign-in" flag. */
-export const setPassword = (id, passwordHash) =>
-  one('UPDATE users SET password_hash = $2, must_change_password = FALSE WHERE id = $1 RETURNING *', [id, passwordHash]);
+export const setPassword = async (id, passwordHash) => {
+  const user = await one('UPDATE users SET password_hash = $2, must_change_password = FALSE WHERE id = $1 RETURNING *', [id, passwordHash]);
+  setMustChangeCache(id, false);
+  return user;
+};
 
-export const mustChangePassword = async (id) =>
-  !!(await one('SELECT must_change_password FROM users WHERE id = $1', [id]))?.must_change_password;
+// Checked on every signed-in request; cached per user so it costs no query each time.
+const MUST_CHANGE_TTL = 5 * 60_000;
+const mustChangeCache = new Map();
+const setMustChangeCache = (id, value) => {
+  if (mustChangeCache.size > 10_000) mustChangeCache.clear();
+  mustChangeCache.set(id, { value, expires: Date.now() + MUST_CHANGE_TTL });
+};
+export async function mustChangePassword(id) {
+  const hit = mustChangeCache.get(id);
+  if (hit && hit.expires > Date.now()) return hit.value;
+  const value = !!(await one('SELECT must_change_password FROM users WHERE id = $1', [id]))?.must_change_password;
+  setMustChangeCache(id, value);
+  return value;
+}
 
 export async function updateUser(id, { displayName, bio, title, username, accent }) {
   return one(
@@ -64,7 +87,7 @@ export async function searchUsers(meId, q) {
   const term = String(q || '').trim().replace(/^@/, '');
   if (term.length < MIN_SEARCH) return [];
   const rows = await query(
-    `SELECT * FROM users WHERE id != $1 AND (username ILIKE $2 OR display_name ILIKE $2)
+    `SELECT ${USER_COLUMNS()} FROM users WHERE id != $1 AND (username ILIKE $2 OR display_name ILIKE $2)
      ORDER BY (lower(username) = lower($3)) DESC, lower(display_name) LIMIT 50`,
     [meId, `%${likeEscape(term)}%`, term],
   );
@@ -75,7 +98,7 @@ export async function searchUsers(meId, q) {
 export async function contactUsers(meId, q) {
   const term = String(q || '').trim().replace(/^@/, '');
   const rows = await query(
-    `SELECT u.* FROM users u
+    `SELECT ${USER_COLUMNS('u')} FROM users u
      WHERE u.id IN (
          SELECT other.user_id FROM members mine
          JOIN members other ON other.conversation_id = mine.conversation_id AND other.user_id != mine.user_id
@@ -92,7 +115,21 @@ export async function contactUsers(meId, q) {
 export async function getPublicUsers(ids) {
   const valid = [...new Set(ids)].filter(isUuid);
   if (!valid.length) return [];
-  return (await query('SELECT * FROM users WHERE id = ANY($1::uuid[])', [valid])).map(publicUser);
+  return (await query(`SELECT ${USER_COLUMNS()} FROM users WHERE id = ANY($1::uuid[])`, [valid])).map(publicUser);
+}
+
+/** Ids of everyone who shares a chat with me (presence fan-out, no conversation payloads). */
+export async function contactIds(meId) {
+  const rows = await query(
+    `SELECT DISTINCT other.user_id
+     FROM members mine
+     JOIN members other ON other.conversation_id = mine.conversation_id AND other.user_id <> mine.user_id
+     JOIN conversations c ON c.id = mine.conversation_id
+     -- Channel subscribers don't see each other (same rule as the member list).
+     WHERE mine.user_id = $1 AND (c.type <> 'channel' OR mine.role <> 'member' OR other.role <> 'member')`,
+    [meId],
+  );
+  return rows.map((r) => r.user_id);
 }
 
 // ---------- conversations ----------
@@ -234,7 +271,8 @@ async function loadConversations(meId, onlyId) {
   const ids = convs.map((c) => c.id);
   const [memberRows, lastRows, blockRows, blockedRows] = await Promise.all([
     query(
-      `SELECT m.conversation_id, m.last_read_at AS member_read_at, m.role AS member_role, m.joined_at AS member_joined_at, u.*
+      `SELECT m.conversation_id, m.last_read_at AS member_read_at, m.role AS member_role, m.joined_at AS member_joined_at,
+         ${USER_COLUMNS('u')}
        FROM members m JOIN users u ON u.id = m.user_id WHERE m.conversation_id = ANY($1::uuid[])
        ORDER BY m.joined_at`,
       [ids],
@@ -370,15 +408,37 @@ export async function setPinOrder(meId, ids) {
 
 export async function markRead(conversationId, meId) {
   const t = now();
-  const prev = await one('SELECT last_read_at FROM members WHERE conversation_id = $1 AND user_id = $2', [conversationId, meId]);
-  await query('UPDATE members SET last_read_at = $3 WHERE conversation_id = $1 AND user_id = $2', [conversationId, meId, t]);
-  // Only keep a mark when something new was there to read, so the history stays small.
-  const fresh = await one(
-    'SELECT 1 FROM messages WHERE conversation_id = $1 AND sender_id <> $2 AND created_at > $3 LIMIT 1',
-    [conversationId, meId, prev?.last_read_at ?? 0],
+  // One round trip: read the previous mark, move it forward, and add a read mark only when
+  // something new was there to read (so the history stays small).
+  await query(
+    `WITH prev AS (
+       SELECT last_read_at FROM members WHERE conversation_id = $1 AND user_id = $2
+     ), upd AS (
+       UPDATE members SET last_read_at = GREATEST($3, last_read_at)
+       WHERE conversation_id = $1 AND user_id = $2
+     )
+     INSERT INTO read_marks (conversation_id, user_id, read_at)
+     SELECT $1, $2, $3 FROM prev p
+     WHERE EXISTS (
+       SELECT 1 FROM messages x
+       WHERE x.conversation_id = $1 AND x.sender_id <> $2 AND x.created_at > p.last_read_at
+       LIMIT 1
+     )`,
+    [conversationId, meId, t],
   );
-  if (fresh) await query('INSERT INTO read_marks (conversation_id, user_id, read_at) VALUES ($1, $2, $3)', [conversationId, meId, t]);
   return t;
+}
+
+/** Drops old read times; the newest one per member and chat is kept so "seen" still works. */
+export async function cleanupOldReadMarks(retentionDays = 90) {
+  const before = now() - retentionDays * 24 * 60 * 60 * 1000;
+  await query(
+    `DELETE FROM read_marks r
+     WHERE r.read_at < $1
+       AND r.read_at < (SELECT max(n.read_at) FROM read_marks n
+                         WHERE n.conversation_id = r.conversation_id AND n.user_id = r.user_id)`,
+    [before],
+  );
 }
 
 /**
@@ -910,19 +970,19 @@ export const setGroupAvatar = (id, avatarPath) =>
 export async function addMembers(conversationId, userIds) {
   const ids = [...new Set(userIds)].filter(isUuid);
   if (!ids.length) return [];
-  const rows = await query(
-    `SELECT u.* FROM users u WHERE u.id = ANY($1::uuid[])
-       AND NOT EXISTS (SELECT 1 FROM members m WHERE m.conversation_id = $2 AND m.user_id = u.id)`,
-    [ids, conversationId],
+  // One statement: insert every new member, and return their user rows.
+  return query(
+    `WITH added AS (
+       INSERT INTO members (conversation_id, user_id, joined_at, last_read_at, role)
+       SELECT $2, u.id, $3, $3, 'member' FROM users u
+       WHERE u.id = ANY($1::uuid[])
+         AND NOT EXISTS (SELECT 1 FROM members m WHERE m.conversation_id = $2 AND m.user_id = u.id)
+       ON CONFLICT DO NOTHING
+       RETURNING user_id
+     )
+     SELECT ${USER_COLUMNS('u')} FROM users u JOIN added a ON a.user_id = u.id`,
+    [ids, conversationId, now()],
   );
-  const t = now();
-  for (const u of rows) {
-    await query(
-      "INSERT INTO members (conversation_id, user_id, joined_at, last_read_at, role) VALUES ($1, $2, $3, $3, 'member') ON CONFLICT DO NOTHING",
-      [conversationId, u.id, t],
-    );
-  }
-  return rows;
 }
 
 export async function removeMember(conversationId, userId) {

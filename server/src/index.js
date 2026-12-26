@@ -96,6 +96,7 @@ app.use('/api', createRouter(realtime));
 const cleanExpiredFiles = async () => {
   for (const file of await repo.detachExpiredFiles()) await deleteStoredFile(file);
   await loadEndedSessions();
+  await repo.cleanupOldReadMarks();
 };
 await cleanExpiredFiles();
 const cleanupTimer = setInterval(() => cleanExpiredFiles().catch(console.error), 60 * 60 * 1000);

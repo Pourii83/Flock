@@ -360,7 +360,22 @@ class ChatStore {
     const c = this.state.conversations.find((x) => x.id === id);
     if (c && c.unreadCount === 0) return;
     this.patchConversation(id, () => ({ unreadCount: 0, unreadMention: false }));
-    api.markRead(id).catch(() => {});
+    this.queueRead(id);
+  }
+
+  // Read receipts can arrive in a burst (opening a chat while messages land); one call per chat
+  // after a short pause is enough.
+  private readTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private queueRead(id: string) {
+    const previous = this.readTimers.get(id);
+    if (previous) clearTimeout(previous);
+    this.readTimers.set(
+      id,
+      setTimeout(() => {
+        this.readTimers.delete(id);
+        api.markRead(id).catch(() => {});
+      }, 300),
+    );
   }
 
   // ---------- messages ----------
@@ -683,7 +698,7 @@ class ChatStore {
         Array.from(m.body.matchAll(/(?:^|[^\w.])@([\w.]+)/g)).some((match) => match[1].toLowerCase() === this.me?.username.toLowerCase())),
     }));
     this.setTyping(m.conversationId, m.senderId, false);
-    if (viewing && !mine) api.markRead(m.conversationId).catch(() => {});
+    if (viewing && !mine) this.queueRead(m.conversationId);
     if (!mine && m.kind !== 'call') {
       const c = this.state.conversations.find((x) => x.id === m.conversationId)!;
       const text =
