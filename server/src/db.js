@@ -14,7 +14,8 @@ export const query = async (text, params) => (await pool.query(text, params)).ro
 export const one = async (text, params) => (await pool.query(text, params)).rows[0];
 
 // Schema is applied once per migration and recorded in schema_migrations, so DDL and backfills do
-// not run again on every boot.
+// not run again on every boot. A schema change is a new entry at the end of MIGRATIONS: an edit to
+// one that already ran never reaches existing servers.
 const BASE_SCHEMA = `
     CREATE TABLE IF NOT EXISTS users (
       id UUID PRIMARY KEY,
@@ -230,6 +231,7 @@ const BACKFILLS = `
 
 // Trigram indexes for the ILIKE '%text%' searches (messages, people, group names). Skipped when the
 // database user cannot install the extension; search still works, just slower on large tables.
+// Returns false then, so the next start tries again (the extension may be installed by that time).
 async function searchIndexes(client) {
   try {
     await client.query('SAVEPOINT trgm');
@@ -238,7 +240,7 @@ async function searchIndexes(client) {
   } catch (error) {
     await client.query('ROLLBACK TO SAVEPOINT trgm');
     console.warn('[flock] pg_trgm not available; search indexes skipped:', error?.message ?? error);
-    return;
+    return false;
   }
   await client.query(`
     CREATE INDEX IF NOT EXISTS messages_body_trgm ON messages USING gin (body gin_trgm_ops);
@@ -247,6 +249,7 @@ async function searchIndexes(client) {
     CREATE INDEX IF NOT EXISTS users_display_name_trgm ON users USING gin (display_name gin_trgm_ops);
     CREATE INDEX IF NOT EXISTS conversations_name_trgm ON conversations USING gin (name gin_trgm_ops);
   `);
+  return true;
 }
 
 const MIGRATIONS = [
@@ -273,7 +276,10 @@ export async function migrate() {
       await client.query('BEGIN');
       try {
         if (m.sql) await client.query(m.sql);
-        else await m.up(client);
+        else if (!(await m.up(client))) {
+          await client.query('ROLLBACK');
+          continue;
+        }
         await client.query('INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3)', [m.version, m.name, Date.now()]);
         await client.query('COMMIT');
         console.log(`[flock] migration ${m.version} applied: ${m.name}`);

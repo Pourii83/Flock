@@ -625,8 +625,13 @@ export function createRealtime(httpServer, corsOrigin) {
     },
     async notifyConversation(conversationId) {
       const ids = await repo.memberIds(conversationId);
-      const views = await Promise.all(ids.map((uid) => repo.getConversation(conversationId, uid)));
-      ids.forEach((uid, i) => io.to(userRoom(uid)).emit('conversation:new', views[i]));
+      // A few at a time: each view takes several queries, and a big group must not fill the
+      // connection pool while everyone else waits.
+      for (let i = 0; i < ids.length; i += 4) {
+        const batch = ids.slice(i, i + 4);
+        const views = await Promise.all(batch.map((uid) => repo.getConversation(conversationId, uid)));
+        batch.forEach((uid, j) => io.to(userRoom(uid)).emit('conversation:new', views[j]));
+      }
     },
     /** One member's view of a conversation changed (e.g. they blocked the other person). */
     async notifyConversationTo(conversationId, userId) {

@@ -141,6 +141,7 @@ async function deliver(rows, build) {
     );
   }
 }
+
 /** A new message: everyone else in the conversation who hasn't muted it gets a notification. */
 export async function pushMessage(message) {
   if (!message) return;
@@ -338,7 +339,7 @@ export async function openStream(req, res) {
 export async function registerDevice(userId, { provider, token, key, preview = true, lang = 'en' }) {
   const values = (id) => [id, userId, provider, !!preview, lang === 'fa' ? 'fa' : 'en', now()];
   const upsert = `INSERT INTO push_devices (id, user_id, provider, preview, lang, created_at) VALUES ($1, $2, $3, $4, $5, $6)
-     ON CONFLICT (id) DO UPDATE SET user_id = $2, preview = $4, lang = $5`;
+     ON CONFLICT (id) DO UPDATE SET user_id = $2, preview = $4, lang = $5, created_at = $6`;
   if (provider === 'fcm') {
     if (!fcm) throw new Error('Google notifications are not set up on this server');
     const t = String(token ?? '');
@@ -359,7 +360,7 @@ export async function registerDevice(userId, { provider, token, key, preview = t
   throw new Error('Unknown notification provider');
 }
 
-/** Keeps the most recent ${MAX_SUBSCRIPTIONS} devices of one provider per account. */
+/** Keeps the MAX_SUBSCRIPTIONS most recently registered devices of one provider per account. */
 async function capDevices(userId, provider) {
   await query(
     `DELETE FROM push_devices WHERE user_id = $1 AND provider = $2 AND id NOT IN

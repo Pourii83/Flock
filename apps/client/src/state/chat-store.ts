@@ -240,6 +240,8 @@ class ChatStore {
     setGuestPass(null);
     this.typingTimers.forEach(clearTimeout);
     this.typingTimers.clear();
+    this.readTimers.forEach(clearTimeout);
+    this.readTimers.clear();
     this.state = initialState();
     this.listeners.forEach((fn) => fn());
   }
@@ -354,6 +356,9 @@ class ChatStore {
 
   closeConversation(id: string) {
     if (this.openConversationId === id) this.openConversationId = null;
+    // Now, not after the pause: the server marks everything up to that moment as read, and a message
+    // that lands after leaving the chat has not been seen.
+    this.sendQueuedRead(id);
   }
 
   markRead(id: string) {
@@ -364,18 +369,17 @@ class ChatStore {
   }
 
   // Read receipts can arrive in a burst (opening a chat while messages land); one call per chat
-  // after a short pause is enough.
+  // every 300 ms is enough. A waiting call is not pushed back, so a busy chat is still marked read.
   private readTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private queueRead(id: string) {
-    const previous = this.readTimers.get(id);
-    if (previous) clearTimeout(previous);
-    this.readTimers.set(
-      id,
-      setTimeout(() => {
-        this.readTimers.delete(id);
-        api.markRead(id).catch(() => {});
-      }, 300),
-    );
+    if (!this.readTimers.has(id)) this.readTimers.set(id, setTimeout(() => this.sendQueuedRead(id), 300));
+  }
+  private sendQueuedRead(id: string) {
+    const timer = this.readTimers.get(id);
+    if (!timer) return;
+    clearTimeout(timer);
+    this.readTimers.delete(id);
+    api.markRead(id).catch(() => {});
   }
 
   // ---------- messages ----------

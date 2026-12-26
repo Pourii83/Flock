@@ -429,9 +429,11 @@ export async function markRead(conversationId, meId) {
   return t;
 }
 
+const READ_MARKS_KEPT_MS = 90 * 24 * 60 * 60 * 1000;
+
 /** Drops old read times; the newest one per member and chat is kept so "seen" still works. */
-export async function cleanupOldReadMarks(retentionDays = 90) {
-  const before = now() - retentionDays * 24 * 60 * 60 * 1000;
+export async function cleanupOldReadMarks() {
+  const before = now() - READ_MARKS_KEPT_MS;
   await query(
     `DELETE FROM read_marks r
      WHERE r.read_at < $1
@@ -443,9 +445,11 @@ export async function cleanupOldReadMarks(retentionDays = 90) {
 
 /**
  * Who has seen a message and when, and who reacted with what and when. A member who read past the
- * message before read times were recorded is listed with `at: null`.
+ * message before read times were recorded is listed with `at: null`; so is everyone for a message
+ * older than the kept read times, where the first one left may be from a much later visit.
  */
 export async function messageInfo(message) {
+  const timesKept = message.created_at >= now() - READ_MARKS_KEPT_MS;
   const reads = await query(
     `SELECT m.user_id, m.last_read_at,
        (SELECT min(r.read_at) FROM read_marks r
@@ -459,7 +463,7 @@ export async function messageInfo(message) {
     [message.id],
   );
   return {
-    seen: reads.map((r) => ({ userId: r.user_id, at: r.seen_at ?? null })).sort((a, b) => (a.at ?? 0) - (b.at ?? 0)),
+    seen: reads.map((r) => ({ userId: r.user_id, at: timesKept ? r.seen_at ?? null : null })).sort((a, b) => (a.at ?? 0) - (b.at ?? 0)),
     reactions: reactions.map((r) => ({ userId: r.user_id, emoji: r.emoji, at: r.created_at })),
   };
 }
