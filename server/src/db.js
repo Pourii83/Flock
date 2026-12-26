@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 pg.types.setTypeParser(20, (v) => Number(v));
 
 export const pool = new pg.Pool({
-  connectionString: process.env.DATABASE_URL || 'postgres://flock:flock@localhost:5433/flock',
+  connectionString: process.env.DATABASE_URL,
   max: Number(process.env.PG_POOL_SIZE || 10),
 });
 

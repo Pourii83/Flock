@@ -2,14 +2,8 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
 
+import { JWT_SECRET as SECRET } from './env.js';
 import { isUuid, one, query } from './db.js';
-
-// The examples' placeholder is public: with it anyone could sign their own sessions.
-const placeholder = /^change[-_]me/i.test(process.env.JWT_SECRET ?? '');
-const SECRET = (!placeholder && process.env.JWT_SECRET) || crypto.randomBytes(32).toString('hex');
-if (!process.env.JWT_SECRET || placeholder) {
-  console.warn('[flock] JWT_SECRET not set — using a random secret; sessions reset on restart.');
-}
 
 export const hashPassword = (pw) => bcrypt.hash(pw, 10);
 export const checkPassword = (pw, hash) => bcrypt.compare(pw, hash);

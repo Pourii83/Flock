@@ -1052,6 +1052,7 @@ const fa: Record<string, string> = {
   // ----- admin: server update from GitHub Releases -----
   'Server update': 'به‌روزرسانی سرور',
   'Update server': 'به‌روزرسانی سرور',
+  'Self-update is off. Turn it on with SELF_UPDATE_ENABLED=1 in the server configuration.': 'به‌روزرسانی خودکار خاموش است. برای روشن کردن آن، SELF_UPDATE_ENABLED=1 را در تنظیمات سرور قرار دهید.',
   'Installed v{current} · latest v{latest}': 'نصب‌شده v{current} · جدیدترین v{latest}',
   'This updates the server only. If you use the Windows or Android app, you must also install the new version from the GitHub release.':
     'این فقط سرور را به‌روزرسانی می‌کند. اگر از اپ ویندوز یا اندروید استفاده می‌کنید، باید نسخهٔ جدید را هم از ریلیز گیت‌هاب نصب کنید.',

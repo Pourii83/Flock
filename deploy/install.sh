@@ -692,7 +692,10 @@ HOST=0.0.0.0
 DATABASE_URL=$DB_URL
 JWT_SECRET=$(random 64)
 WEB_DIR=$PREFIX/web
-CORS_ORIGIN=*
+# Empty = same-origin web app plus the desktop app. Add comma-separated origins only for extra web apps.
+CORS_ORIGIN=
+# Self-update from the admin app is off by default; uncomment to let the admin start an update.
+#SELF_UPDATE_ENABLED=1
 # First defaults; the admin changes these later in the app (Settings → App settings).
 FILE_RETENTION_DAYS=$RETENTION
 MAX_UPLOAD_MB=$UPLOAD_MB

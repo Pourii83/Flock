@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-flock}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flock}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}
       POSTGRES_DB: ${POSTGRES_DB:-flock}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -24,9 +24,10 @@ services:
         condition: service_healthy
     environment:
       PORT: 4000
-      DATABASE_URL: postgres://${POSTGRES_USER:-flock}:${POSTGRES_PASSWORD:-flock}@db:5432/${POSTGRES_DB:-flock}
+      DATABASE_URL: postgres://${POSTGRES_USER:-flock}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (see .env.example)}@db:5432/${POSTGRES_DB:-flock}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env (see .env.example)}
-      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      # Empty = same-origin web app plus the desktop app. Add origins only for extra web apps.
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
       FILE_RETENTION_DAYS: ${FILE_RETENTION_DAYS:-7}
       MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-100}
       MAX_UPLOAD_FILES: ${MAX_UPLOAD_FILES:-10}
@@ -38,9 +39,11 @@ services:
       TURN_SECRET: ${TURN_SECRET:-}
     volumes:
       - uploads:/app/data/uploads
-    # Exposed so the Android app / desktop app can reach the API directly.
+    # Bound to the host's loopback by default: the web container (port ${WEB_PORT}) already proxies
+    # /api and /socket.io, and HTTPS belongs to Caddy. Set SERVER_BIND=0.0.0.0 only when apps must
+    # reach this port directly.
     ports:
-      - "${SERVER_PORT:-4000}:4000"
+      - "${SERVER_BIND:-127.0.0.1}:${SERVER_PORT:-4000}:4000"
 
   web:
     build: ./apps/client
