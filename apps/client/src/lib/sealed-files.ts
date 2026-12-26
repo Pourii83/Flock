@@ -14,11 +14,16 @@ import { getApiUrl } from './config';
 import { fromBase64, toBase64 } from './e2e';
 import { t } from './i18n';
 
-/** Kept small: the whole file is encrypted and decrypted in memory. */
-export const SECRET_FILE_MAX_MB = 50;
+/** Kept small: the whole file is encrypted and decrypted in memory, in chunks. */
+export const SECRET_FILE_MAX_MB = 25;
 
-/** What travels (encrypted) in a secret file message's text. */
-export type SealedFileMeta = { t: 'file'; k: string; n: string; name: string; mime: string; size: number; caption?: string; w?: string; d?: number };
+/** Plain bytes per NaCl box: big enough for speed, small enough to keep the interface responsive. */
+const CHUNK_BYTES = 2 * 1024 * 1024;
+const BOX_OVERHEAD = nacl.secretbox.overheadLength;
+const MAX_CHUNK_BYTES = 16 * 1024 * 1024;
+
+/** What travels (encrypted) in a secret file message's text. `c`: chunk size, when the file is chunked. */
+export type SealedFileMeta = { t: 'file'; k: string; n: string; c?: number; name: string; mime: string; size: number; caption?: string; w?: string; d?: number };
 
 export function parseSealedMeta(text: string): SealedFileMeta | null {
   try {
@@ -35,20 +40,74 @@ async function assetBytes(asset: DocumentPickerAsset): Promise<Uint8Array> {
   return new File(asset.uri).bytes();
 }
 
+/** Nonce for chunk `index`: the base nonce with its last 4 bytes changed, so every chunk has its own. */
+function chunkNonce(base: Uint8Array, index: number): Uint8Array {
+  const nonce = base.slice();
+  const at = nonce.length - 4;
+  nonce[at]! ^= index & 255;
+  nonce[at + 1]! ^= (index >>> 8) & 255;
+  nonce[at + 2]! ^= (index >>> 16) & 255;
+  nonce[at + 3]! ^= (index >>> 24) & 255;
+  return nonce;
+}
+
+/** Lets the interface paint between chunks instead of freezing during one big encryption. */
+const breathe = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
+/** Seals the plain bytes chunk by chunk; the result is the boxes one after another. */
+async function sealChunks(plain: Uint8Array, key: Uint8Array, nonce: Uint8Array, chunkBytes: number): Promise<Uint8Array> {
+  const count = Math.max(1, Math.ceil(plain.length / chunkBytes));
+  const out = new Uint8Array(plain.length + count * BOX_OVERHEAD);
+  let at = 0;
+  for (let i = 0; i < count; i++) {
+    const piece = plain.subarray(i * chunkBytes, Math.min(plain.length, (i + 1) * chunkBytes));
+    const sealed = nacl.secretbox(piece, chunkNonce(nonce, i), key);
+    out.set(sealed, at);
+    at += sealed.length;
+    if (i + 1 < count) await breathe();
+  }
+  return out;
+}
+
+/** Opens a chunked ciphertext; null if a chunk or its size does not line up. */
+async function openChunks(cipher: Uint8Array, key: Uint8Array, nonce: Uint8Array, chunkBytes: number): Promise<Uint8Array | null> {
+  if (!Number.isInteger(chunkBytes) || chunkBytes < 1 || chunkBytes > MAX_CHUNK_BYTES) return null;
+  const boxed = chunkBytes + BOX_OVERHEAD;
+  const count = Math.max(1, Math.ceil(cipher.length / boxed));
+  const total = cipher.length - count * BOX_OVERHEAD;
+  if (total < 0) return null;
+  const out = new Uint8Array(total);
+  let at = 0;
+  for (let i = 0; i < count; i++) {
+    const start = i * boxed;
+    const end = Math.min(cipher.length, start + boxed);
+    const sealed = cipher.subarray(start, end);
+    // Every chunk but the last is full; a short one means the data was cut or changed.
+    if (sealed.length < BOX_OVERHEAD || (i + 1 < count && sealed.length !== boxed)) return null;
+    const opened = nacl.secretbox.open(sealed, chunkNonce(nonce, i), key);
+    if (!opened || at + opened.length > out.length) return null;
+    out.set(opened, at);
+    at += opened.length;
+    if (i + 1 < count) await breathe();
+  }
+  return at === out.length ? out : null;
+}
+
 /**
  * Encrypts a picked/pasted file. Returns the ciphertext as an upload-ready asset and the metadata
  * that goes (encrypted) into the message text.
  */
 export async function sealFile(asset: DocumentPickerAsset, caption: string | undefined, waveform?: string | null, seconds?: number) {
-  if ((asset.size ?? 0) > SECRET_FILE_MAX_MB * 1024 * 1024) throw new Error(t('Files in secret chats can be up to 50 MB'));
+  if ((asset.size ?? 0) > SECRET_FILE_MAX_MB * 1024 * 1024) throw new Error(t('Files in secret chats can be up to 25 MB'));
   const plain = await assetBytes(asset);
   const key = nacl.randomBytes(nacl.secretbox.keyLength);
   const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
-  const cipher = nacl.secretbox(plain, nonce, key);
+  const cipher = await sealChunks(plain, key, nonce, CHUNK_BYTES);
   const meta: SealedFileMeta = {
     t: 'file',
     k: toBase64(key),
     n: toBase64(nonce),
+    c: CHUNK_BYTES,
     name: asset.name || 'file',
     mime: asset.mimeType || 'application/octet-stream',
     size: plain.length,
@@ -106,14 +165,17 @@ export async function clearSealedCache(category?: 'image' | 'video' | 'audio' | 
 }
 
 /** Downloads, decrypts and caches a sealed attachment; resolves to a local URL. */
-export function openSealed(messageId: string, url: string, key: { k: string; n: string }, name: string, mime: string): Promise<string> {
+export function openSealed(messageId: string, url: string, key: { k: string; n: string; c?: number }, name: string, mime: string): Promise<string> {
   let job = opened.get(messageId);
   if (!job) {
     job = (async () => {
       const res = await fetch(`${getApiUrl()}${url}`, { headers: getAuthHeaders() });
       if (!res.ok) throw new Error(res.status === 410 ? t('File expired') : t('Could not download file'));
       const cipher = new Uint8Array(await res.arrayBuffer());
-      const plain = nacl.secretbox.open(cipher, fromBase64(key.n), fromBase64(key.k));
+      const nonce = fromBase64(key.n);
+      const secret = fromBase64(key.k);
+      // Chunked files carry the chunk size; files sent before that are one big box.
+      const plain = key.c ? await openChunks(cipher, secret, nonce, key.c) : nacl.secretbox.open(cipher, nonce, secret);
       if (!plain) throw new Error(t('This file could not be decrypted'));
       const meta = openedMeta.get(messageId);
       if (meta) meta.size = plain.length;
@@ -135,7 +197,7 @@ export function openSealed(messageId: string, url: string, key: { k: string; n: 
 }
 
 /** The decrypted file's local URL for a secret attachment (null while it loads). */
-export function useSealedUrl(messageId: string, attachment: { url: string | null; name: string; mimeType: string; sealed?: { k: string; n: string } } | null) {
+export function useSealedUrl(messageId: string, attachment: { url: string | null; name: string; mimeType: string; sealed?: { k: string; n: string; c?: number } } | null) {
   const [state, setState] = useState<{ url: string | null; error: string }>({ url: null, error: '' });
   const sealed = attachment?.sealed;
   const remote = attachment?.url ?? null;

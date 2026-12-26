@@ -1,11 +1,11 @@
 // Flock service worker: offline app shell, network-first for navigations,
 // cache-first for hashed static assets. API and socket traffic is never cached.
 //
-// The whole app is precached, not just what the first visit happened to load: route chunks
-// (/_expo/static/js/web/<route>-<hash>.js) and fonts are only requested when a screen needs them,
-// so an installed PWA opened offline would otherwise get a blank page. The list is found by
-// reading index.html and the bundles it loads, so it follows each build without a manifest.
-const CACHE = 'flock-v5';
+// The entry bundle, fonts and images are precached so an installed app opens offline. Route chunks
+// and other lazy pieces (emoji data, Persian strings) are left out: they are cached the first time
+// a screen asks for them, so an install does not download the whole app at once. The list is found
+// by reading index.html and the bundles it loads, so it follows each build without a manifest.
+const CACHE = 'flock-v6';
 const SHELL = ['/', '/manifest.json', '/boot.js', '/favicon.png', '/icon-192.png', '/icon-512.png'];
 const NAV_TIMEOUT_MS = 4000;
 
@@ -31,12 +31,8 @@ async function appFiles(html) {
     } catch {
       continue;
     }
-    for (const m of text.matchAll(/["']\/?(_expo\/static\/js\/[A-Za-z0-9_@().\/\[\]-]+\.js|assets\/[A-Za-z0-9_@().\/%+-]+\.[a-z0-9]{2,5})["']/g)) {
-      const p = '/' + m[1];
-      if (found.has(p)) continue;
-      found.add(p);
-      if (p.endsWith('.js')) queue.push(p);
-    }
+    // Only files: nested JS chunks are lazy pieces, cached when a screen first loads them.
+    for (const m of text.matchAll(/["']\/?(assets\/[A-Za-z0-9_@().\/%+-]+\.[a-z0-9]{2,5})["']/g)) found.add('/' + m[1]);
   }
   return found;
 }

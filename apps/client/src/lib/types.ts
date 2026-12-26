@@ -54,7 +54,7 @@ export type Attachment = {
   /** Voice messages: length in seconds, as recorded. */
   duration?: number;
   /** Secret chats: the key that opens the encrypted file (from the decrypted message text). */
-  sealed?: { k: string; n: string };
+  sealed?: { k: string; n: string; c?: number };
 };
 
 export type Message = {

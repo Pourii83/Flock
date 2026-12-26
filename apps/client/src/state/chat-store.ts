@@ -1,5 +1,5 @@
 import { compareConversations } from '@/lib/conversation-order';
-import { useSyncExternalStore } from 'react';
+import { useCallback, useRef, useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 import { io, type Socket } from 'socket.io-client';
 import type { DocumentPickerAsset } from 'expo-document-picker';
@@ -65,19 +65,46 @@ class ChatStore {
   /** Conversation currently on screen; incoming messages there are marked read immediately. */
   openConversationId: string | null = null;
 
-  private listeners = new Set<() => void>();
+  private listeners = new Set<Listener>();
   private stopResumeWatch: (() => void) | null = null;
   private typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   subscribe = (fn: () => void) => {
-    this.listeners.add(fn);
-    return () => this.listeners.delete(fn);
+    const entry: Listener = { fn };
+    this.listeners.add(entry);
+    return () => {
+      this.listeners.delete(entry);
+    };
   };
+
+  /** A component that reads one slice: called only when that slice changes. */
+  subscribeSlice = (fn: () => void, selector: (s: State) => unknown) => {
+    const entry: Listener = { fn, selector, value: selector(this.state) };
+    this.listeners.add(entry);
+    return () => {
+      this.listeners.delete(entry);
+    };
+  };
+
+  private notify() {
+    // A copy: a listener may unsubscribe while we walk.
+    for (const l of [...this.listeners]) {
+      if (l.selector) {
+        const next = l.selector(this.state);
+        if (Object.is(next, l.value)) continue;
+        l.value = next;
+      }
+      l.fn();
+    }
+  }
 
   private set(patch: Partial<State> | ((s: State) => Partial<State>)) {
     const next = typeof patch === 'function' ? patch(this.state) : patch;
+    const keys = Object.keys(next) as (keyof State)[];
+    // A patch that changes nothing re-renders nothing.
+    if (!keys.some((k) => !Object.is(this.state[k], next[k]))) return;
     this.state = { ...this.state, ...next };
-    this.listeners.forEach((fn) => fn());
+    this.notify();
   }
 
   // ---------- lifecycle ----------
@@ -194,7 +221,7 @@ class ChatStore {
         secret: meta ? 'ok' : 'locked',
         attachment:
           meta && m.attachment
-            ? { ...m.attachment, name: meta.name, mimeType: meta.mime, size: meta.size, sealed: { k: meta.k, n: meta.n }, ...(meta.w ? { waveform: meta.w } : {}), ...(meta.d ? { duration: meta.d } : {}) }
+            ? { ...m.attachment, name: meta.name, mimeType: meta.mime, size: meta.size, sealed: { k: meta.k, n: meta.n, ...(meta.c ? { c: meta.c } : {}) }, ...(meta.w ? { waveform: meta.w } : {}), ...(meta.d ? { duration: meta.d } : {}) }
             : m.attachment,
         replyTo: m.replyTo ? { ...m.replyTo, body: reply ?? t('Encrypted message') } : null,
       };
@@ -216,6 +243,8 @@ class ChatStore {
 
   /** Re-run decryption on everything loaded (this device's key arrived, or a chat was accepted). */
   private revealAll() {
+    // Nothing to open when no secret chat is loaded; this runs on every device-key event.
+    if (!this.state.conversations.some((c) => c.secret)) return;
     this.set((s) => ({
       conversations: s.conversations.map((c) => this.revealConversation(c)),
       messages: Object.fromEntries(
@@ -243,7 +272,7 @@ class ChatStore {
     this.readTimers.forEach(clearTimeout);
     this.readTimers.clear();
     this.state = initialState();
-    this.listeners.forEach((fn) => fn());
+    this.notify();
   }
 
   // ---------- conversations ----------
@@ -280,8 +309,13 @@ class ChatStore {
   }
 
   private patchConversation(id: string, fn: (c: Conversation) => Partial<Conversation>) {
+    const current = this.state.conversations.find((c) => c.id === id);
+    if (!current) return;
+    const patch = fn(current);
+    const keys = Object.keys(patch) as (keyof Conversation)[];
+    if (!keys.some((k) => !Object.is(current[k], patch[k]))) return;
     this.set((s) => ({
-      conversations: sortConversations(s.conversations.map((c) => (c.id === id ? { ...c, ...fn(c) } : c))),
+      conversations: sortConversations(s.conversations.map((c) => (c.id === id ? { ...c, ...patch } : c))),
     }));
   }
 
@@ -292,17 +326,23 @@ class ChatStore {
   }
 
   private patchUser(userId: string, patch: Partial<User>) {
-    this.set((s) => ({
-      conversations: s.conversations.map((c) =>
-        c.members.some((m) => m.id === userId)
-          ? {
-              ...c,
-              members: c.members.map((m) => (m.id === userId ? { ...m, ...patch } : m)),
-              name: c.type === 'direct' && patch.displayName && userId !== this.me?.id ? patch.displayName : c.name,
-            }
-          : c,
-      ),
-    }));
+    const keys = Object.keys(patch) as (keyof User)[];
+    let changed = false;
+    const conversations = this.state.conversations.map((c) => {
+      const member = c.members.find((m) => m.id === userId);
+      if (!member) return c;
+      // Presence arrives often: only the chats that really show this user are rebuilt.
+      const memberChanged = keys.some((k) => !Object.is(member[k], patch[k]));
+      const name = c.type === 'direct' && patch.displayName && userId !== this.me?.id ? patch.displayName : c.name;
+      if (!memberChanged && name === c.name) return c;
+      changed = true;
+      return {
+        ...c,
+        members: memberChanged ? c.members.map((m) => (m.id === userId ? { ...m, ...patch } : m)) : c.members,
+        name,
+      };
+    });
+    if (changed) this.set({ conversations });
   }
 
   async setPinned(id: string, pinned: boolean) {
@@ -409,30 +449,29 @@ class ChatStore {
     this.resyncedAt = Date.now();
     try {
       const ids = Object.keys(this.state.messages).filter((id) => this.state.messages[id]?.length);
-      for (const id of ids) {
-        let latest: Message[];
+      // A few threads at a time, not one by one and not all at once.
+      const fetched = await mapParallel(ids, RESYNC_PARALLEL, async (id) => {
         try {
-          latest = (await api.messages(id)).map((m) => this.reveal(m));
+          return (await api.messages(id)).map((m) => this.reveal(m));
         } catch {
-          continue;
+          return null;
         }
-        this.set((s) => {
-          const list = s.messages[id];
-          if (!list) return {};
-          const fresh = new Map(latest.map((m) => [m.id, m]));
-          const oldest = latest.length >= 50 ? latest[0]!.createdAt : -Infinity;
-          const kept = list
-            .filter((m) => m.pending || m.failed || m.createdAt < oldest || fresh.has(m.id))
-            .map((m) => {
-              const f = fresh.get(m.id);
-              return f ? { ...m, body: f.body, reactions: f.reactions, editedAt: f.editedAt, pinnedAt: f.pinnedAt } : m;
-            });
-          const have = new Set(kept.map((m) => m.id));
-          const added = latest.filter((m) => !have.has(m.id));
-          const merged = added.length ? [...kept, ...added].sort((a, b) => a.createdAt - b.createdAt) : kept;
-          return { messages: { ...s.messages, [id]: merged } };
+      });
+      // One store update for all threads; unchanged threads are not even announced.
+      this.set((s) => {
+        const messages = { ...s.messages };
+        let changed = false;
+        ids.forEach((id, i) => {
+          const latest = fetched[i];
+          const list = messages[id];
+          if (!latest || !list) return;
+          const merged = mergeLatest(list, latest);
+          if (merged === list) return;
+          messages[id] = merged;
+          changed = true;
         });
-      }
+        return changed ? { messages } : {};
+      });
     } finally {
       this.resyncing = false;
     }
@@ -839,11 +878,18 @@ class ChatStore {
   // ---------- reactions ----------
 
   private patchMessage(conversationId: string, id: string, fn: (m: Message) => Partial<Message>) {
-    this.set((s) => {
-      const list = s.messages[conversationId];
-      if (!list?.some((m) => m.id === id)) return {};
-      return { messages: { ...s.messages, [conversationId]: list.map((m) => (m.id === id ? { ...m, ...fn(m) } : m)) } };
-    });
+    const list = this.state.messages[conversationId];
+    const current = list?.find((m) => m.id === id);
+    if (!list || !current) return;
+    const patch = fn(current);
+    const keys = Object.keys(patch) as (keyof Message)[];
+    if (!keys.some((k) => !Object.is(current[k], patch[k]))) return;
+    this.set((s) => ({
+      messages: {
+        ...s.messages,
+        [conversationId]: (s.messages[conversationId] ?? []).map((m) => (m.id === id ? { ...m, ...patch } : m)),
+      },
+    }));
   }
 
   private setReactions(conversationId: string, messageId: string, reactions: Reaction[]) {
@@ -953,14 +999,68 @@ function splitBody(body: string, max = MAX_BODY): string[] {
   return parts.length ? parts : [body];
 }
 
+type Listener = { fn: () => void; selector?: (s: State) => unknown; value?: unknown };
+
+/** How many threads resyncLoaded fetches at the same time. */
+const RESYNC_PARALLEL = 3;
+
+/** Runs `fn` over `items` with at most `limit` in flight; results keep the input order. */
+async function mapParallel<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]!);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+/** Lays the server's newest page over the loaded thread; returns `list` itself when nothing differs. */
+function mergeLatest(list: Message[], latest: Message[]): Message[] {
+  const fresh = new Map(latest.map((m) => [m.id, m]));
+  const oldest = latest.length >= 50 ? latest[0]!.createdAt : -Infinity;
+  let changed = false;
+  const kept: Message[] = [];
+  for (const m of list) {
+    const f = fresh.get(m.id);
+    if (f) {
+      if (m.body === f.body && m.reactions === f.reactions && m.editedAt === f.editedAt && m.pinnedAt === f.pinnedAt) {
+        kept.push(m);
+      } else {
+        changed = true;
+        kept.push({ ...m, body: f.body, reactions: f.reactions, editedAt: f.editedAt, pinnedAt: f.pinnedAt });
+      }
+    } else if (m.pending || m.failed || m.createdAt < oldest) {
+      kept.push(m);
+    } else {
+      changed = true;
+    }
+  }
+  const have = new Set(kept.map((m) => m.id));
+  const added = latest.filter((m) => !have.has(m.id));
+  if (!changed && !added.length) return list;
+  return added.length ? [...kept, ...added].sort((a, b) => a.createdAt - b.createdAt) : kept;
+}
+
 export const chatStore = new ChatStore();
 
 export function useChat<T>(selector: (s: State) => T): T {
-  return useSyncExternalStore(
-    chatStore.subscribe,
-    () => selector(chatStore.state),
-    () => selector(chatStore.state),
-  );
+  const selectorRef = useRef(selector);
+  selectorRef.current = selector;
+  // Same state + same selector gives the same snapshot, so React can skip unchanged renders.
+  const cache = useRef<{ state: State; selector: (s: State) => T; value: T } | null>(null);
+  const getSnapshot = useCallback(() => {
+    const hit = cache.current;
+    if (hit && hit.state === chatStore.state && hit.selector === selectorRef.current) return hit.value;
+    const value = selectorRef.current(chatStore.state);
+    cache.current = { state: chatStore.state, selector: selectorRef.current, value };
+    return value;
+  }, []);
+  const subscribe = useCallback((fn: () => void) => chatStore.subscribeSlice(fn, (s: State) => selectorRef.current(s)), []);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 const EMPTY: never[] = [];

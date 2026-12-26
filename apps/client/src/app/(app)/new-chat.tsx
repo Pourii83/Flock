@@ -67,7 +67,7 @@ export default function NewChatScreen() {
             cons={[
               t('Only on this device and one of theirs'),
               t('Lost if you clear this browser or reinstall'),
-              t('Files up to 50 MB, no forwarding or saving'),
+              t('Files up to 25 MB, no forwarding or saving'),
               t('Videos play only after the whole file has downloaded'),
               t('Captions can’t be edited after sending'),
             ]}

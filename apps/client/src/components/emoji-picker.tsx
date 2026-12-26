@@ -14,7 +14,7 @@ import {
 } from 'react-native';
 import { Pressable } from '@/components/pressable';
 
-import { EMOJI_ALIASES, EMOJI_CATEGORY_TABS, EMOJI_GROUPS, EMOJI_NAMES, type EmojiCategoryId } from '@/lib/emoji';
+import type { EmojiCategoryId } from '@/lib/emoji';
 import { t } from '@/lib/i18n';
 import { getItem, setItem } from '@/lib/storage';
 import { colors, fonts, frostedOnGlass, hoverFill, nestedRadius, radius } from '@/theme';
@@ -38,12 +38,20 @@ const rememberRecents = (list: string[]) => {
   recentCache = list;
 };
 
-const ALL: { emoji: string; haystack: string }[] = EMOJI_GROUPS.flatMap((group) =>
-  group.emojis.map((emoji) => ({
-    emoji,
-    haystack: `${EMOJI_NAMES[emoji] ?? ''} ${EMOJI_ALIASES[emoji] ?? ''} ${group.name}`.toLowerCase(),
-  })),
-);
+type EmojiData = typeof import('@/lib/emoji');
+type EmojiGroup = EmojiData['EMOJI_GROUPS'][number];
+
+// The emoji tables are large and only needed once the picker opens: loaded as their own chunk.
+let emojiData: Promise<EmojiData> | null = null;
+const loadEmojiData = () => (emojiData ??= import('@/lib/emoji'));
+
+const allEmojis = (data: EmojiData): { emoji: string; haystack: string }[] =>
+  data.EMOJI_GROUPS.flatMap((group) =>
+    group.emojis.map((emoji) => ({
+      emoji,
+      haystack: `${data.EMOJI_NAMES[emoji] ?? ''} ${data.EMOJI_ALIASES[emoji] ?? ''} ${group.name}`.toLowerCase(),
+    })),
+  );
 
 const chunk = (list: string[], size: number, prefix: string): Row[] => {
   const rows: Row[] = [];
@@ -51,13 +59,13 @@ const chunk = (list: string[], size: number, prefix: string): Row[] => {
   return rows;
 };
 
-const categoryRows = (recents: string[], columns: number): Row[] => {
+const categoryRows = (recents: string[], columns: number, groups: EmojiGroup[]): Row[] => {
   const rows: Row[] = [];
   if (recents.length) {
     rows.push({ key: 'header-recent', header: t('Recent') });
     rows.push(...chunk(recents, columns, 'recent'));
   }
-  for (const group of EMOJI_GROUPS) {
+  for (const group of groups) {
     rows.push({ key: `header-${group.id}`, header: t(group.name) });
     rows.push(...chunk(group.emojis, columns, group.id));
   }
@@ -85,6 +93,7 @@ export function EmojiPicker({
 }) {
   const [query, setQuery] = useState('');
   const [recents, setRecents] = useState<string[] | null>(recentCache);
+  const [data, setData] = useState<EmojiData | null>(null);
   const [active, setActive] = useState<EmojiCategoryId>('smileys');
   const [width, setWidth] = useState(0);
   // The web can open the panel before it has a size (a popover still laying out): after a moment the
@@ -95,8 +104,18 @@ export function EmojiPicker({
     const id = setTimeout(() => setWaited(true), 150);
     return () => clearTimeout(id);
   }, []);
+  useEffect(() => {
+    let mounted = true;
+    void loadEmojiData().then(
+      (loaded) => mounted && setData(loaded),
+      () => {},
+    );
+    return () => {
+      mounted = false;
+    };
+  }, []);
   // Drawn once, at its final size and with its recents row: nothing moves after it appears.
-  const ready = (width > 0 || waited) && recents !== null;
+  const ready = (width > 0 || waited) && recents !== null && data !== null;
   const listRef = useRef<FlatList<Row>>(null);
   const searchRef = useRef<TextInputInstance>(null);
 
@@ -144,14 +163,15 @@ export function EmojiPicker({
   const columns = Math.max(COLUMNS, Math.floor(gridWidth / MAX_CELL));
   const cell = Math.floor(gridWidth / columns);
 
+  const all = useMemo(() => (data ? allEmojis(data) : []), [data]);
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (q) {
-      const matches = ALL.filter((entry) => entry.haystack.includes(q)).map((entry) => entry.emoji);
+      const matches = all.filter((entry) => entry.haystack.includes(q)).map((entry) => entry.emoji);
       return matches.length ? chunk(matches, columns, 'search') : [];
     }
-    return categoryRows(recents ?? [], columns);
-  }, [query, recents, columns]);
+    return categoryRows(recents ?? [], columns, data?.EMOJI_GROUPS ?? []);
+  }, [all, data, query, recents, columns]);
 
   // Fixed row heights let the list scroll to a category tab without measuring.
   const layout = useMemo(() => {
@@ -253,9 +273,9 @@ export function EmojiPicker({
           </Tooltip>
         )}
       </View>
-      {!query && (
+      {data && !query && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 4 }} style={{ maxHeight: 36 }}>
-          {EMOJI_CATEGORY_TABS.map((tab) => {
+          {data.EMOJI_CATEGORY_TABS.map((tab) => {
             const selected = active === tab.id && !query;
             return (
               <Tooltip key={tab.id} label={t(tab.name)}>
@@ -333,7 +353,7 @@ export function EmojiPicker({
                   key={emoji}
                   onPress={() => pick(emoji)}
                   accessibilityRole="button"
-                  accessibilityLabel={EMOJI_NAMES[emoji] ?? emoji}
+                  accessibilityLabel={data?.EMOJI_NAMES[emoji] ?? emoji}
                   style={({ hovered, pressed }: any) => ({
                     width: cell,
                     height: cell,
