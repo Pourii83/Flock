@@ -35,8 +35,7 @@ export function createRealtime(httpServer, corsOrigin) {
   }
 
   async function contactsOf(userId) {
-    const convs = await repo.listConversations(userId);
-    return new Set(convs.flatMap((c) => c.members.map((m) => m.id)).filter((id) => id !== userId));
+    return new Set(await repo.contactIds(userId));
   }
 
   async function broadcastPresence(userId, online) {
@@ -625,9 +624,9 @@ export function createRealtime(httpServer, corsOrigin) {
       io.to(userRoom(userId)).emit('mark', { key, value });
     },
     async notifyConversation(conversationId) {
-      for (const uid of await repo.memberIds(conversationId)) {
-        io.to(userRoom(uid)).emit('conversation:new', await repo.getConversation(conversationId, uid));
-      }
+      const ids = await repo.memberIds(conversationId);
+      const views = await Promise.all(ids.map((uid) => repo.getConversation(conversationId, uid)));
+      ids.forEach((uid, i) => io.to(userRoom(uid)).emit('conversation:new', views[i]));
     },
     /** One member's view of a conversation changed (e.g. they blocked the other person). */
     async notifyConversationTo(conversationId, userId) {

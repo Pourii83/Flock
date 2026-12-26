@@ -4,16 +4,18 @@ import crypto from 'node:crypto';
 // BIGINT (epoch ms timestamps, counts) -> JS number
 pg.types.setTypeParser(20, (v) => Number(v));
 
+const poolSize = Number.parseInt(process.env.PG_POOL_SIZE || '', 10);
 export const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
-  max: Number(process.env.PG_POOL_SIZE || 10),
+  max: Number.isFinite(poolSize) ? Math.min(100, Math.max(1, poolSize)) : 10,
 });
 
 export const query = async (text, params) => (await pool.query(text, params)).rows;
 export const one = async (text, params) => (await pool.query(text, params)).rows[0];
 
-export async function migrate() {
-  await pool.query(`
+// Schema is applied once per migration and recorded in schema_migrations, so DDL and backfills do
+// not run again on every boot.
+const BASE_SCHEMA = `
     CREATE TABLE IF NOT EXISTS users (
       id UUID PRIMARY KEY,
       username TEXT NOT NULL,
@@ -184,9 +186,6 @@ export async function migrate() {
       read_at BIGINT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS read_marks_conv_user ON read_marks (conversation_id, user_id, read_at);
-    -- Read times of people no longer in the chat (left or removed before this was cleaned up on removal).
-    DELETE FROM read_marks r
-     WHERE NOT EXISTS (SELECT 1 FROM members m WHERE m.conversation_id = r.conversation_id AND m.user_id = r.user_id);
     -- Order of a member's pinned chats: smaller first; a new pin goes on top. NULL when not pinned
     -- (and for pins made before ordering existed, which then sort by last activity after the ranked ones).
     ALTER TABLE members ADD COLUMN IF NOT EXISTS pin_rank BIGINT;
@@ -206,21 +205,87 @@ export async function migrate() {
       value BIGINT NOT NULL,
       PRIMARY KEY (user_id, key)
     );
-    -- Channels don't announce membership changes (joins, adds, removals, admins); drop the notices
-    -- older servers wrote.
-    DELETE FROM messages m USING conversations c
-    WHERE m.conversation_id = c.id AND c.type = 'channel' AND m.kind = 'system'
-      AND m.body ~ '^[{]"e":"(joined-link|added|removed|left|promoted|demoted|transferred|owner)"';
-    -- Existing groups: the creator (or, if they left, the earliest member) becomes the owner.
-    UPDATE members m SET role = 'owner'
-    FROM (
-      SELECT DISTINCT ON (c.id) c.id AS conversation_id, mm.user_id
-      FROM conversations c JOIN members mm ON mm.conversation_id = c.id
-      WHERE c.type IN ('group', 'channel') AND NOT EXISTS (SELECT 1 FROM members o WHERE o.conversation_id = c.id AND o.role = 'owner')
-      ORDER BY c.id, (mm.user_id = c.created_by) DESC, mm.joined_at
-    ) pick
-    WHERE m.conversation_id = pick.conversation_id AND m.user_id = pick.user_id;
+`;
+
+// One-time cleanups of data older servers left behind.
+const BACKFILLS = `
+  -- Read times of people no longer in the chat (left or removed before this was cleaned up on removal).
+  DELETE FROM read_marks r
+   WHERE NOT EXISTS (SELECT 1 FROM members m WHERE m.conversation_id = r.conversation_id AND m.user_id = r.user_id);
+  -- Channels don't announce membership changes (joins, adds, removals, admins); drop the notices
+  -- older servers wrote.
+  DELETE FROM messages m USING conversations c
+  WHERE m.conversation_id = c.id AND c.type = 'channel' AND m.kind = 'system'
+    AND m.body ~ '^[{]"e":"(joined-link|added|removed|left|promoted|demoted|transferred|owner)"';
+  -- Existing groups: the creator (or, if they left, the earliest member) becomes the owner.
+  UPDATE members m SET role = 'owner'
+  FROM (
+    SELECT DISTINCT ON (c.id) c.id AS conversation_id, mm.user_id
+    FROM conversations c JOIN members mm ON mm.conversation_id = c.id
+    WHERE c.type IN ('group', 'channel') AND NOT EXISTS (SELECT 1 FROM members o WHERE o.conversation_id = c.id AND o.role = 'owner')
+    ORDER BY c.id, (mm.user_id = c.created_by) DESC, mm.joined_at
+  ) pick
+  WHERE m.conversation_id = pick.conversation_id AND m.user_id = pick.user_id;
+`;
+
+// Trigram indexes for the ILIKE '%text%' searches (messages, people, group names). Skipped when the
+// database user cannot install the extension; search still works, just slower on large tables.
+async function searchIndexes(client) {
+  try {
+    await client.query('SAVEPOINT trgm');
+    await client.query('CREATE EXTENSION IF NOT EXISTS pg_trgm');
+    await client.query('RELEASE SAVEPOINT trgm');
+  } catch (error) {
+    await client.query('ROLLBACK TO SAVEPOINT trgm');
+    console.warn('[flock] pg_trgm not available; search indexes skipped:', error?.message ?? error);
+    return;
+  }
+  await client.query(`
+    CREATE INDEX IF NOT EXISTS messages_body_trgm ON messages USING gin (body gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS messages_attachment_name_trgm ON messages USING gin (attachment_name gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS users_username_trgm ON users USING gin (username gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS users_display_name_trgm ON users USING gin (display_name gin_trgm_ops);
+    CREATE INDEX IF NOT EXISTS conversations_name_trgm ON conversations USING gin (name gin_trgm_ops);
   `);
+}
+
+const MIGRATIONS = [
+  { version: 1, name: 'base schema', sql: BASE_SCHEMA },
+  { version: 2, name: 'data cleanups', sql: BACKFILLS },
+  { version: 3, name: 'search indexes', up: searchIndexes },
+];
+
+export async function migrate() {
+  const client = await pool.connect();
+  try {
+    // Two server processes starting together must not apply the same migration twice.
+    await client.query("SELECT pg_advisory_lock(hashtext('flock_migrate'))");
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version INTEGER PRIMARY KEY,
+        name TEXT NOT NULL,
+        applied_at BIGINT NOT NULL
+      )
+    `);
+    const applied = new Set((await client.query('SELECT version FROM schema_migrations')).rows.map((r) => Number(r.version)));
+    for (const m of MIGRATIONS) {
+      if (applied.has(m.version)) continue;
+      await client.query('BEGIN');
+      try {
+        if (m.sql) await client.query(m.sql);
+        else await m.up(client);
+        await client.query('INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3)', [m.version, m.name, Date.now()]);
+        await client.query('COMMIT');
+        console.log(`[flock] migration ${m.version} applied: ${m.name}`);
+      } catch (error) {
+        await client.query('ROLLBACK');
+        throw error;
+      }
+    }
+  } finally {
+    await client.query("SELECT pg_advisory_unlock(hashtext('flock_migrate'))").catch(() => {});
+    client.release();
+  }
 }
 
 export async function tx(fn) {
