@@ -1,9 +1,9 @@
 // A chat row in the list, as each theme draws it. Classic keeps the row's own style (an amber line at
 // its leading edge for the open chat); Telegram and Liquid Glass lay theirs over it from here, so the
 // list itself never asks which theme is on (ADR-0008).
-import { colors, isGlass, isTelegram, liquidFull, material, radius } from '@/theme';
+import { colors, isGlass, isTelegram, material, radius } from '@/theme';
 
-type RowState = { selected: boolean; card: boolean; pressed: boolean; hovered: boolean };
+type RowState = { selected: boolean; pressed: boolean; hovered: boolean };
 
 /** Telegram Web's chat row: a rounded row inset in the list, the open chat filled with the accent. */
 function telegram({ selected, pressed, hovered }: RowState): object {
@@ -22,26 +22,24 @@ function telegram({ selected, pressed, hovered }: RowState): object {
 
 /**
  * Liquid Glass: a row is glass too. The open chat is a lens tinted with the accent (no thick accent
- * edge, which read as the classic theme), a hovered one a clear lens, and phone cards are panes of
- * glass with a rim and sheen (user report: the rows did not follow the theme).
+ * edge, which read as the classic theme), a hovered or pressed one a clear lens; the rest lie flat on
+ * the pane, on phones as on the desktop (Flock Issues).
  */
-function glass({ selected, card, pressed, hovered }: RowState): object {
+function glass({ selected, pressed, hovered }: RowState): object {
   const edge = { borderWidth: 1, borderStartWidth: 1, paddingStart: 14, borderColor: colors.border, borderStartColor: colors.border };
   if (selected) return { ...edge, backgroundColor: colors.amberTint, borderColor: colors.amberLine, borderStartColor: colors.amberLine, ...material('inset') };
   if (pressed || hovered) return { ...edge, backgroundColor: colors.surfaceHigh, ...material('lens') };
-  // Full bends light at every row's rim like the other panes; Lite keeps the many rows unblurred.
-  if (card) return { ...edge, backgroundColor: colors.surface, ...material(liquidFull() ? 'card' : 'bubble') };
   return { borderStartWidth: 1, paddingStart: 14, borderColor: 'transparent', borderStartColor: 'transparent' };
 }
 
-/** What the theme lays over a chat row's own style (nothing in Classic). Telegram's rows are desktop-style rows, not phone cards. */
+/** What the theme lays over a chat row's own style (nothing in Classic). */
 export function chatRowSkin(state: RowState): object | null {
-  if (isTelegram() && !state.card) return telegram(state);
+  if (isTelegram()) return telegram(state);
   if (isGlass()) return glass(state);
   return null;
 }
 
 /** The text colour on a row whose fill is the accent (Telegram's open chat); undefined keeps the row's own. */
-export function chatRowInk(selected: boolean, card: boolean): string | undefined {
-  return isTelegram() && !card && selected ? '#FFFFFF' : undefined;
+export function chatRowInk(selected: boolean): string | undefined {
+  return isTelegram() && selected ? '#FFFFFF' : undefined;
 }

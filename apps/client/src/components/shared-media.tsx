@@ -15,7 +15,7 @@ import { shortTime } from '@/lib/format';
 import { num, t } from '@/lib/i18n';
 import type { Conversation, Message } from '@/lib/types';
 import { colors, material, nestedRadius, radius } from '@/theme';
-import { isPreviewableText, MediaViewer, type ViewerMedia } from './media-viewer';
+import { isPreviewableText, MediaViewer, viewables, type ViewerMedia } from './media-viewer';
 import { TabItem } from './controls';
 import { Icon, IconButton, T, Tooltip, type IconName } from './ui';
 import { VideoThumb } from './video-thumb';
@@ -58,7 +58,7 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
   const [tab, setTab] = useState<SharedKind>('media');
   const [items, setItems] = useState<Partial<Record<SharedKind, Message[]>>>({});
   const [expanded, setExpanded] = useState(false);
-  const [viewing, setViewing] = useState<{ media: ViewerMedia; messageId: string } | null>(null);
+  const [viewing, setViewing] = useState<{ media: ViewerMedia; gallery?: ViewerMedia[] } | null>(null);
   const wide = useIsWide();
   // Desktop: the chat sits beside the panel and scrolls at once. Phones: the info page closes first.
   const showInChat = (messageId: string) => {
@@ -143,7 +143,11 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
                 accessibilityLabel={more ? t('Show all') : a.name}
                 onPress={() => {
                   if (more) setExpanded(true);
-                  else if (a.url) setViewing({ media: { url: a.url, name: a.name, mimeType: a.mimeType }, messageId: m.id });
+                  else if (a.url) {
+                    // Phones: a swipe goes on to the next one in the grid.
+                    const gallery = wide ? [] : viewables(list);
+                    setViewing({ media: { url: a.url, name: a.name, mimeType: a.mimeType, messageId: m.id }, gallery });
+                  }
                 }}
                 style={{ width: tile, height: tile, borderRadius: radius.md + 2, overflow: 'hidden', backgroundColor: colors.surfaceHigh }}>
                 {a.expired || !a.url ? (
@@ -247,7 +251,7 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
               <View key={m.id} style={rowStyle()}>
                 <Pressable
                   disabled={a.expired || !a.url || !isPreviewableText(a)}
-                  onPress={() => a.url && setViewing({ media: { url: a.url, name: a.name, mimeType: a.mimeType }, messageId: m.id })}
+                  onPress={() => a.url && setViewing({ media: { url: a.url, name: a.name, mimeType: a.mimeType, messageId: m.id } })}
                   style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12 }}>
                   <View style={iconTile()}>
                     <Icon name={voice ? 'mic' : fileIcon(a.mimeType)} size={18} color={colors.amberText} />
@@ -280,7 +284,9 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
       <MediaViewer
         media={viewing?.media ?? null}
         onClose={() => setViewing(null)}
-        onShowInChat={viewing ? () => showInChat(viewing.messageId) : undefined}
+        gallery={viewing?.gallery}
+        initialIndex={Math.max(0, viewing?.gallery?.findIndex((g) => g.url === viewing.media.url) ?? 0)}
+        onShowInChat={viewing ? (m) => m.messageId && showInChat(m.messageId) : undefined}
       />
     </View>
   );

@@ -1,7 +1,7 @@
 import * as Clipboard from 'expo-clipboard';
 import { Image } from 'expo-image';
-import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Animated, Easing, Modal, Platform, ScrollView, useWindowDimensions, View } from 'react-native';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Animated, Easing, Modal, Platform, ScrollView, StyleSheet, useWindowDimensions, View, type GestureResponderEvent } from 'react-native';
 import { Pressable } from '@/components/pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -9,8 +9,10 @@ import { useIsWide } from '@/hooks/use-layout';
 import { getAuthHeaders } from '@/lib/api';
 import { attachmentSource, copyImageAttachment, openAttachment, openAttachmentInTab } from '@/lib/attachments';
 import { getApiUrl } from '@/lib/config';
-import { num, t } from '@/lib/i18n';
+import { isRTL, num, t } from '@/lib/i18n';
+import { SLIDE_SPRING } from '@/lib/page-slide';
 import { isLocalUrl } from '@/lib/sealed-files';
+import type { Message } from '@/lib/types';
 import { colors, fonts, radius } from '@/theme';
 import { viewerPill } from '@/skins/media-viewer';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
@@ -19,12 +21,30 @@ import { MediaVideo } from './media-video';
 import { contentDirection, Icon, IconButton, T, Tooltip } from './ui';
 import { FlockLoader } from './loader';
 
-export type ViewerMedia = { url: string; name: string; mimeType: string };
+/** `messageId`: the message it was sent in, for "Show in chat" once the viewer has moved on to another one. */
+export type ViewerMedia = { url: string; name: string; mimeType: string; messageId?: string };
 
 const BAR = 64;
 const BUTTON = { color: '#fff', bg: 'rgba(255,255,255,0.10)', activeBg: 'rgba(255,255,255,0.20)' };
 const TEXT_EXT_RE = /\.(txt|md|markdown|log|csv|json)$/i;
 const MD_EXT_RE = /\.(md|markdown)$/i;
+/** How far the buttons zoom, and how far fingers may stretch it before it springs back to that. */
+const MAX_ZOOM = 4;
+const STRETCH = 5;
+type Place = { z: number; x: number; y: number };
+const clock = () => Date.now();
+const HOME: Place = { z: 1, x: 0, y: 0 };
+/** A finger turns the pages here, so the arrow buttons (which cover the picture) are left out. */
+const byTouch = () => Platform.OS !== 'web' || (typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches);
+
+/** Every photo and video of these messages that can still be opened, in their order. */
+export function viewables(messages: Message[]): ViewerMedia[] {
+  return messages.flatMap((m) =>
+    (m.attachments?.length ? m.attachments : m.attachment ? [m.attachment] : [])
+      .filter((a) => !a.expired && !!a.url && /^(image|video)\//.test(a.mimeType))
+      .map((a) => ({ url: a.url!, name: a.name, mimeType: a.mimeType, messageId: m.id })),
+  );
+}
 
 export function isPreviewableText(media: { name: string; mimeType: string } | null | undefined) {
   if (!media) return false;
@@ -104,7 +124,8 @@ function MarkdownPreview({ text }: { text: string }) {
 
 /**
  * Telegram-style viewer for image/video/text attachments: the media pops into the middle of a dimmed
- * screen. Supports image zoom, `.txt`/`.md` previews, video speed, and multi-photo galleries.
+ * screen. On touch screens two fingers zoom, a sideways swipe turns to the next one and a pull down
+ * closes it. Supports image zoom, `.txt`/`.md` previews, video speed, and multi-photo galleries.
  */
 /** Until when a step back is the one a closing viewer took itself, not the user's (see the history effect). */
 let ownBackUntil = 0;
@@ -121,7 +142,7 @@ export function MediaViewer({
   initialIndex?: number;
   onClose: () => void;
   /** Shown from outside the chat: scroll the chat to this message. */
-  onShowInChat?: () => void;
+  onShowInChat?: (media: ViewerMedia) => void;
 }) {
   const { width, height } = useWindowDimensions();
   const insets = useSafeAreaInsets();
@@ -130,38 +151,40 @@ export function MediaViewer({
   const navKey = `${media?.url ?? ''}|${gallery?.map((g) => g.url).join(',') ?? ''}|${initialIndex}`;
   const [nav, setNav] = useState<{ key: string; index: number }>({ key: navKey, index: initialIndex });
   const index = nav.key === navKey ? nav.index : initialIndex;
-  const setIndex = (next: number | ((i: number) => number)) =>
-    setNav((prev) => {
-      const cur = prev.key === navKey ? prev.index : initialIndex;
-      return { key: navKey, index: typeof next === 'function' ? next(cur) : next };
-    });
+  const setIndex = (next: number) => setNav({ key: navKey, index: next });
   const active = items[Math.min(Math.max(0, index), Math.max(0, items.length - 1))] ?? null;
 
-  // Keyed by url so a stale size from a previous image is never applied to the next one.
-  const [loaded, setLoaded] = useState<{ url: string; width: number; height: number } | null>(null);
+  // Each picture's own size, by url: the neighbours are measured before their turn comes.
+  const [sizes, setSizes] = useState<Record<string, { width: number; height: number }>>({});
   const [downloading, setDownloading] = useState(false);
   const [error, setError] = useState<{ url: string; text: string } | null>(null);
   const [pop] = useState(() => new Animated.Value(0));
   const [menuPoint, setMenuPoint] = useState<{ x: number; y: number } | null>(null);
 
-  // Image zoom & pan state (keyed by active url so switching images resets zoom without an effect).
   const activeUrl = active?.url ?? '';
+  // The picture's place, moved straight by the fingers with no render in between: `at` is the page in
+  // view (between two while one is swiped in), `drop` how far it is pulled down to close.
+  const [move] = useState(() => ({
+    at: new Animated.Value(initialIndex),
+    z: new Animated.Value(1),
+    x: new Animated.Value(0),
+    y: new Animated.Value(0),
+    drop: new Animated.Value(0),
+  }));
+  const place = useRef<Place>(HOME);
+  // What the buttons show, by url: settled zoom only.
   const [zoomState, setZoomState] = useState<{ url: string; value: number }>({ url: activeUrl, value: 1 });
-  const [panState, setPanState] = useState<{ url: string; x: number; y: number }>({ url: activeUrl, x: 0, y: 0 });
   const zoom = zoomState.url === activeUrl ? zoomState.value : 1;
-  const pan = panState.url === activeUrl ? { x: panState.x, y: panState.y } : { x: 0, y: 0 };
-  const setZoom = (next: number | ((z: number) => number)) =>
-    setZoomState((prev) => {
-      const cur = prev.url === activeUrl ? prev.value : 1;
-      return { url: activeUrl, value: typeof next === 'function' ? next(cur) : next };
-    });
-  const setPan = (next: { x: number; y: number } | ((p: { x: number; y: number }) => { x: number; y: number })) =>
-    setPanState((prev) => {
-      const cur = prev.url === activeUrl ? { x: prev.x, y: prev.y } : { x: 0, y: 0 };
-      const val = typeof next === 'function' ? next(cur) : next;
-      return { url: activeUrl, x: val.x, y: val.y };
-    });
-  const dragRef = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null);
+  const dragRef = useRef<{ x: number; y: number; from: Place } | null>(null);
+  // Before the first frame of a newly opened picture: its own page, unzoomed and in place.
+  useLayoutEffect(() => {
+    place.current = HOME;
+    move.at.setValue(initialIndex);
+    move.z.setValue(1);
+    move.x.setValue(0);
+    move.y.setValue(0);
+    move.drop.setValue(0);
+  }, [navKey, initialIndex, move]);
 
   // Text / Markdown preview content.
   const isText = isPreviewableText(active);
@@ -192,8 +215,14 @@ export function MediaViewer({
 
   // Once per picture, by its address: the parent hands over a fresh `media` on every render, and each one
   // started the opening again, so the picture kept fading in and out (Flock Issues).
+  // One that was swiped in is on screen already.
+  const slidTo = useRef('');
   useEffect(() => {
-    if (!activeUrl) return;
+    if (!activeUrl) {
+      slidTo.current = '';
+      return;
+    }
+    if (slidTo.current === activeUrl) return;
     pop.setValue(0);
     Animated.timing(pop, { toValue: 1, duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: Platform.OS !== 'web' }).start();
   }, [activeUrl, pop]);
@@ -232,20 +261,6 @@ export function MediaViewer({
     };
   }, [isOpen]);
 
-  useEffect(() => {
-    if (!active || Platform.OS !== 'web') return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        onClose();
-      }
-      if (items.length > 1 && e.key === 'ArrowRight') setIndex((i) => Math.min(items.length - 1, i + 1));
-      if (items.length > 1 && e.key === 'ArrowLeft') setIndex((i) => Math.max(0, i - 1));
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [active, onClose, items.length]);
-
   const maxW = wide ? Math.min(width * 0.72, 1100) : width;
   const maxH = wide ? Math.min(height * 0.78, 820) : height - insets.top - insets.bottom - BAR * 2;
   // Desktop never blows small media up past 1.5x; phones always fill the available width or height.
@@ -270,13 +285,172 @@ export function MediaViewer({
   const isVideo = !!active?.mimeType.startsWith('video/');
   const isImage = !!active && !isVideo && !isText;
 
-  const adjustZoom = (delta: number) => {
-    setZoom((z) => {
-      const next = Math.max(1, Math.min(4, Math.round((z + delta) * 100) / 100));
-      if (next <= 1) setPan({ x: 0, y: 0 });
-      return next;
+  const boxOf = (url: string) => (sizes[url] ? fit(sizes[url]!.width, sizes[url]!.height) : null);
+  /** Keeps a zoomed picture's edges from being dragged past the screen's. */
+  const inside = (p: Place): Place => {
+    const size = boxOf(activeUrl);
+    if (!size || p.z <= 1) return { ...HOME, z: p.z };
+    const mx = Math.max(0, (size.width * p.z - width) / 2);
+    const my = Math.max(0, (size.height * p.z - maxH) / 2);
+    return { z: p.z, x: Math.max(-mx, Math.min(mx, p.x)), y: Math.max(-my, Math.min(my, p.y)) };
+  };
+  const put = (p: Place, smooth = false) => {
+    place.current = p;
+    (['z', 'x', 'y'] as const).forEach((k) => {
+      if (smooth) Animated.timing(move[k], { toValue: p[k], duration: 180, easing: Easing.out(Easing.cubic), useNativeDriver: false }).start();
+      else {
+        move[k].stopAnimation();
+        move[k].setValue(p[k]);
+      }
     });
   };
+  const zoomTo = (value: number) => {
+    const z = Math.max(1, Math.min(MAX_ZOOM, Math.round(value * 100) / 100));
+    const now = place.current;
+    put(inside({ z, x: (now.x * z) / now.z, y: (now.y * z) / now.z }), true);
+    setZoomState({ url: activeUrl, value: z });
+  };
+  const adjustZoom = (delta: number) => zoomTo(place.current.z + delta);
+
+  /** Turns to another item: sliding on phones, in place on the desktop. `velocity` in pages a second. */
+  const slides = !wide;
+  const goTo = (next: number, velocity = 0) => {
+    if (next < 0 || next >= items.length) return;
+    if (next !== index) {
+      put(HOME);
+      setZoomState({ url: items[next]!.url, value: 1 });
+      if (slides) slidTo.current = items[next]!.url;
+      setIndex(next);
+    }
+    if (slides) Animated.spring(move.at, { toValue: next, velocity, ...SLIDE_SPRING, overshootClamping: true, useNativeDriver: false }).start();
+    else move.at.setValue(next);
+  };
+
+  useEffect(() => {
+    if (!active || Platform.OS !== 'web') return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose();
+      }
+      if (e.key === 'ArrowRight') goTo(index + 1);
+      if (e.key === 'ArrowLeft') goTo(index - 1);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
+
+  // ---- fingers: two zoom; one moves a zoomed picture, turns the pages sideways, or pulls it down to close.
+  const side = isRTL() ? -1 : 1; // the next one lies toward the end of the row: the left in Persian
+  const hand = useRef<{
+    mode: 'wait' | 'none' | 'pinch' | 'pan' | 'turn' | 'close';
+    x: number;
+    y: number;
+    gap: number;
+    from: Place;
+    at: number;
+    lastX: number;
+    lastY: number;
+    time: number;
+    vx: number;
+    vy: number;
+  } | null>(null);
+  // A finger that moved is not a tap on what lies under it (the backdrop closes the viewer).
+  const moved = useRef(false);
+  const touchPoint = (e: GestureResponderEvent) => {
+    const list = Array.from((e.nativeEvent.touches ?? []) as ArrayLike<{ pageX: number; pageY: number }>);
+    const [a, b] = list;
+    if (!a) return null;
+    return b
+      ? { n: 2, x: (a.pageX + b.pageX) / 2, y: (a.pageY + b.pageY) / 2, gap: Math.max(1, Math.hypot(a.pageX - b.pageX, a.pageY - b.pageY)) }
+      : { n: 1, x: a.pageX, y: a.pageY, gap: 1 };
+  };
+  const stageY = (insets.top + BAR + height - insets.bottom - 16) / 2;
+  const begin = (e: GestureResponderEvent) => {
+    const p = touchPoint(e);
+    if (!p || !active || isText) return;
+    const old = hand.current;
+    if (!old) moved.current = false;
+    // A second finger in the middle of a turn or a pull changes nothing.
+    if (old && (old.mode === 'turn' || old.mode === 'close')) return;
+    let at = index;
+    move.at.stopAnimation((v) => (at = v));
+    // The lower half of a video belongs to its own controls.
+    const mode = p.n === 2 ? (isImage ? 'pinch' : 'none') : isVideo && p.y > stageY ? 'none' : 'wait';
+    if (p.n === 2) moved.current = true;
+    hand.current = { mode, x: p.x, y: p.y, gap: p.gap, from: place.current, at, lastX: p.x, lastY: p.y, time: clock(), vx: 0, vy: 0 };
+  };
+  const drag = (e: GestureResponderEvent) => {
+    const h = hand.current;
+    const p = touchPoint(e);
+    if (!h || !p) return;
+    const dx = p.x - h.x;
+    const dy = p.y - h.y;
+    if (h.mode === 'wait') {
+      if (Math.hypot(dx, dy) < 8) return;
+      moved.current = true;
+      h.mode = isImage && place.current.z > 1.01 ? 'pan' : Math.abs(dx) > Math.abs(dy) ? (items.length > 1 ? 'turn' : 'none') : dy > 0 ? 'close' : 'none';
+      // Counted from here, so nothing jumps by the distance it took to tell.
+      h.x = p.x;
+      h.y = p.y;
+      return;
+    }
+    const now = clock();
+    if (now > h.time) {
+      const k = 0.6;
+      h.vx = h.vx * (1 - k) + ((p.x - h.lastX) / (now - h.time)) * k;
+      h.vy = h.vy * (1 - k) + ((p.y - h.lastY) / (now - h.time)) * k;
+      h.lastX = p.x;
+      h.lastY = p.y;
+      h.time = now;
+    }
+    if (h.mode === 'pinch' && p.n === 2) {
+      const z = Math.max(0.7, Math.min(STRETCH, (h.from.z * p.gap) / h.gap));
+      // What was between the fingers stays between them.
+      const grow = z / h.from.z;
+      put({ z, x: p.x - width / 2 - (h.x - width / 2 - h.from.x) * grow, y: p.y - stageY - (h.y - stageY - h.from.y) * grow });
+    } else if (h.mode === 'pan') put(inside({ z: h.from.z, x: h.from.x + dx, y: h.from.y + dy }));
+    else if (h.mode === 'turn') {
+      const to = h.at - (dx / width) * side;
+      const last = items.length - 1;
+      // Past either end it only gives a little.
+      move.at.setValue(to < 0 ? to * 0.25 : to > last ? last + (to - last) * 0.25 : Math.max(index - 1, Math.min(index + 1, to)));
+    } else if (h.mode === 'close') move.drop.setValue(Math.max(0, dy));
+  };
+  const release = (e: GestureResponderEvent) => {
+    const h = hand.current;
+    if (!h) return;
+    const p = touchPoint(e);
+    if (p) {
+      // One finger of the two left: it goes on moving the picture from where it is.
+      if (h.mode === 'pinch') hand.current = { ...h, mode: 'pan', x: p.x, y: p.y, from: place.current };
+      return;
+    }
+    hand.current = null;
+    const quiet = clock() - h.time > 120; // held still before letting go: no throw
+    const vx = quiet ? 0 : h.vx;
+    const vy = quiet ? 0 : h.vy;
+    if (h.mode === 'turn') {
+      const dx = h.lastX - h.x;
+      const far = Math.abs(dx) > width * 0.2 || (Math.abs(vx) > 0.35 && Math.sign(vx) === Math.sign(dx));
+      const next = far ? Math.max(0, Math.min(items.length - 1, index - Math.sign(dx) * side)) : index;
+      return goTo(next, (-vx * side * 1000) / width);
+    }
+    if (h.mode === 'close') {
+      if (h.lastY - h.y > 110 || vy > 0.6) {
+        Animated.timing(move.drop, { toValue: height, duration: 180, easing: Easing.in(Easing.quad), useNativeDriver: false }).start(() => onCloseRef.current());
+      } else Animated.spring(move.drop, { toValue: 0, ...SLIDE_SPRING, useNativeDriver: false }).start();
+      return;
+    }
+    if (h.at !== index) goTo(index); // touched in the middle of a turn: let it finish
+    const now = place.current;
+    if ((h.mode === 'pinch' || h.mode === 'pan') && isImage) {
+      const z = now.z < 1.05 ? 1 : Math.min(MAX_ZOOM, now.z);
+      put(inside({ z, x: (now.x * z) / now.z, y: (now.y * z) / now.z }), true);
+      setZoomState({ url: activeUrl, value: z });
+    }
+  };
+  const touch = { onTouchStart: begin, onTouchMove: drag, onTouchEnd: release, onTouchCancel: release };
 
   const run = (action: (url: string) => Promise<void>) => {
     if (!active) return;
@@ -292,7 +466,7 @@ export function MediaViewer({
   };
   const handleShowInChat = () => {
     closedByHistoryRef.current = true;
-    onShowInChat?.();
+    if (active) onShowInChat?.(active);
   };
   const menuItems: ContextMenuItem[] = [
     { icon: 'download', label: t('Download'), onPress: () => void download() },
@@ -301,7 +475,6 @@ export function MediaViewer({
     ...(onShowInChat ? [{ icon: 'eye' as const, label: t('Show in chat'), onPress: handleShowInChat }] : []),
     { icon: 'x', label: t('Close viewer'), onPress: onClose },
   ];
-  const box = active && loaded?.url === active.url ? fit(loaded.width, loaded.height) : null;
   const errorText = active && error?.url === active.url ? error.text : '';
   const scale = pop.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] });
   const textBody = active && textDoc?.url === active.url ? textDoc.body : '';
@@ -311,6 +484,12 @@ export function MediaViewer({
     e?.stopPropagation?.();
     onClose();
   };
+  const closeByTap = (e?: any) => {
+    if (!moved.current) closeNow(e);
+  };
+  // The one in view and, on phones, the ones a swipe brings in.
+  const pages = active ? items.map((item, i) => ({ item, i })).filter(({ i }) => i === index || (slides && Math.abs(i - index) === 1)) : [];
+  const fall = move.drop.interpolate({ inputRange: [0, height], outputRange: [1, 0.7], extrapolate: 'clamp' });
 
   const pillStyle = viewerPill();
 
@@ -318,27 +497,44 @@ export function MediaViewer({
     <Modal visible={!!active} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
       <View
         {...(Platform.OS === 'web' ? ({ onContextMenu } as object) : {})}
-        style={{ flex: 1, backgroundColor: 'rgba(5,7,11,0.88)', cursor: 'auto' } as any}>
+        {...touch}
+        style={{ flex: 1, cursor: 'auto', ...(isText ? {} : { touchAction: 'none' }) } as any}>
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(5,7,11,0.88)', opacity: move.drop.interpolate({ inputRange: [0, height * 0.6], outputRange: [1, 0], extrapolate: 'clamp' }) }]}
+        />
         {/* Backdrop sits behind stage & header so Pressables never nest or swallow top-bar taps on touch devices. */}
-        <Pressable accessibilityLabel={t('Close')} onPress={closeNow} style={{ position: 'absolute', inset: 0, zIndex: 1 }} />
+        <Pressable accessibilityLabel={t('Close')} onPress={closeByTap} style={{ position: 'absolute', inset: 0, zIndex: 1 }} />
 
         <View pointerEvents="box-none" style={{ flex: 1, zIndex: 2, alignItems: 'center', justifyContent: 'center', paddingTop: insets.top + BAR, paddingBottom: insets.bottom + 16 }}>
-          {active && (
-            <Animated.View style={{ opacity: pop, transform: [{ scale }], alignItems: 'center', justifyContent: 'center' }}>
-              {isImage && !box && <FlockLoader color={colors.amber} style={{ position: 'absolute' }} />}
+          {pages.map(({ item, i }) => {
+            const here = i === index;
+            const photo = !item.mimeType.startsWith('video/') && !isPreviewableText(item);
+            const box = photo ? boxOf(item.url) : null;
+            // Apps decode a picture at the size it is laid out: a zoomed one is laid out larger, to stay sharp.
+            const sharp = Platform.OS !== 'web' && here && zoom > 1 ? 2 : 1;
+            return (
+            <Animated.View
+              // By its place in the row: the one swiped in stays the same picture once it is the chosen one.
+              key={i}
+              pointerEvents={here ? 'box-none' : 'none'}
+              style={[StyleSheet.absoluteFill, { alignItems: 'center', justifyContent: 'center', paddingTop: insets.top + BAR, paddingBottom: insets.bottom + 16, transform: [{ translateX: Animated.multiply(Animated.subtract(i, move.at), width * side) }, { translateY: move.drop }, { scale: fall }] }]}>
+            <Animated.View style={here ? { opacity: pop, transform: [{ scale }], alignItems: 'center', justifyContent: 'center' } : { alignItems: 'center', justifyContent: 'center' }}>
+              {photo && !box && <FlockLoader color={colors.amber} style={{ position: 'absolute' }} />}
               <Pressable
                 onPress={(e) => {
                   e.stopPropagation();
                 }}
-                {...(isImage && Platform.OS === 'web'
+                {...(photo && Platform.OS === 'web'
                   ? ({
+                      // The mouse; fingers are handled for the whole screen.
                       onPointerDown: (e: PointerEvent) => {
-                        if (zoom <= 1) return;
-                        dragRef.current = { x: e.clientX, y: e.clientY, startX: pan.x, startY: pan.y };
+                        if (e.pointerType !== 'mouse' || place.current.z <= 1) return;
+                        dragRef.current = { x: e.clientX, y: e.clientY, from: place.current };
                       },
                       onPointerMove: (e: PointerEvent) => {
-                        if (!dragRef.current || zoom <= 1) return;
-                        setPan({ x: dragRef.current.startX + (e.clientX - dragRef.current.x), y: dragRef.current.startY + (e.clientY - dragRef.current.y) });
+                        const d = dragRef.current;
+                        if (d) put(inside({ z: d.from.z, x: d.from.x + e.clientX - d.x, y: d.from.y + e.clientY - d.y }));
                       },
                       onPointerUp: () => {
                         dragRef.current = null;
@@ -348,10 +544,13 @@ export function MediaViewer({
                       },
                     } as object)
                   : {})}
-                style={{ cursor: isImage && zoom > 1 ? 'grab' : 'auto', overflow: isImage ? 'visible' : 'hidden', borderRadius: isImage && wide && zoom === 1 ? 12 : 0 } as any}>
-                {isVideo ? (
-                  <MediaVideo url={active.url} fit={fit} />
-                ) : isText ? (
+                style={{ cursor: photo && zoom > 1 ? 'grab' : 'auto', overflow: photo ? 'visible' : 'hidden', borderRadius: photo && wide && zoom === 1 ? 12 : 0 } as any}>
+                {!photo && !here ? (
+                  // Not opened yet: a video starts, and a text is read, when its turn comes.
+                  <Icon name={item.mimeType.startsWith('video/') ? 'play' : 'file-text'} size={44} color="#fff" />
+                ) : item.mimeType.startsWith('video/') ? (
+                  <MediaVideo url={item.url} fit={fit} />
+                ) : !photo ? (
                   <View
                     style={{
                       width: Math.min(width - 32, 760),
@@ -395,24 +594,34 @@ export function MediaViewer({
                     </ScrollView>
                   </View>
                 ) : (
-                  <View style={{ transform: [{ translateX: pan.x }, { translateY: pan.y }] }}>
+                  <Animated.View style={[{ width: box?.width ?? 1, height: box?.height ?? 1 }, here && { transform: [{ translateX: move.x }, { translateY: move.y }, { scale: move.z }] }]}>
                     <Image
-                      source={attachmentSource(active.url)}
-                      onLoad={(e) => setLoaded({ url: active.url, width: e.source.width || 800, height: e.source.height || 600 })}
-                      style={{
-                        width: box ? Math.round(box.width * zoom) : 1,
-                        height: box ? Math.round(box.height * zoom) : 1,
-                        opacity: box ? 1 : 0,
-                        borderRadius: wide && zoom === 1 ? 12 : 0,
+                      source={attachmentSource(item.url)}
+                      onLoad={(e) => {
+                        const next = { width: e.source.width || 800, height: e.source.height || 600 };
+                        setSizes((all) => (all[item.url] ? all : { ...all, [item.url]: next }));
                       }}
+                      style={
+                        {
+                          width: box ? box.width * sharp : 1,
+                          height: box ? box.height * sharp : 1,
+                          marginLeft: box ? (box.width * (1 - sharp)) / 2 : 0,
+                          marginTop: box ? (box.height * (1 - sharp)) / 2 : 0,
+                          transform: [{ scale: 1 / sharp }],
+                          opacity: box ? 1 : 0,
+                          borderRadius: wide && zoom === 1 ? 12 : 0,
+                        } as const
+                      }
                       contentFit="contain"
                     />
-                  </View>
+                  </Animated.View>
                 )}
               </Pressable>
             </Animated.View>
-          )}
-          {items.length > 1 && (
+            </Animated.View>
+            );
+          })}
+          {items.length > 1 && (isText || !byTouch()) && (
             <>
               {index > 0 && (
                 <View style={{ position: 'absolute', start: 16 }}>
@@ -422,7 +631,7 @@ export function MediaViewer({
                     {...BUTTON}
                     onPress={(e) => {
                       e?.stopPropagation?.();
-                      setIndex((i) => Math.max(0, i - 1));
+                      goTo(index - 1);
                     }}
                   />
                 </View>
@@ -435,7 +644,7 @@ export function MediaViewer({
                     {...BUTTON}
                     onPress={(e) => {
                       e?.stopPropagation?.();
-                      setIndex((i) => Math.min(items.length - 1, i + 1));
+                      goTo(index + 1);
                     }}
                   />
                 </View>
@@ -443,7 +652,7 @@ export function MediaViewer({
             </>
           )}
           {!!errorText && (
-            <T variant="bodySm" color={colors.danger} style={{ marginTop: 12 }}>
+            <T variant="bodySm" color={colors.danger} style={{ position: 'absolute', bottom: insets.bottom + 24 }}>
               {errorText}
             </T>
           )}
@@ -517,8 +726,7 @@ export function MediaViewer({
                     <Pressable
                       onPress={(e) => {
                         e?.stopPropagation?.();
-                        setZoom(1);
-                        setPan({ x: 0, y: 0 });
+                        zoomTo(1);
                       }}
                       style={{ height: compactBtn, paddingHorizontal: 9, borderRadius: compactBtn / 2, backgroundColor: BUTTON.bg, alignItems: 'center', justifyContent: 'center' }}>
                       <T variant="label" color="#fff" style={{ fontVariant: ['tabular-nums'] }}>{`${zoom.toFixed(1).replace(/\.0$/, '')}×`}</T>
@@ -531,7 +739,7 @@ export function MediaViewer({
                     label={t('Zoom in')}
                     {...BUTTON}
                     size={compactBtn}
-                    disabled={zoom >= 4}
+                    disabled={zoom >= MAX_ZOOM}
                     onPress={(e) => {
                       e?.stopPropagation?.();
                       adjustZoom(0.5);

@@ -434,7 +434,7 @@ export function ChatRow({
   c: Conversation;
   selected?: boolean;
   onPress: () => void;
-  /** Mobile renders each row as a rounded card (Stitch mobile list). */
+  /** A phone's row: a larger picture and name, long press for the menu; drawn flat like the desktop's. */
   card?: boolean;
 }) {
   const { user } = useAuth();
@@ -463,7 +463,7 @@ export function ChatRow({
   }, []);
   const name = isSavedConversation(c) ? t('Saved Messages') : c.name;
   // Telegram Web's list: rounded rows; the open chat is filled with the accent, its text white.
-  const onBlue = chatRowInk(!!selected, !!card);
+  const onBlue = chatRowInk(!!selected);
 
   // Right-click on desktop (and the actions row in the preview): pin, mute and mark-read.
   const openMenu = (event: any) => {
@@ -516,19 +516,19 @@ export function ChatRow({
           paddingHorizontal: 14,
           // The 3px amber edge is 2px thicker than the others' 1px: take it back so the content doesn't shift.
           paddingStart: selected ? 12 : 14,
-          paddingVertical: card ? 16 : 12,
+          paddingVertical: 12,
           minHeight: 68,
           borderRadius: radius.lg,
-          // Stitch: phone rows are cards; the open chat on desktop is a card with a soft amber edge.
-          backgroundColor: pressed ? colors.surfaceHigh : selected || card ? colors.surface : hovered ? colors.hover : 'transparent',
+          // Rows are flat on phones too (Flock Issues); only the open chat is a card with a soft amber edge.
+          backgroundColor: pressed ? colors.surfaceHigh : selected ? colors.surface : hovered ? colors.hover : 'transparent',
           borderWidth: 1,
-          borderColor: selected ? colors.amberGlow : card ? colors.border : 'transparent',
+          borderColor: selected ? colors.amberGlow : 'transparent',
           // The open chat is marked by its leading edge drawn as one amber line.
           borderStartWidth: selected ? 3 : 1,
-          borderStartColor: selected ? colors.amber : card ? colors.border : 'transparent',
-          // Desktop rows run the full width of the list, past the header's padding.
-          marginHorizontal: card ? 0 : -8,
-          ...chatRowSkin({ selected: !!selected, card: !!card, pressed, hovered }),
+          borderStartColor: selected ? colors.amber : 'transparent',
+          // Rows run the full width of the list, past the header's padding.
+          marginHorizontal: -8,
+          ...chatRowSkin({ selected: !!selected, pressed, hovered }),
         })}>
         <View ref={avatarRef} collapsable={false}>
           <ConversationAvatar conversation={c} meId={user?.id} size={card ? 52 : 48} ringBg={selected ? colors.surface : colors.canvas} />
@@ -590,6 +590,7 @@ function ChipRow({
   cueHeight = CHIP_HEIGHT,
   contentStyle,
   activeIndex,
+  onDriver,
 }: {
   desktop: boolean;
   children: ReactNode;
@@ -598,6 +599,8 @@ function ChipRow({
   contentStyle?: StyleProp<ViewStyle>;
   /** The chosen item: scrolled into view when it changes (a swipe can pick one that is off screen). */
   activeIndex?: number;
+  /** Filled in by the row: lets the pages' swipe carry the highlight with the finger. */
+  onDriver?: (driver: RowDriver | null) => void;
 }) {
   const [box, setBox] = useState({ view: 0, content: 0, x: 0 });
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -711,8 +714,25 @@ function ChipRow({
   // Phones too (Telegram and Liquid Glass): the chosen chip used to light up in one frame there.
   const slide = capsule && (slidesHighlight() || Platform.OS !== 'web');
   const lens = slide && liquidWeb() && liquidFull();
-  const { pill, drop, still, glide, itemLayout, pressIn, pressOut } = useSlidingHighlight(activeIndex ?? 0, { lens, tall: 8 / CHIP_HEIGHT - 0.02 });
+  const { drag, pill, drop, still, glide, itemLayout, pressIn, pressOut } = useSlidingHighlight(activeIndex ?? 0, { lens, tall: 8 / CHIP_HEIGHT - 0.02 });
   const highlight = { position: 'absolute', left: 0, top: 0, borderRadius: radius.pill, willChange: 'transform, width, opacity' } as const;
+  useEffect(() => {
+    if (!onDriver || !slide) return;
+    onDriver({
+      follow: (a, b, t) => {
+        if (!drag.follow(a, b, t) || Platform.OS !== 'web') return;
+        // The highlight never leaves the row's view: the row scrolls just enough to keep it in sight.
+        const scroller = (scrollRef.current as unknown as { getScrollableNode?: () => HTMLElement | null } | null)?.getScrollableNode?.();
+        const mark = (pill.current as unknown as HTMLElement | null)?.getBoundingClientRect();
+        if (!scroller || !mark) return;
+        const row = scroller.getBoundingClientRect();
+        const over = Math.max(0, mark.right - row.right) || Math.min(0, mark.left - row.left);
+        if (over) scroller.scrollLeft += over;
+      },
+      release: drag.release,
+    });
+    return () => onDriver(null);
+  }, [onDriver, slide, drag, pill]);
   return (
     <View
       style={[
@@ -785,6 +805,9 @@ function ChipRow({
     </View>
   );
 }
+
+/** Moves the row's highlight between two items by hand, and hands it back. */
+type RowDriver = { follow: (a: number, b: number, t: number) => void; release: () => void };
 
 const TAB_HEIGHT = 38;
 
@@ -941,7 +964,7 @@ function FolderPage({
           ...(chats.length === 0 ? { flexGrow: 1 } : {}),
           padding: 16,
           paddingTop: topRoom,
-          gap: desktop ? 2 : 8,
+          gap: 2,
           paddingBottom: 24 + (desktop ? 0 : tabBarRoom()),
         }}
         renderItem={({ item }) => (
@@ -1075,22 +1098,48 @@ export function ChatList({
   // current one leaves with it (Flock Issues: it used to fade over an empty page, and the next list only
   // came after letting go). `at` is the slot in view; a tapped chip slides the same way.
   const [at] = useState(() => new Animated.Value(0));
+  // The chosen folder's highlight goes along with the finger, from one name to the next, instead of
+  // jumping there once the swipe is over (Flock Issues). `places`: which folder stands in which slot.
+  const [driver] = useState(() => {
+    let row: RowDriver | null = null;
+    return {
+      set: (next: RowDriver | null) => {
+        row = next;
+      },
+      follow: (a: number, b: number, t: number) => row?.follow(a, b, t),
+      release: () => row?.release(),
+    };
+  });
+  const [places] = useState(() => new Map<number, Filter>());
+  const letGo = useCallback(() => {
+    places.clear();
+    driver.release();
+  }, [places, driver]);
   const settle = useCallback(
     (slot: number, velocity = 0) => {
       markPaging(true);
       Animated.spring(at, { toValue: slot, velocity, ...SLIDE_SPRING, overshootClamping: true, useNativeDriver: false }).start(({ finished }) => {
         if (!finished) return; // taken over by the next move
         markPaging(false);
+        letGo();
         setPages((p) => (p.beside && p.now.slot === slot ? { now: p.now } : p));
       });
     },
-    [at],
+    [at, letGo],
   );
   const [swipe] = useState(() => {
     let cur = { shown, filter, slot: 0, width };
     let from = 0;
     let value = 0;
-    at.addListener((v) => (value = v.value));
+    at.addListener((v) => {
+      value = v.value;
+      if (!places.size) return;
+      const low = Math.floor(value);
+      const index = (slot: number) => cur.shown.indexOf(places.get(slot) ?? cur.filter);
+      const a = index(low);
+      const b = index(low + 1);
+      if (a >= 0 && b >= 0) driver.follow(a, b, value - low);
+    });
     /** The folder a finger moved `dx` brings in, and on which side; none past the ends. */
     const target = (dx: number) => {
       const folder = nextFilter(cur.shown, cur.filter, dx);
@@ -1108,6 +1157,8 @@ export function ChatList({
         // Counted from where the swipe was claimed, so the list doesn't jump by the claim distance.
         const next = target(g.dx);
         if (next) setPages((p) => (p.beside?.folder === next.folder && p.beside.slot === next.slot ? p : { now: p.now, beside: next }));
+        places.set(cur.slot, cur.filter);
+        if (next) places.set(next.slot, next.folder);
         const to = from - (next ? g.dx : g.dx * 0.22) / cur.width;
         at.setValue(Math.max(cur.slot - 1, Math.min(cur.slot + 1, to)));
       },
@@ -1147,6 +1198,7 @@ export function ChatList({
       if (deskSlide) slideIn(swipeX, side * DESK_SLIDE);
       return;
     }
+    letGo();
     const slot = pages.now.slot + side;
     setPages({ now: { folder: next, slot }, beside: { folder: filter, slot: pages.now.slot } });
     settle(slot);
@@ -1184,7 +1236,7 @@ export function ChatList({
   });
 
   const chips = strip ? (
-    <ChipRow desktop={desktop} activeIndex={shown.indexOf(filter)}>
+    <ChipRow desktop={desktop} activeIndex={shown.indexOf(filter)} onDriver={driver.set}>
       {folders.map((f) => (
         <Chip
           key={f.id}

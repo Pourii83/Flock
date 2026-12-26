@@ -21,11 +21,12 @@ import { replyText } from '@/lib/system-message';
 import type { Attachment, Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { useCalls } from '@/state/calls';
+import { useIsWide } from '@/hooks/use-layout';
 import { chatStore } from '@/state/chat-store';
 import { chatSkin, colors, material, nestedRadius, ownBubbleFill, radius } from '@/theme';
 import { Avatar } from '../avatar';
 import { LinkedText } from '../linked-text';
-import { isPreviewableText, MediaViewer, type ViewerMedia } from '../media-viewer';
+import { isPreviewableText, MediaViewer, viewables, type ViewerMedia } from '../media-viewer';
 import { Button, contentDirection, Icon, IconButton, PushPin, Tooltip, T, type IconName } from '../ui';
 import { t, num } from '@/lib/i18n';
 import Svg, { Path } from 'react-native-svg';
@@ -641,7 +642,9 @@ export function AttachmentCard({
   const attachment = items[0] ?? null;
   const [opening, setOpening] = useState(false);
   const [error, setError] = useState('');
-  const [viewIndex, setViewIndex] = useState<number | null>(null);
+  // What the viewer shows, taken when it opens: a message that arrives meanwhile doesn't move it.
+  const [viewing, setViewing] = useState<{ items: ViewerMedia[]; index: number } | null>(null);
+  const wide = useIsWide();
   // The video's own proportions (known once its first frame is read); 16:9 until then.
   const [videoRatio, setVideoRatio] = useState(() => (attachment.url && mediaRatios.get(attachment.url)) || 16 / 9);
   // A photo's frame takes the picture's own shape once it is known (Flock Issues), kept per file so a
@@ -695,8 +698,17 @@ export function AttachmentCard({
       setOpening(false);
     }
   };
+  const view = (index: number) => {
+    const chosen = gallery[index];
+    if (!chosen) return;
+    // Phones: a swipe goes on to the chat's other photos and videos, not only this message's (Flock
+    // Issues). Not where they wait for a tap to load: a swipe would load them unasked.
+    const all = !wide && /^(image|video)\//.test(chosen.mimeType) && autoPhotos ? viewables(chatStore.state.messages[message.conversationId] ?? []) : [];
+    const at = all.findIndex((g) => g.url === chosen.url);
+    setViewing(at >= 0 ? { items: all, index: at } : { items: gallery, index });
+  };
   const press = () => {
-    if (media || previewableText) setViewIndex(0);
+    if (media || previewableText) view(0);
     else void download(attachment);
   };
   const open = caption || chatSkin().metaInBubble;
@@ -710,10 +722,10 @@ export function AttachmentCard({
   return (
     <View style={{ minWidth: 210, maxWidth: 320, gap: framed ? 0 : 8 }}>
       <MediaViewer
-        media={viewIndex !== null ? (gallery[viewIndex] ?? null) : null}
-        gallery={viewIndex !== null && gallery.length > 1 ? gallery : null}
-        initialIndex={viewIndex ?? 0}
-        onClose={() => setViewIndex(null)}
+        media={viewing?.items[viewing.index] ?? null}
+        gallery={viewing && viewing.items.length > 1 ? viewing.items : null}
+        initialIndex={viewing?.index ?? 0}
+        onClose={() => setViewing(null)}
       />
       {audio && !expired && attachment.url ? (
         <VoicePlayer
@@ -736,7 +748,7 @@ export function AttachmentCard({
             return (
               <Pressable
                 key={`${item.url}-${idx}`}
-                onPress={() => setViewIndex(gIdx >= 0 ? gIdx : 0)}
+                onPress={() => view(gIdx >= 0 ? gIdx : 0)}
                 accessibilityLabel={item.name}
                 style={{
                   width: fullRow ? '100%' : '49%',
@@ -794,7 +806,7 @@ export function AttachmentCard({
         ) : (
           // Photos/videos: clean media frame with only the corner download icon (no filename clutter).
           <View style={[{ position: 'relative', overflow: 'hidden', backgroundColor: colors.surface }, frameRadius]}>
-            <Pressable onPress={() => setViewIndex(0)} accessibilityLabel={attachment.name} style={{ width: '100%' }}>
+            <Pressable onPress={() => view(0)} accessibilityLabel={attachment.name} style={{ width: '100%' }}>
               {image ? (
                 <Image
                   source={attachmentSource(attachment.url)}

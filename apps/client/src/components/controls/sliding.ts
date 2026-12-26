@@ -108,6 +108,10 @@ export function useSlidingHighlight(
       else delete row.dataset.lqTravel;
     }
   };
+  const paintRef = useRef(paint);
+  useLayoutEffect(() => {
+    paintRef.current = paint;
+  });
   const kick = useFrameJob((dt) => {
     const s = springs.current;
     const r = target();
@@ -127,9 +131,11 @@ export function useSlidingHighlight(
     paint();
     return !done;
   });
+  // A finger is dragging the pages: the highlight's place comes from there, not from the chosen item.
+  const following = useRef(false);
   const go = (jump: boolean) => {
     const r = target();
-    if (!r) return;
+    if (!r || following.current) return;
     if (!web) {
       setStill(r);
       const to = { x: r.x, y: r.y, w: r.w, h: r.h };
@@ -223,7 +229,39 @@ export function useSlidingHighlight(
     return () => clearTimeout(timer);
   }, [held]);
 
+  const goRef = useRef(go);
+  useLayoutEffect(() => {
+    goRef.current = go;
+  });
+  const [drag] = useState(() => ({
+    /** Puts the highlight `t` (0…1) of the way from item `a` to item `b`; returns that place. */
+    follow: (a: number, b: number, t: number): Rect | null => {
+      const from = rects.current[a];
+      const to = rects.current[b];
+      if (!from || !to || !placed.current) return null;
+      following.current = true;
+      const mix = (k: keyof Rect) => from[k] + (to[k] - from[k]) * t;
+      const r = { x: mix('x'), y: mix('y'), w: mix('w'), h: mix('h') };
+      if (!web) {
+        (Object.keys(r) as (keyof Rect)[]).forEach((k) => glide[k].setValue(r[k]));
+      } else if (springs.current) {
+        springs.current.x.set(r.x);
+        springs.current.w.set(r.w);
+        paintRef.current();
+      }
+      return r;
+    },
+    /** The pages are at rest (or a tap takes over): back to following the chosen item. */
+    release: () => {
+      if (!following.current) return;
+      following.current = false;
+      goRef.current(false);
+    },
+  }));
+
   return {
+    /** For pages dragged by a finger: moves the highlight along with them. */
+    drag,
     pill,
     drop,
     /** Android: where the highlight sits (the web places it itself). */
