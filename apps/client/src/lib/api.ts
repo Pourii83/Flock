@@ -184,6 +184,8 @@ export type ServerUpdateInfo = {
   current: string | null;
   latest: string | null;
   updateAvailable: boolean;
+  /** False until the server owner turns self-update on (SELF_UPDATE_ENABLED=1); the admin app can only view the release then. */
+  selfUpdateEnabled: boolean;
   notes: string;
   url: string;
   publishedAt: string | null;

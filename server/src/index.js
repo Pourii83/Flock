@@ -1,3 +1,4 @@
+import './env.js';
 import express from 'express';
 import cors from 'cors';
 import fs from 'node:fs';
@@ -18,9 +19,16 @@ const PORT = Number(process.env.PORT || 4000);
 const HOST = process.env.HOST || '0.0.0.0';
 // Optional: serve the built PWA from this process (used by the non-Docker install).
 const WEB_DIR = process.env.WEB_DIR ? path.resolve(process.env.WEB_DIR) : null;
-// "*" (default) allows any origin — needed for the desktop (app://) and mobile apps.
-const rawOrigins = (process.env.CORS_ORIGIN || '*').split(',').map((s) => s.trim()).filter(Boolean);
-const CORS_ORIGIN = rawOrigins.includes('*') ? '*' : rawOrigins;
+// Browsers enforce CORS for cross-origin API calls. Same-origin pages need no CORS headers, so the
+// default allows only the desktop app (app://flock); native mobile apps don't use CORS. CORS_ORIGIN
+// adds extra browser origins (comma-separated). "*" allows any website — only for special setups.
+const DESKTOP_ORIGIN = 'app://flock';
+const rawOrigins = (process.env.CORS_ORIGIN ?? '').split(',').map((s) => s.trim()).filter(Boolean);
+const allowAnyOrigin = rawOrigins.includes('*');
+const CORS_ORIGIN = allowAnyOrigin ? '*' : [...new Set([DESKTOP_ORIGIN, ...rawOrigins])];
+if (allowAnyOrigin) {
+  console.warn('[flock] CORS_ORIGIN=* lets any website call this API from a browser; set it to your web app origin(s) in production.');
+}
 
 await migrate();
 await loadSettings();
@@ -60,6 +68,18 @@ app.disable('x-powered-by');
 // private-network proxies by default; set TRUST_PROXY (an Express "trust proxy" value) for other setups.
 const trustProxy = process.env.TRUST_PROXY?.trim();
 app.set('trust proxy', !trustProxy ? 'loopback, linklocal, uniquelocal' : /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy === 'false' ? false : trustProxy);
+// Security headers on every response, including the API. The page's Content-Security-Policy is
+// PAGE_POLICY below; the web container sets the same headers from apps/client/security-headers.conf.
+app.use((req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  // Matches frame-ancestors 'self' in PAGE_POLICY.
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()');
+  // Only over HTTPS (directly or through the reverse proxy), as browsers require.
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
 app.use(cors({ origin: CORS_ORIGIN }));
 // Avatars arrive as base64 JSON; everything else stays small.
 app.use('/api/me/avatar', express.json({ limit: '7mb' }));

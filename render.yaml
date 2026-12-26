@@ -23,8 +23,6 @@ services:
         sync: false
       - key: PORT
         value: "4000"
-      - key: CORS_ORIGIN
-        value: "*"
       - key: TRUST_PROXY
         value: "1"
       - key: ALLOW_REGISTRATION

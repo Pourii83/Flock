@@ -2,5 +2,18 @@
 # Caddy gets and renews a Let's Encrypt certificate for $DOMAIN automatically.
 {$DOMAIN} {
 	encode gzip
+
+	# Extra security headers at the TLS endpoint: HSTS needs HTTPS, so it lives here. Other headers
+	# come from the web container (apps/client/security-headers.conf, server/src/index.js); Caddy
+	# replaces a header with the same name, so each one appears once.
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()"
+		-Server
+	}
+
 	reverse_proxy web:80
 }

@@ -6,5 +6,12 @@ Wants=network-online.target
 [Service]
 Type=oneshot
 # Runs as root, in its own cgroup: restarting flock.service during the install cannot kill it.
+# It needs root to replace /opt/flock, /etc and the systemd units; the rest is fenced off. The
+# worker itself refuses to run unless SELF_UPDATE_ENABLED=1 in /etc/flock/flock.env and installs
+# only the latest release of the trusted repository (FLOCK_REPO, default Pourii83/Flock).
 ExecStart=/opt/flock/self-update-worker.sh
 TimeoutStartSec=30min
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true

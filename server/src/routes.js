@@ -1,7 +1,7 @@
 import { preview } from './link-preview.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { allow, icePerIdentity, loginFailsPerIp, loginFailsPerUser, messagesPerUser, previewsPerUser, registerPerIp, rejectIfBlocked, roomsPerUser, SLOW_DOWN, throttle, uploadsPerUser, writesPerUser } from './ratelimit.js';
+import { allow, icePerIdentity, loginFailsPerIp, loginFailsPerUser, messagesPerUser, previewsPerUser, publicPerIp, registerPerIp, rejectIfBlocked, roomsPerUser, SLOW_DOWN, throttle, uploadsPerUser, writesPerUser } from './ratelimit.js';
 import { checkPassword, endSession, hashPassword, NO_ACCOUNT_HASH, requireAuth, revokeSessions, signFileLink, signGuestToken, signToken, tokenHash, verifyFileLink, verifyGuestToken, verifySession } from './auth.js';
 import { deleteAvatar, saveAvatar } from './avatars.js';
 import { copyStoredFile, decodeFilename, deleteStoredFile, receiveFile, safeMimeType, storedFilePath } from './files.js';
@@ -28,6 +28,12 @@ function isPinNote(message) {
 export function createRouter(realtime) {
   const r = Router();
 
+  // Public routes (no sign-in): one per-address budget for all of them, so a script can't hammer
+  // meeting links, invite previews, guest passes or the version endpoints.
+  const publicLimit = (req, res, next) => {
+    if (allow(publicPerIp, req.ip, res)) next();
+  };
+
   // Also tells the apps the server's limits.
   r.get('/health', (_req, res) => {
     const s = getSettings();
@@ -35,13 +41,13 @@ export function createRouter(realtime) {
   });
 
   // Public branding: the admin's app name, project link and the installed version.
-  r.get('/branding', async (_req, res) => {
+  r.get('/branding', publicLimit, async (_req, res) => {
     const s = getSettings();
     res.json({ appName: s.appName, repoUrl: MAIN_REPO_URL, showRepoLinks: true, version: await installedVersion() });
   });
 
   // Public update info: the installed version and the changelog packaged with it.
-  r.get('/update', async (_req, res) => res.json({ version: await installedVersion(), notes: await releaseNotes(), notesFa: await releaseNotesFa() }));
+  r.get('/update', publicLimit, async (_req, res) => res.json({ version: await installedVersion(), notes: await releaseNotes(), notesFa: await releaseNotesFa() }));
 
   // ---------- auth ----------
 
@@ -88,7 +94,7 @@ export function createRouter(realtime) {
 
   const MAX_ROOM_MINUTES = 30 * 24 * 60;
 
-  r.get('/rooms/public/:code', async (req, res) => {
+  r.get('/rooms/public/:code', publicLimit, async (req, res) => {
     const room = await repo.getRoomByCode(req.params.code);
     if (!room) return res.status(404).json({ error: 'This meeting link is not valid' });
     const host = repo.publicUser(await repo.getUserRow(room.ownerId));
@@ -96,7 +102,7 @@ export function createRouter(realtime) {
   });
 
   // A guest picks a name and gets a pass for this one room, valid at most until the room expires.
-  r.post('/rooms/public/:code/guest', async (req, res) => {
+  r.post('/rooms/public/:code/guest', publicLimit, async (req, res) => {
     if (!getSettings().allowGuestMeetings) return res.status(403).json({ error: 'Guests can’t join meetings on this server — sign in to join' });
     const room = await repo.getRoomByCode(req.params.code);
     if (!repo.roomIsOpen(room)) return res.status(410).json({ error: 'This meeting has ended' });
@@ -113,9 +119,13 @@ export function createRouter(realtime) {
   // are short-lived (TURN REST API, coturn "use-auth-secret"), so the shared secret never reaches clients.
   r.get('/ice', async (req, res) => {
     const bearer = (req.headers.authorization || '').replace(/^Bearer /, '');
-    const identity = (await verifySession(bearer).catch(() => null)) ?? verifyGuestToken(bearer)?.guestId;
-    if (!identity) return res.status(401).json({ error: 'Not signed in' });
-    if (!allow(icePerIdentity, identity, res)) return;
+    const userId = await verifySession(bearer).catch(() => null);
+    const guest = userId ? null : verifyGuestToken(bearer);
+    if (!userId && !guest) return res.status(401).json({ error: 'Not signed in' });
+    // Guests are counted per address, not per guest pass: making new guest passes must not reset
+    // their budget for TURN credentials.
+    if (!allow(icePerIdentity, userId ?? `guest:${req.ip}`, res)) return;
+    const identity = userId ?? guest.guestId;
     const iceServers = [{ urls: process.env.STUN_URLS?.split(',') ?? ['stun:stun.l.google.com:19302'] }];
     // TURN_EXTRA_URLS: other relays sharing the secret (e.g. eturnal on another server), tried first.
     const turnUrls = [process.env.TURN_EXTRA_URLS, process.env.TURN_URLS]
@@ -1009,7 +1019,7 @@ export function createRouter(realtime) {
   });
 
   // What a link leads to (shown before joining). Revoked or unknown codes look the same.
-  r.get('/invite/:code', async (req, res) => {
+  r.get('/invite/:code', publicLimit, async (req, res) => {
     const conv = await repo.getConversationByInvite(req.params.code);
     if (!conv) return res.status(404).json({ error: 'This invite link is not valid anymore' });
     res.json({

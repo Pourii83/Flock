@@ -2,19 +2,29 @@
 // commits). The admin panel compares the latest release tag with the installed numeric release and
 // can start a self-update; the actual download/install runs in a detached systemd unit so restarting
 // the Flock service never kills the updater.
+//
+// The repository updates come from is trusted configuration: FLOCK_REPO in the server's own
+// (root-owned) environment, or the main repository. The admin app cannot point updates at another
+// repository, and self-update stays off unless the server owner sets SELF_UPDATE_ENABLED=1.
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { installedVersion } from './version.js';
 
-/**
- * owner/name to check. Only FLOCK_REPO in the server's own configuration changes it (the root worker
- * reads the same line): an update runs as root, so its source is not something an app admin can set.
- */
-const REPO = process.env.FLOCK_REPO || 'Pourii83/Flock';
+const DEFAULT_REPO = 'Pourii83/Flock';
+const REPO_RE = /^[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+$/;
+/** owner/name to check and download from; only the root-owned server environment can change it. */
+const repoSlug = () => {
+  const fromEnv = String(process.env.FLOCK_REPO ?? '').trim();
+  return REPO_RE.test(fromEnv) ? fromEnv : DEFAULT_REPO;
+};
 const CACHE_MS = 10 * 60 * 1000;
 // Must match PathExists= in deploy/flock-self-update.path (StateDirectory=flock → /var/lib/flock).
 const REQUEST_FILE = path.join(process.env.FLOCK_STATE_DIR || '/var/lib/flock', 'self-update-request');
+const SELF_UPDATE_OFF = 'Self-update is off. Turn it on with SELF_UPDATE_ENABLED=1 in the server configuration.';
+
+/** Self-update installs packages as root, so the server owner turns it on explicitly. */
+export const selfUpdateEnabled = () => process.env.SELF_UPDATE_ENABLED === '1';
 
 /** @typedef {{ tag: string, name: string, notes: string, url: string, publishedAt: string | null }} Release */
 /** @type {{ at: number, release: Release | null }} */
@@ -42,9 +52,10 @@ export function isNewerRelease(candidate, base) {
 
 /** @returns {Promise<Release | null>} Latest GitHub release (cached; null when unreachable). */
 export async function latestRelease(force = false) {
+  const repo = repoSlug();
   if (!force && cache.release && Date.now() - cache.at < CACHE_MS) return cache.release;
   try {
-    const res = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
+    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
       headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'flock-server' },
       signal: AbortSignal.timeout(10000),
     });
@@ -72,6 +83,7 @@ export async function serverUpdateInfo() {
     current,
     latest: release?.tag ?? null,
     updateAvailable,
+    selfUpdateEnabled: selfUpdateEnabled(),
     notes: release?.notes ?? '',
     url: release?.url ?? '',
     publishedAt: release?.publishedAt ?? null,
@@ -83,6 +95,7 @@ export async function serverUpdateInfo() {
  * Returns quickly; the UI polls /api/branding until the version changes.
  */
 export async function startSelfUpdate(tag) {
+  if (!selfUpdateEnabled()) return { ok: false, error: SELF_UPDATE_OFF };
   const clean = String(tag ?? '').trim();
   if (!/^v\d+\.\d+\.\d+$/.test(clean)) return { ok: false, error: 'Invalid release tag' };
   const release = await latestRelease(true);
@@ -93,6 +106,8 @@ export async function startSelfUpdate(tag) {
   // root-owned systemd path unit (flock-self-update.path) notices it and runs the worker, in its own
   // cgroup so restarting Flock can't kill it. 'wx' refuses to overwrite a request still pending.
   try {
+    // One line: the tag, which was just checked against the latest release of the trusted repository.
+    // The worker checks it again and downloads only from that repository.
     await fs.writeFile(REQUEST_FILE, `${clean}\n`, { flag: 'wx', mode: 0o644 });
     return { ok: true, started: true };
   } catch (error) {

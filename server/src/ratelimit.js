@@ -69,6 +69,8 @@ export const previewsPerUser = createLimiter({ limit: envInt('PREVIEW_MAX_PER_MI
 export const roomsPerUser = createLimiter({ limit: envInt('ROOM_MAX_PER_HOUR', 30), windowMs: 60 * MINUTE });
 /** ICE/TURN credential requests per account or meeting guest. */
 export const icePerIdentity = createLimiter({ limit: envInt('ICE_MAX_PER_MIN', 60), windowMs: MINUTE });
+/** Public routes without sign-in (branding, release notes, meeting links, invite previews, guest passes) per address. */
+export const publicPerIp = createLimiter({ limit: envInt('PUBLIC_MAX_PER_MIN', 120), windowMs: MINUTE });
 /** Calls started per account. */
 export const callsPerUser = createLimiter({ limit: envInt('CALL_MAX_PER_MIN', 20), windowMs: MINUTE });
 
