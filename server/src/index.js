@@ -76,8 +76,9 @@ app.use((req, res, next) => {
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), display-capture=(self), geolocation=(), payment=(), usb=()');
-  // Only over HTTPS (directly or through the reverse proxy), as browsers require.
-  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  // Only over HTTPS (directly or through the reverse proxy), as browsers require. This host only:
+  // Flock can't know whether other sites on its subdomains have HTTPS.
+  if (req.secure) res.setHeader('Strict-Transport-Security', 'max-age=31536000');
   next();
 });
 app.use(cors({ origin: CORS_ORIGIN }));

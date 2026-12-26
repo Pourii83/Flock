@@ -655,6 +655,14 @@ fi
 
 # ---------- 3. files, user, config ----------
 
+# An upgrade keeps the old configuration: check it with the new server's own rules before replacing
+# anything, so a refused setting leaves the running version in place instead of a server that won't start.
+if [ -f "$ENV_FILE" ] && [ -f "$SRC/server/src/env.js" ]; then
+  chmod +x "$SRC/node/bin/node" 2>/dev/null || true
+  env $(grep -Ev '^\s*(#|$)' "$ENV_FILE" | xargs) "$SRC/node/bin/node" "$SRC/server/src/env.js" \
+    || die "The new version doesn't accept $ENV_FILE (see above). Nothing was changed; fix it and run this again."
+fi
+
 info "Installing to $PREFIX"
 id flock >/dev/null 2>&1 || useradd --system --home-dir "$PREFIX" --shell /usr/sbin/nologin flock 2>/dev/null \
   || useradd -r -d "$PREFIX" -s /sbin/nologin flock

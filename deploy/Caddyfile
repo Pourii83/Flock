@@ -7,7 +7,7 @@
 	# come from the web container (apps/client/security-headers.conf, server/src/index.js); Caddy
 	# replaces a header with the same name, so each one appears once.
 	header {
-		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options "nosniff"
 		X-Frame-Options "SAMEORIGIN"
 		Referrer-Policy "strict-origin-when-cross-origin"
