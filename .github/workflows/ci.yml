@@ -1,7 +1,7 @@
 name: CI
 
 # Checks every pull request and every push to main:
-#   server   all server files must parse (Node syntax check)
+#   server   all server files must parse (Node syntax check) and its tests must pass
 #   client   TypeScript types and ESLint must pass
 # No database or secrets are needed.
 
@@ -35,6 +35,9 @@ jobs:
           for file in src/*.js; do
             node --check "$file"
           done
+        working-directory: server
+      - name: Test
+        run: npm test
         working-directory: server
 
   client:
