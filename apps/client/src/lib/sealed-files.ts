@@ -13,12 +13,18 @@ import { getAuthHeaders } from './api';
 import { getApiUrl } from './config';
 import { fromBase64, toBase64 } from './e2e';
 import { t } from './i18n';
+import type { SealedKey } from './types';
 
-/** Kept small: the whole file is encrypted and decrypted in memory, in chunks. */
-export const SECRET_FILE_MAX_MB = 25;
+/** Kept small: the whole file is encrypted and decrypted in memory. */
+export const SECRET_FILE_MAX_MB = 50;
 
 /** Plain bytes per NaCl box: big enough for speed, small enough to keep the interface responsive. */
 const CHUNK_BYTES = 2 * 1024 * 1024;
+/**
+ * Installed apps up to 2.0.1 open only one-box files, so new files are still sealed as one box while
+ * every client learns to open chunks. Turn on once those apps are no longer in use.
+ */
+const SEND_CHUNKED: boolean = false;
 const BOX_OVERHEAD = nacl.secretbox.overheadLength;
 const MAX_CHUNK_BYTES = 16 * 1024 * 1024;
 
@@ -98,16 +104,17 @@ async function openChunks(cipher: Uint8Array, key: Uint8Array, nonce: Uint8Array
  * that goes (encrypted) into the message text.
  */
 export async function sealFile(asset: DocumentPickerAsset, caption: string | undefined, waveform?: string | null, seconds?: number) {
-  if ((asset.size ?? 0) > SECRET_FILE_MAX_MB * 1024 * 1024) throw new Error(t('Files in secret chats can be up to 25 MB'));
+  if ((asset.size ?? 0) > SECRET_FILE_MAX_MB * 1024 * 1024) throw new Error(t('Files in secret chats can be up to 50 MB'));
   const plain = await assetBytes(asset);
   const key = nacl.randomBytes(nacl.secretbox.keyLength);
   const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
-  const cipher = await sealChunks(plain, key, nonce, CHUNK_BYTES);
+  // One chunk is exactly the one-box format.
+  const cipher = await sealChunks(plain, key, nonce, SEND_CHUNKED ? CHUNK_BYTES : Math.max(1, plain.length));
   const meta: SealedFileMeta = {
     t: 'file',
     k: toBase64(key),
     n: toBase64(nonce),
-    c: CHUNK_BYTES,
+    ...(SEND_CHUNKED ? { c: CHUNK_BYTES } : {}),
     name: asset.name || 'file',
     mime: asset.mimeType || 'application/octet-stream',
     size: plain.length,
@@ -165,7 +172,7 @@ export async function clearSealedCache(category?: 'image' | 'video' | 'audio' | 
 }
 
 /** Downloads, decrypts and caches a sealed attachment; resolves to a local URL. */
-export function openSealed(messageId: string, url: string, key: { k: string; n: string; c?: number }, name: string, mime: string): Promise<string> {
+export function openSealed(messageId: string, url: string, key: SealedKey, name: string, mime: string): Promise<string> {
   let job = opened.get(messageId);
   if (!job) {
     job = (async () => {
@@ -176,7 +183,8 @@ export function openSealed(messageId: string, url: string, key: { k: string; n: 
       const secret = fromBase64(key.k);
       // Chunked files carry the chunk size; files sent before that are one big box.
       const plain = key.c ? await openChunks(cipher, secret, nonce, key.c) : nacl.secretbox.open(cipher, nonce, secret);
-      if (!plain) throw new Error(t('This file could not be decrypted'));
+      // Boxes don't say how many there should be: a file cut between two of them shows only in its size.
+      if (!plain || (key.c && plain.length !== key.size)) throw new Error(t('This file could not be decrypted'));
       const meta = openedMeta.get(messageId);
       if (meta) meta.size = plain.length;
       if (Platform.OS === 'web') return URL.createObjectURL(new Blob([plain as BlobPart], { type: mime }));
@@ -197,7 +205,7 @@ export function openSealed(messageId: string, url: string, key: { k: string; n: 
 }
 
 /** The decrypted file's local URL for a secret attachment (null while it loads). */
-export function useSealedUrl(messageId: string, attachment: { url: string | null; name: string; mimeType: string; sealed?: { k: string; n: string; c?: number } } | null) {
+export function useSealedUrl(messageId: string, attachment: { url: string | null; name: string; mimeType: string; sealed?: SealedKey } | null) {
   const [state, setState] = useState<{ url: string | null; error: string }>({ url: null, error: '' });
   const sealed = attachment?.sealed;
   const remote = attachment?.url ?? null;
