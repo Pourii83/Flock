@@ -10,7 +10,8 @@
 #
 # Once installed, the same script is the `flockctl` command. Run it with no arguments for a menu,
 # or give a command:
-#   sudo flockctl install | update | status | restart | logs | admin | mirrors | uninstall
+#   sudo flockctl install | update | status | restart | logs | admin | backup | mirrors | uninstall
+#   sudo flockctl backup [--dir DIR] [--keep N]   back up the database and uploads now
 #
 # Options:
 #   --package FILE    install from a local package (offline)
@@ -73,8 +74,11 @@ VERSION_PASSED=0
 MIRROR_ACTION=""
 MIRROR_VALUE=""
 CMD=""
+BACKUP_ARGS=()
 case "${1:-}" in
   install|update|upgrade|status|restart|logs|admin|mirrors|uninstall|menu) CMD="${1/upgrade/update}"; shift ;;
+  # Everything after `backup` goes to backup.sh (--dir, --keep, --help).
+  backup) CMD=backup; shift; BACKUP_ARGS=("$@"); set -- ;;
 esac
 ARGC=$#
 PASSED=" "  # switches given on the command line (not asked again)
@@ -201,6 +205,12 @@ cmd_restart() {
   local port; port="$(env_get PORT)"
   for _ in $(seq 1 30); do health "${port:-4000}" && { ok "Flock is running"; return 0; }; sleep 1; done
   die "Flock didn't come back. See: sudo $CLI logs"
+}
+
+cmd_backup() {
+  need_installed
+  [ -x "$PREFIX/backup.sh" ] || die "The backup script is not installed. Update Flock first: sudo $CLI update"
+  "$PREFIX/backup.sh" ${BACKUP_ARGS[@]+"${BACKUP_ARGS[@]}"}
 }
 
 cmd_admin() {
@@ -357,7 +367,8 @@ cmd_uninstall() {
   info "Removing Flock"
   if has_systemd; then
     systemctl disable --now $SERVICE >/dev/null 2>&1 || true
-    rm -f /etc/systemd/system/$SERVICE.service
+    systemctl disable --now flock-backup.timer >/dev/null 2>&1 || true
+    rm -f /etc/systemd/system/$SERVICE.service /etc/systemd/system/flock-backup.service /etc/systemd/system/flock-backup.timer
     systemctl daemon-reload
   fi
   # Nginx site and the coturn setup that the installer added (other sites and configs are left alone).
@@ -376,7 +387,7 @@ cmd_uninstall() {
       runuser -u postgres -- psql -qc 'drop database if exists flock' >/dev/null 2>&1 || true
       runuser -u postgres -- psql -qc 'drop role if exists flock' >/dev/null 2>&1 || true
     fi
-    rm -rf /var/lib/flock
+    rm -rf /var/lib/flock /var/backups/flock
     [ "$mirrors" = 1 ] && apt_restore
     rm -rf "$CONF_DIR"
     userdel flock 2>/dev/null || true
@@ -384,8 +395,8 @@ cmd_uninstall() {
     apt_restore; APT_MIRROR=""; save_mirrors
   fi
   rm -f "/usr/local/bin/$CLI"
-  if [ "$purge" = 1 ]; then ok "Flock removed, with its database, files and settings."
-  else ok "Flock removed. The database, uploaded files (/var/lib/flock) and settings ($CONF_DIR) were kept; reinstalling picks them up."; fi
+  if [ "$purge" = 1 ]; then ok "Flock removed, with its database, files, backups and settings."
+  else ok "Flock removed. The database, uploaded files (/var/lib/flock), backups (/var/backups/flock) and settings ($CONF_DIR) were kept; reinstalling picks them up."; fi
 }
 
 # Installs this script as the `flockctl` command (from this file, or the package's copy when piped from curl).
@@ -415,6 +426,7 @@ menu() {
       echo "  6) Reset an admin password"
       echo "  7) Download mirrors"
       echo "  8) Uninstall"
+      echo "  9) Back up the database and files now"
       echo "  0) Exit"
     } >/dev/tty
     ask choice "Choose" 0
@@ -429,14 +441,15 @@ menu() {
       6) ( cmd_admin ) || true; pause ;;
       7) ( cmd_mirrors ) || true ;;
       8) cmd_uninstall; exit 0 ;;
+      9) ( cmd_backup ) || true; pause ;;
       0) exit 0 ;;
-      *) echo "  Choose 0–8." >/dev/tty ;;
+      *) echo "  Choose 0–9." >/dev/tty ;;
     esac
   done
 }
 
 # Mirrors passed as options apply to every command (and are saved for the next run).
-if [ -n "$MIRROR_ACTION" ] && [ "$CMD" != mirrors ] && [ "$CMD" != uninstall ]; then cmd_mirrors; fi
+if [ -n "$MIRROR_ACTION" ] && [ "$CMD" != mirrors ] && [ "$CMD" != uninstall ] && [ "$CMD" != backup ]; then cmd_mirrors; fi
 
 [ -z "$CMD" ] && { if [ "$TTY" = 1 ] && [ "$ARGC" = 0 ]; then CMD=menu; else CMD=install; fi; }
 [ "$CMD" = menu ] && menu
@@ -445,6 +458,7 @@ case "$CMD" in
   logs) cmd_logs; exit 0 ;;
   restart) cmd_restart; exit 0 ;;
   admin) cmd_admin; exit 0 ;;
+  backup) cmd_backup; exit 0 ;;
   mirrors) cmd_mirrors; exit 0 ;;
   uninstall) cmd_uninstall; exit 0 ;;
   update)
@@ -685,6 +699,11 @@ if [ -f "$SRC/self-update-worker.sh" ]; then
   chmod 755 "$PREFIX/self-update-worker.sh.new"
   mv -f "$PREFIX/self-update-worker.sh.new" "$PREFIX/self-update-worker.sh"
 fi
+# Backup scripts; the daily timer (flock-backup.timer) is installed but not enabled by default.
+if [ -f "$SRC/backup.sh" ]; then
+  cp "$SRC/backup.sh" "$SRC/restore.sh" "$PREFIX/"
+  chmod 755 "$PREFIX/backup.sh" "$PREFIX/restore.sh"
+fi
 # Older releases used a sudoers rule for this; it is no longer needed.
 rm -f /etc/sudoers.d/flock-self-update "$PREFIX/self-update.sh"
 chown -R root:root "$PREFIX"
@@ -909,6 +928,9 @@ if command -v systemctl >/dev/null && [ -d /run/systemd/system ]; then
   if [ -f "$SRC/flock-self-update.path" ] && [ -f "$SRC/flock-self-update.service" ]; then
     cp "$SRC/flock-self-update.path" "$SRC/flock-self-update.service" /etc/systemd/system/
     UPDATE_PATH=1
+  fi
+  if [ -f "$SRC/flock-backup.service" ] && [ -f "$SRC/flock-backup.timer" ]; then
+    cp "$SRC/flock-backup.service" "$SRC/flock-backup.timer" /etc/systemd/system/
   fi
   systemctl daemon-reload
   # Watching for the admin "Update server" request; enabling is idempotent and safe mid-update.
