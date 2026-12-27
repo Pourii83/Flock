@@ -1,0 +1,57 @@
+name: CI
+
+# Checks every pull request and every push to main:
+#   server   all server files must parse (Node syntax check)
+#   client   TypeScript types and ESLint must pass
+# No database or secrets are needed.
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: server/package-lock.json
+      - name: Install server dependencies
+        run: npm ci
+        working-directory: server
+      - name: Check syntax
+        run: |
+          for file in src/*.js; do
+            node --check "$file"
+          done
+        working-directory: server
+
+  client:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/client/package-lock.json
+      - name: Install client dependencies
+        run: npm ci
+        working-directory: apps/client
+      - name: Typecheck
+        run: npm run typecheck
+        working-directory: apps/client
+      - name: Lint
+        run: npm run lint
+        working-directory: apps/client
