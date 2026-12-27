@@ -5,7 +5,7 @@ import Svg, { Path } from 'react-native-svg';
 import { getApiUrl } from '@/lib/config';
 import { initials } from '@/lib/format';
 import type { Conversation, User } from '@/lib/types';
-import { colors, fonts } from '@/theme';
+import { colors, fonts, getThemeMode, initialsSkin } from '@/theme';
 import { Icon, T } from './ui';
 
 export function Avatar({
@@ -23,7 +23,7 @@ export function Avatar({
   ringBg?: string;
   style?: StyleProp<ViewStyle>;
 }) {
-  const color = user?.avatarColor ?? colors.textMuted;
+  const skin = initialsSkin(user?.avatarColor ?? colors.textMuted);
   const dot = Math.max(10, Math.round(size * 0.24));
   const inner = user?.avatarUrl ? (
     <Image
@@ -39,13 +39,13 @@ export function Avatar({
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: `${color}26`,
+        backgroundColor: skin.fill,
         borderWidth: 1,
-        borderColor: `${color}55`,
+        borderColor: skin.edge,
         alignItems: 'center',
         justifyContent: 'center',
       }}>
-      <T style={{ fontFamily: fonts.semibold, fontSize: size * 0.36, lineHeight: size * 0.44, color }}>
+      <T style={{ fontFamily: fonts.semibold, fontSize: size * 0.36, lineHeight: size * 0.44, color: skin.ink }}>
         {initials(user?.displayName ?? '?')}
       </T>
     </View>
@@ -91,8 +91,10 @@ export function Avatar({
 export const isSavedConversation = (c: Conversation): boolean => !!c.isSaved;
 
 export function SavedAvatar({ size = 48 }: { size?: number }) {
+  // By day a solid pastel, like the initials' circles: the tint alone vanished on a light page.
+  const fill = getThemeMode() === 'light' ? initialsSkin(colors.amber).fill : colors.amberTint;
   return (
-    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: colors.amberTint, alignItems: 'center', justifyContent: 'center' }}>
+    <View style={{ width: size, height: size, borderRadius: size / 2, backgroundColor: fill, alignItems: 'center', justifyContent: 'center' }}>
       <Icon name="bookmark" size={size * 0.42} color={colors.amberText} />
     </View>
   );
@@ -143,7 +145,7 @@ export function ConversationAvatar({
 
   const channel = conversation.type === 'channel';
   const name = conversation.name || (channel ? '#' : '?');
-  const color = groupColor(name);
+  const skin = initialsSkin(groupColor(name));
   const badge = Math.max(16, Math.round(size * 0.36));
   const face = conversation.avatarUrl ? (
     <Image
@@ -159,13 +161,13 @@ export function ConversationAvatar({
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: `${color}26`,
+        backgroundColor: skin.fill,
         borderWidth: 1,
-        borderColor: `${color}55`,
+        borderColor: skin.edge,
         alignItems: 'center',
         justifyContent: 'center',
       }}>
-      <T style={{ fontFamily: fonts.semibold, fontSize: size * 0.36, lineHeight: size * 0.44, color }}>{initials(name).slice(0, 1)}</T>
+      <T style={{ fontFamily: fonts.semibold, fontSize: size * 0.36, lineHeight: size * 0.44, color: skin.ink }}>{initials(name).slice(0, 1)}</T>
     </View>
   );
   return (

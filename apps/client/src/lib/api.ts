@@ -155,6 +155,19 @@ async function uploadFiles(
 
 type AuthResponse = { token: string; user: User };
 
+/** One place this account is signed in (Settings → Devices). */
+export type DeviceSession = {
+  id: string;
+  current: boolean;
+  online: boolean;
+  app: string;
+  os: string;
+  kind: 'phone' | 'tablet' | 'computer' | 'unknown';
+  ip: string | null;
+  createdAt: number;
+  lastSeenAt: number;
+};
+
 /** Server-wide settings the admin changes in App settings. */
 /** The server's Firebase project, as the Android app starts Firebase with it (Google notifications). */
 export type FirebaseClientConfig = { projectId: string; appId: string; apiKey: string; senderId: string };
@@ -231,10 +244,15 @@ export const api = {
   /** Admin-only: makes an account (works even when sign-up is closed). */
   adminCreateUser: (body: { username: string; displayName: string; password: string; mustChangePassword: boolean }) =>
     request<{ user: User; mustChangePassword: boolean }>('POST', '/admin/users', body),
-  /** Signs out the account's other devices; this one continues with the returned token. */
   /** Ends a session on the server. Outside request(): by now the app is signed out, and a late 401 must not touch the next session. */
   endSession: (headers: Record<string, string>) =>
     void fetch(`${getApiUrl()}/api/auth/logout`, { method: 'POST', headers, keepalive: true }).catch(() => {}),
+  /** The devices signed in to this account, this one first. */
+  sessions: () => request<DeviceSession[]>('GET', '/me/sessions'),
+  endDeviceSession: (id: string) => request<{ ok: true }>('DELETE', `/me/sessions/${id}`),
+  /** Signs out every other device; this one continues with the returned token. */
+  endOtherSessions: () => request<AuthResponse>('DELETE', '/me/sessions'),
+  /** Signs out the account's other devices too; this one continues with the returned token. */
   changePassword: (currentPassword: string, newPassword: string) => request<AuthResponse>('POST', '/me/password', { currentPassword, newPassword }),
   /** Admin-only: latest GitHub release vs the installed server release. */
   serverUpdate: () => request<ServerUpdateInfo>('GET', '/admin/server-update'),

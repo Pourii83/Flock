@@ -98,6 +98,7 @@ export function EmojiPicker({
   // Drawn once, at its final size and with its recents row: nothing moves after it appears.
   const ready = (width > 0 || waited) && recents !== null;
   const listRef = useRef<FlatList<Row>>(null);
+  const scrollY = useRef(0);
   const searchRef = useRef<TextInputInstance>(null);
 
   useEffect(() => {
@@ -177,7 +178,14 @@ export function EmojiPicker({
     setActive(id);
     setQuery('');
     const index = rows.findIndex((row) => row.key === `header-${id}`);
-    if (index >= 0) listRef.current?.scrollToOffset({ offset: layout.offsets[index] ?? 0, animated: true });
+    if (index < 0) return;
+    const to = layout.offsets[index] ?? 0;
+    const away = to - scrollY.current;
+    // A far category jumps to a screen short of it and glides in from there: scrolling past hundreds
+    // of emoji took seconds (Flock Issues).
+    if (Math.abs(away) <= maxHeight * 2) return listRef.current?.scrollToOffset({ offset: to, animated: true });
+    listRef.current?.scrollToOffset({ offset: Math.max(0, to - Math.sign(away) * maxHeight), animated: false });
+    requestAnimationFrame(() => listRef.current?.scrollToOffset({ offset: to, animated: true }));
   };
 
   return (
@@ -300,6 +308,10 @@ export function EmojiPicker({
         windowSize={5}
         keyExtractor={(row) => row.key}
         style={{ maxHeight }}
+        scrollEventThrottle={16}
+        onScroll={(e) => {
+          scrollY.current = e.nativeEvent.contentOffset.y;
+        }}
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingBottom: 4 }}
         keyboardShouldPersistTaps="handled"

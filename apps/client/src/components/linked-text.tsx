@@ -31,8 +31,10 @@ const monoFont =
     ? ({ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' } as object)
     : ({ fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' } as object);
 
+const fullUrl = (raw: string) => (/^https?:\/\//i.test(raw) ? raw : `https://${raw}`);
+
 function openUrl(raw: string) {
-  const url = /^https?:\/\//i.test(raw) ? raw : `https://${raw}`;
+  const url = fullUrl(raw);
   if (Platform.OS === 'web') window.open(url, '_blank', 'noopener,noreferrer');
   else void Linking.openURL(url);
 }
@@ -112,7 +114,7 @@ export function LinkedText({
           accessibilityHint={part.href}
           onPress={() => openUrl(part.href ?? part.text)}
           accessibilityRole="link"
-          {...(Platform.OS === 'web' ? ({ dataSet: { flockLink: part.href ? 'label' : '1' } } as object) : {})}
+          {...(Platform.OS === 'web' ? ({ dataSet: { flockLink: part.href ? 'label' : '1', flockHref: fullUrl(part.href ?? part.text) } } as object) : {})}
           style={[
             { color: linkColor ?? colors.amberText, ...(Platform.OS === 'web' ? null : { textDecorationLine: 'underline' as const }) },
             Platform.OS === 'web' ? ({ cursor: 'pointer' } as object) : null,

@@ -104,7 +104,7 @@ const light: Palette = {
 
   text: '#0F172A',
   textMuted: '#556173',
-  textDim: '#8390A3',
+  textDim: '#6C798C',
 
   amber: '#FFB84D',
   amberSoft: '#FFE3BC',
@@ -310,11 +310,11 @@ const TELEGRAM: Record<ThemeMode, Partial<Palette>> = {
     bubble: '#FFFFFF',
 
     text: '#000000',
-    textMuted: '#707579',
-    textDim: '#A2ACB4',
+    textMuted: '#5B6268',
+    textDim: '#7A848C',
 
     amber: '#3390EC',
-    amberText: '#3390EC',
+    amberText: '#1F78D1',
     amberGlow: 'rgba(51, 144, 236, 0.22)',
     amberClear: 'rgba(51, 144, 236, 0)',
     amberLine: 'rgba(51, 144, 236, 0.45)',
@@ -1050,6 +1050,22 @@ export function useAccent() {
 let mode: ThemeMode = 'dark';
 const listeners = new Set<() => void>();
 export const getThemeMode = () => mode;
+
+/**
+ * The circle behind a picture-less person's or group's initials. By day the pale see-through tint
+ * vanished on a light page and on Telegram's wallpaper (Flock Issues), so there it is a solid pastel
+ * with dark letters of the same colour.
+ */
+export function initialsSkin(color: string): { fill: string; edge: string; ink: string } {
+  if (mode === 'dark' || !parseHex(color)) return { fill: `${color}26`, edge: `${color}55`, ink: color };
+  return { fill: mix(color, '#FFFFFF', 0.62), edge: mix(color, '#FFFFFF', 0.25), ink: mix(color, '#000000', 0.6) };
+}
+
+/**
+ * Phones, Telegram by day: the lists lie right on the green wallpaper, where grey text was hard to
+ * read (Flock Issues). A milky sheet between them keeps the wallpaper visible and the text clear.
+ */
+export const listVeil = (): string => (isTelegram() && mode === 'light' ? 'rgba(255, 255, 255, 0.6)' : 'transparent');
 export const onThemeChange = (fn: () => void) => {
   listeners.add(fn);
   return () => void listeners.delete(fn);

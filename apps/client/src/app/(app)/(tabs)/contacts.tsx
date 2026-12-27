@@ -29,7 +29,7 @@ import { lastSeenLabel } from "@/lib/format";
 import type { User } from "@/lib/types";
 import { useCalls } from "@/state/calls";
 import { chatStore, useChat } from "@/state/chat-store";
-import { colors, glassControl, hoverFill, material, radius, tabBarRoom } from "@/theme";
+import { colors, glassControl, hoverFill, listVeil, material, radius, tabBarRoom } from "@/theme";
 import { t, num } from "@/lib/i18n";
 import { FlockLoader } from "@/components/loader";
 
@@ -422,7 +422,9 @@ export default function ContactsScreen() {
         style={{ flex: 1, backgroundColor: colors.canvas }}
       >
         <MobileHeader title={t("Contacts")} />
-        <PeopleList wide={false} />
+        <View style={{ flex: 1, backgroundColor: listVeil() }}>
+          <PeopleList wide={false} />
+        </View>
       </SafeAreaView>
     );
   }
