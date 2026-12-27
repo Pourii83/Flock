@@ -41,6 +41,9 @@ export type PublicRoom = {
 
 export type MessageKind = 'text' | 'system' | 'file' | 'call_invite' | 'call';
 
+/** Opens a secret file. `c` and `size` (plain bytes) come with files sealed in chunks. */
+export type SealedKey = { k: string; n: string; c?: number; size?: number };
+
 export type Attachment = {
   name: string;
   mimeType: string;
@@ -54,7 +57,7 @@ export type Attachment = {
   /** Voice messages: length in seconds, as recorded. */
   duration?: number;
   /** Secret chats: the key that opens the encrypted file (from the decrypted message text). */
-  sealed?: { k: string; n: string };
+  sealed?: SealedKey;
 };
 
 export type Message = {
