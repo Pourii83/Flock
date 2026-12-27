@@ -26,7 +26,7 @@ import {
 } from '@/state/voice';
 import { colors, floatSurface, material, radius } from '@/theme';
 import { Slider } from './controls';
-import { IconButton, T } from './ui';
+import { IconButton, T, Tooltip } from './ui';
 
 /** One tap steps through these, like Telegram (back to 1× after the last). */
 const SPEEDS = [1, 1.5, 2];
@@ -43,6 +43,9 @@ const STEPS = [
 ] as const;
 
 const web = Platform.OS === 'web';
+
+/** Every control of the bar is this tall, so the cards under it never cover one (Flock Issues). */
+const BUTTON = 30;
 
 /** Height of the vertical volume slider. */
 const VOLUME_H = 96;
@@ -144,19 +147,16 @@ function Panel({ children, onClose, width = 236, centered }: { children: ReactNo
     <View
       style={{
         position: 'absolute',
-        // Touching the button: the pointer can move straight down into the card, so the hover
-        // (which closes it) never crosses a gap.
+        // The gap under the button is part of the panel: the pointer can move straight down into the
+        // card, so the hover (which closes it) never leaves it.
         top: '100%',
+        paddingTop: 6,
         // A narrow card (volume) hangs centred under its button; a wide one lines up with the bar's end.
         ...(centered ? { left: '50%', marginLeft: -width / 2 } : { end: 0 }),
         width,
-        padding: 10,
-        gap: 8,
         zIndex: 60,
-        ...floatSurface({ corner: radius.lg }),
-        ...(shadow as object),
       }}>
-      {children}
+      <View style={{ padding: 10, gap: 8, ...floatSurface({ corner: radius.lg }), ...(shadow as object) }}>{children}</View>
     </View>
   );
 }
@@ -310,7 +310,9 @@ export function VoiceBar({ embedded }: { /** Inside the chat's floating header c
   return (
     <View
       style={{
-        paddingHorizontal: 10,
+        // The name and the close button line up with the pinned message's under it.
+        paddingStart: 16,
+        paddingEnd: 10,
         paddingVertical: 8,
         gap: 6,
         ...(embedded
@@ -319,7 +321,6 @@ export function VoiceBar({ embedded }: { /** Inside the chat's floating header c
         zIndex: 15,
       }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-        <IconButton name="x" label={t('Close')} onPress={stopVoice} size={30} iconSize={15} />
         <View style={{ flex: 1, minWidth: 0, gap: 3 }}>
           <Pressable
             onPress={showMessage}
@@ -395,18 +396,28 @@ export function VoiceBar({ embedded }: { /** Inside the chat's floating header c
           {now.length ? `${clock(now.time)} / ${clock(now.length)}` : clock(now.time)}
         </T>
         {/* A phone bar is narrow: skipping lives on the message itself there. */}
-        {wide && <IconButton name="rotate-ccw" label={t('Back 10 seconds')} onPress={() => skipVoice(-10)} size={30} iconSize={15} />}
-        <IconButton
-          name={now.playing ? 'pause' : 'play'}
-          label={now.playing ? t('Pause') : t('Play voice message')}
-          onPress={toggleVoice}
-          size={34}
-          iconSize={17}
-          bg={colors.amber}
-          activeBg={colors.amberSoft}
-          color={colors.onAmber}
-        />
-        {wide && <IconButton name="rotate-cw" label={t('Forward 10 seconds')} onPress={() => skipVoice(10)} size={30} iconSize={15} />}
+        {wide && (
+          <Tooltip label={t('Back 10 seconds')} style={middle}>
+            <IconButton name="rotate-ccw" label={t('Back 10 seconds')} onPress={() => skipVoice(-10)} size={BUTTON} iconSize={15} />
+          </Tooltip>
+        )}
+        <Tooltip label={now.playing ? t('Pause') : t('Play voice message')} style={middle}>
+          <IconButton
+            name={now.playing ? 'pause' : 'play'}
+            label={now.playing ? t('Pause') : t('Play voice message')}
+            onPress={toggleVoice}
+            size={BUTTON}
+            iconSize={15}
+            bg={colors.amber}
+            activeBg={colors.amberSoft}
+            color={colors.onAmber}
+          />
+        </Tooltip>
+        {wide && (
+          <Tooltip label={t('Forward 10 seconds')} style={middle}>
+            <IconButton name="rotate-cw" label={t('Forward 10 seconds')} onPress={() => skipVoice(10)} size={BUTTON} iconSize={15} />
+          </Tooltip>
+        )}
         <View style={{ position: 'relative' }} {...hover('volume')}>
           <IconButton
             name={silent ? 'volume-x' : now.volume < 0.5 ? 'volume-1' : 'volume-2'}
@@ -436,9 +447,10 @@ export function VoiceBar({ embedded }: { /** Inside the chat's floating header c
             accessibilityValue={{ text: `${Number(now.speed.toFixed(2))}×` }}
             style={({ hovered }: any) => ({
               minWidth: 44,
+              height: BUTTON,
               alignItems: 'center',
+              justifyContent: 'center',
               paddingHorizontal: 8,
-              paddingVertical: 5,
               borderRadius: radius.pill,
               backgroundColor: fast ? colors.amberTint : hovered ? colors.surfaceHighest : colors.surfaceHigh,
             })}>
@@ -495,9 +507,14 @@ export function VoiceBar({ embedded }: { /** Inside the chat's floating header c
             </Panel>
           )}
         </View>
+        {/* Closing sits at the end, as on the pinned message below and everywhere else (Flock Issues). */}
+        <Tooltip label={t('Close')} style={middle}>
+          <IconButton name="x" label={t('Close')} onPress={stopVoice} size={BUTTON} iconSize={15} color={colors.textMuted} />
+        </Tooltip>
       </View>
     </View>
   );
 }
 
+const middle = { alignSelf: 'center' } as const;
 const shadow = { shadowColor: '#000', shadowOpacity: 0.4, shadowRadius: 22, shadowOffset: { width: 0, height: 10 }, elevation: 18 };

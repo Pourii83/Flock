@@ -18,7 +18,7 @@ import { plainPreview, systemText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { barLift, chosenChip, clear, colors, controlRadius, desktopGlide, floatsPanes, fonts, isTelegram, liquidFull, liquidWeb, material, radius, slidesHighlight, tabBarRoom } from '@/theme';
+import { barLift, chosenChip, clear, colors, controlRadius, desktopGlide, floatsPanes, fonts, isTelegram, listVeil, liquidFull, liquidWeb, material, radius, slidesHighlight, tabBarRoom } from '@/theme';
 import { chatRowInk, chatRowSkin } from '@/skins/chat-row';
 import { ConversationAvatar, MegaphoneIcon, isSavedConversation } from './avatar';
 import { TabItem } from './controls';
@@ -106,7 +106,7 @@ function Preview({ c, meId, typing, draft, ink }: { c: Conversation; meId?: stri
   const m = c.lastMessage;
   if (!m)
     return (
-      <T variant="body" color={ink ?? colors.textDim} numberOfLines={1} style={{ flex: 1 }}>
+      <T variant="body" color={ink ?? colors.textMuted} numberOfLines={1} style={{ flex: 1 }}>
         {t('Say hello 👋')}
       </T>
     );
@@ -591,6 +591,7 @@ function ChipRow({
   contentStyle,
   activeIndex,
   onDriver,
+  grow,
 }: {
   desktop: boolean;
   children: ReactNode;
@@ -601,6 +602,8 @@ function ChipRow({
   activeIndex?: number;
   /** Filled in by the row: lets the pages' swipe carry the highlight with the finger. */
   onDriver?: (driver: RowDriver | null) => void;
+  /** The items share the row's spare width (text tabs). */
+  grow?: boolean;
 }) {
   const [box, setBox] = useState({ view: 0, content: 0, x: 0 });
   const scrollRef = useRef<ComponentRef<typeof ScrollView>>(null);
@@ -780,6 +783,7 @@ function ChipRow({
           ? children
           : Children.map(children, (child, index) => (
               <View
+                style={grow ? { flexGrow: 1 } : undefined}
                 ref={(node) => {
                   items.current[index] = node;
                 }}
@@ -819,7 +823,8 @@ const TAB_HEIGHT = 38;
 function FilterTabs({ tabs, active, onPick, onMenu }: { tabs: { id: Filter; label: string; count?: number; badge?: number }[]; active: Filter; onPick: (id: Filter) => void; onMenu: (id: Filter, event: unknown) => void }) {
   return (
     <View style={{ borderBottomWidth: 1, borderBottomColor: colors.surfaceHigh }}>
-      <ChipRow desktop={false} cueHeight={TAB_HEIGHT} contentStyle={{ gap: 0, flexGrow: 1 }}>
+      {/* The chosen tab goes to the middle of the row, as in the other themes (Flock Issues). */}
+      <ChipRow desktop={false} cueHeight={TAB_HEIGHT} contentStyle={{ gap: 0, flexGrow: 1 }} activeIndex={tabs.findIndex((tab) => tab.id === active)} grow>
         {tabs.map((tab) => (
           <TabItem key={tab.id} grow label={tab.label} count={tab.count} badge={tab.badge} selected={tab.id === active} onPress={() => onPick(tab.id)} onMenu={(event) => onMenu(tab.id, event)} />
         ))}
@@ -1338,7 +1343,7 @@ export function ChatList({
       )}
       {header}
       <View
-        style={[{ flex: 1, overflow: 'hidden' }, !desktop && Platform.OS === 'web' ? ({ touchAction: 'pan-y' } as object) : null]}
+        style={[{ flex: 1, overflow: 'hidden' }, !desktop && { backgroundColor: listVeil() }, !desktop && Platform.OS === 'web' ? ({ touchAction: 'pan-y' } as object) : null]}
         {...(desktop ? {} : swipe.responder.panHandlers)}>
         {floatingChips && isTelegram() && <EdgeShade edge="top" reach={8 + (CHIP_HEIGHT + 10) / 2} />}
         {floatingChips && (

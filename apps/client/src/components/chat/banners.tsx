@@ -165,7 +165,7 @@ export function PinnedBanner({
         </View>
       </Pressable>
       <Tooltip label={t('Unpin')} style={{ alignSelf: 'center' }}>
-        <IconButton name="x" label={t('Unpin')} onPress={onUnpin} size={30} iconSize={15} color={colors.amberText} />
+        <IconButton name="x" label={t('Unpin')} onPress={onUnpin} size={30} iconSize={15} color={colors.textMuted} />
       </Tooltip>
     </View>
   );

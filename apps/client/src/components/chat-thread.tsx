@@ -129,7 +129,7 @@ export function ChatThread({
   const replyTo = reply?.message ?? null;
   const setReplyTo = useCallback((message: Message | null, quote?: string) => setReply(message ? { message, quote } : null), []);
   const [editing, setEditing] = useState<Message | null>(null);
-  const [menu, setMenu] = useState<{ message: Message; point: { x: number; y: number } } | null>(null);
+  const [menu, setMenu] = useState<{ message: Message; point: { x: number; y: number }; link?: string } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   // Ctrl+F (Cmd+F) in an open chat opens its own search, not the browser's find bar (Flock Issues).
   useEffect(() => {
@@ -1005,7 +1005,7 @@ export function ChatThread({
                   selectionMode={selection.length > 0}
                   onToggleSelect={() => toggleSelected(item.message.id)}
                   onReply={() => setReplyTo(item.message)}
-                  onOpenMenu={(point) => setMenu({ message: item.message, point })}
+                  onOpenMenu={(point, link) => setMenu({ message: item.message, point, link })}
                   onJumpTo={(id, quote) => void jumpTo(id, quote)}
                 />
               );
@@ -1097,6 +1097,7 @@ export function ChatThread({
           mine={menu.message.senderId === user?.id}
           pinned={!!menu.message.pinnedAt}
           point={menu.point}
+          link={menu.link}
           onReply={() => setReplyTo(menu.message)}
           onQuote={(quote) => setReplyTo(menu.message, quote)}
           onEdit={() => setEditing(menu.message)}

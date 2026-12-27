@@ -26,6 +26,8 @@ type AuthState = {
   setAvatar: (base64: string | null) => Promise<void>;
   /** A new password; also how an admin-made account clears "change password after first sign-in". */
   changePassword: (currentPassword: string, newPassword: string) => Promise<void>;
+  /** Signs the account out everywhere but here. */
+  endOtherSessions: () => Promise<void>;
   /** Switches to another Flock server; the current session belongs to the old one, so it signs out. */
   changeServer: (url: string) => Promise<void>;
 };
@@ -141,6 +143,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       },
       changePassword: async (currentPassword, newPassword) => {
         const next = await api.changePassword(currentPassword, newPassword);
+        await applySession(next.token, next.user);
+      },
+      endOtherSessions: async () => {
+        const next = await api.endOtherSessions();
         await applySession(next.token, next.user);
       },
       changeServer: async (url) => {

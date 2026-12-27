@@ -87,7 +87,8 @@ export function CallChatPanel({
     if (!text.trim()) return;
     sendChat(text);
     setText('');
-    if (!emojiOpen) inputRef.current?.focus();
+    // On computers the caret stays in the box also with the emoji panel open.
+    if (!emojiOpen || wide) inputRef.current?.focus();
     caret.current = { start: 0, end: 0 };
   };
 
@@ -286,6 +287,9 @@ export function CallChatPanel({
           onSubmitEditing={send}
           returnKeyType="send"
           submitBehavior="submit"
+          // react-native-web only knows the older name: without it Enter took the caret out of the box
+          // after every message (Flock Issues).
+          blurOnSubmit={false}
           style={[
             {
               flex: 1,

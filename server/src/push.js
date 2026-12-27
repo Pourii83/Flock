@@ -49,6 +49,9 @@ export async function initPush() {
       created_at BIGINT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS push_devices_user ON push_devices (user_id);
+    -- The session that registered it: signing that device out from another one stops its notifications.
+    ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS session_hash TEXT;
+    ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS session_hash TEXT;
   `);
   try {
     fcm = loadFcm();
@@ -84,16 +87,16 @@ function knownPushService(endpoint) {
   }
 }
 
-export async function subscribe(userId, sub, { preview = true, lang = 'en' } = {}) {
+export async function subscribe(userId, sub, { preview = true, lang = 'en', session = null } = {}) {
   const endpoint = String(sub?.endpoint ?? '');
   const p256dh = String(sub?.keys?.p256dh ?? '');
   const auth = String(sub?.keys?.auth ?? '');
   if (!knownPushService(endpoint) || !p256dh || !auth || p256dh.length > 200 || auth.length > 100) throw new Error('Invalid push subscription');
   await query(
-    `INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, preview, lang, created_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7)
-     ON CONFLICT (endpoint) DO UPDATE SET user_id = $2, p256dh = $3, auth = $4, preview = $5, lang = $6, created_at = $7`,
-    [endpoint, userId, p256dh, auth, !!preview, lang === 'fa' ? 'fa' : 'en', now()],
+    `INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth, preview, lang, created_at, session_hash)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     ON CONFLICT (endpoint) DO UPDATE SET user_id = $2, p256dh = $3, auth = $4, preview = $5, lang = $6, created_at = $7, session_hash = $8`,
+    [endpoint, userId, p256dh, auth, !!preview, lang === 'fa' ? 'fa' : 'en', now(), session],
   );
   // The most recently used browsers are kept.
   await query(
@@ -336,10 +339,10 @@ export async function openStream(req, res) {
  * Registers (or updates) this Android device. fcm: { token }; direct: { key } of an earlier
  * registration, or none for a new key, which is returned once and kept only on the phone.
  */
-export async function registerDevice(userId, { provider, token, key, preview = true, lang = 'en' }) {
-  const values = (id) => [id, userId, provider, !!preview, lang === 'fa' ? 'fa' : 'en', now()];
-  const upsert = `INSERT INTO push_devices (id, user_id, provider, preview, lang, created_at) VALUES ($1, $2, $3, $4, $5, $6)
-     ON CONFLICT (id) DO UPDATE SET user_id = $2, preview = $4, lang = $5, created_at = $6`;
+export async function registerDevice(userId, { provider, token, key, preview = true, lang = 'en', session = null }) {
+  const values = (id) => [id, userId, provider, !!preview, lang === 'fa' ? 'fa' : 'en', now(), session];
+  const upsert = `INSERT INTO push_devices (id, user_id, provider, preview, lang, created_at, session_hash) VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (id) DO UPDATE SET user_id = $2, preview = $4, lang = $5, created_at = $6, session_hash = $7`;
   if (provider === 'fcm') {
     if (!fcm) throw new Error('Google notifications are not set up on this server');
     const t = String(token ?? '');
@@ -352,7 +355,7 @@ export async function registerDevice(userId, { provider, token, key, preview = t
     const raw = typeof key === 'string' && KEY_RE.test(key) ? key : randomBytes(32).toString('base64url');
     // Someone else's key is never taken over: the row keeps its owner and a new key is made instead.
     const owner = await one('SELECT user_id FROM push_devices WHERE id = $1', [directId(raw)]);
-    if (owner && owner.user_id !== userId) return registerDevice(userId, { provider, preview, lang });
+    if (owner && owner.user_id !== userId) return registerDevice(userId, { provider, preview, lang, session });
     await query(upsert, values(directId(raw)));
     await capDevices(userId, provider);
     return { key: raw };
@@ -370,9 +373,17 @@ async function capDevices(userId, provider) {
 }
 
 /** Every device of this account stops getting notifications (the password was changed). */
-export async function removeAllDevices(userId) {
-  await query('DELETE FROM push_subscriptions WHERE user_id = $1', [userId]);
-  const devices = await query('DELETE FROM push_devices WHERE user_id = $1 RETURNING id', [userId]);
+export const removeAllDevices = (userId) => dropDevices(userId, 'TRUE', []);
+
+/**
+ * One signed-out session stops getting notifications. So do registrations from before sessions were
+ * noted: they could be that device's, and every other one registers again when Flock opens there.
+ */
+export const removeSessionDevices = (userId, session) => dropDevices(userId, '(session_hash = $2 OR session_hash IS NULL)', [session]);
+
+async function dropDevices(userId, which, values) {
+  await query(`DELETE FROM push_subscriptions WHERE user_id = $1 AND ${which}`, [userId, ...values]);
+  const devices = await query(`DELETE FROM push_devices WHERE user_id = $1 AND ${which} RETURNING id`, [userId, ...values]);
   for (const { id } of devices) {
     streams.get(id)?.end();
     streams.delete(id);

@@ -33,6 +33,7 @@ export function MessageMenu({
   mine,
   pinned,
   point,
+  link,
   onReply,
   onQuote,
   onEdit,
@@ -49,6 +50,8 @@ export function MessageMenu({
   mine: boolean;
   pinned: boolean;
   point: { x: number; y: number };
+  /** The link that was right-clicked: Copy takes its address. */
+  link?: string;
   onReply: () => void;
   onEdit: () => void;
   /** Surfaces async failures (copy/save/delete/pin) in the thread. */
@@ -91,7 +94,7 @@ export function MessageMenu({
 
   const copy = async () => {
     try {
-      await Clipboard.setStringAsync(copyText);
+      await Clipboard.setStringAsync(link ?? copyText);
     } catch (error) {
       fail(error);
     }
@@ -155,7 +158,7 @@ export function MessageMenu({
   // The server can't read (or re-encrypt) a secret file's caption, so those aren't editable.
   if (canAct && mine && (isText || (message.kind === 'file' && !conversation.secret))) menuItems.push({ icon: 'edit-2', label: t('Edit'), onPress: onEdit });
   if (canForward) menuItems.push({ icon: 'corner-up-right', label: t('Forward'), onPress: () => setForwardOpen(true) });
-  if (canAct && !!copyText) menuItems.push({ icon: 'copy', label: t('Copy'), onPress: () => void copy() });
+  if (canAct && !!copyText) menuItems.push({ icon: link ? 'link' : 'copy', label: link ? t('Copy link') : t('Copy'), onPress: () => void copy() });
   if (canSave) menuItems.push({ icon: 'bookmark', label: t('Saved Messages'), onPress: () => void save() });
   if (canDelete) menuItems.push({ icon: 'trash-2', label: t('Delete'), danger: true, onPress: () => void remove() });
   if (canPin) menuItems.push({ pin: true, label: pinned ? t('Unpin') : t('Pin'), onPress: () => void togglePin() });

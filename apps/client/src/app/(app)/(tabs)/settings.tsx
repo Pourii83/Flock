@@ -8,6 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppInfoDialog } from '@/components/app-info-dialog';
 import { MicTest, micTestSupported } from '@/components/mic-test';
 import { Avatar } from '@/components/avatar';
+import { DevicesSettings } from '@/components/devices-settings';
 import { ColorPicker, ColorWheel } from '@/components/color-picker';
 import { LanguagePicker } from '@/components/language-picker';
 import { NoisePicker } from '@/components/noise-picker';
@@ -83,7 +84,8 @@ function ActionRow({
         flexDirection: 'row',
         alignItems: 'center',
         gap: 14,
-        paddingVertical: 10,
+        // The phone's list of sections fits on one screen with this.
+        paddingVertical: strong ? 6 : 10,
         paddingHorizontal: 4,
         borderRadius: radius.md,
         backgroundColor: hovered ? colors.surfaceHigh : 'transparent',
@@ -405,7 +407,7 @@ function NotificationSettings() {
   );
 }
 
-export type SectionKey = 'theme' | 'appearance' | 'chats' | 'language' | 'audio' | 'notifications' | 'server' | 'admin' | 'about';
+export type SectionKey = 'theme' | 'appearance' | 'chats' | 'language' | 'audio' | 'notifications' | 'devices' | 'server' | 'admin' | 'about';
 
 /** One settings card (Stitch): an amber icon tile, a title and a one-line description over its controls. */
 function SettingsSection({
@@ -688,6 +690,7 @@ function SettingsBody({ only }: { only?: SectionKey }) {
     { key: 'language', icon: 'globe', label: t('Language'), show: true },
     { key: 'audio', icon: 'mic', label: t('Calls & audio'), show: true },
     { key: 'notifications', icon: 'bell', label: t('Notifications'), show: notificationsSupported },
+    { key: 'devices', icon: 'smartphone', label: t('Devices'), show: true },
     { key: 'server', icon: 'server', label: t('Server'), show: isInstalledApp },
     { key: 'admin', icon: 'sliders', label: t('Server admin'), show: !!user?.isAdmin },
     { key: 'about', icon: 'info', label: t('About'), show: true },
@@ -813,6 +816,12 @@ function SettingsBody({ only }: { only?: SectionKey }) {
         </SettingsSection>
       )}
 
+      {shows('devices') && (
+        <SettingsSection icon="smartphone" title={t('Devices')} subtitle={t('Where your account is signed in.')} section="devices" onY={recordY} bare={!!only}>
+          <DevicesSettings />
+        </SettingsSection>
+      )}
+
       {shows('server') && isInstalledApp && (
         <SettingsSection icon="server" title={t('Server')} subtitle={t('The Flock server this app talks to.')} section="server" onY={recordY} bare={!!only}>
           <ServerSettings />
@@ -895,6 +904,7 @@ const SECTION_TITLES: Record<SectionKey, string> = {
   language: 'Language',
   audio: 'Calls & audio',
   notifications: 'Notifications',
+  devices: 'Devices',
   server: 'Server',
   admin: 'Server admin',
   about: 'About',
