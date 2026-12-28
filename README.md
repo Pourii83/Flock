@@ -135,3 +135,5 @@ UQDDkfbmIFjcGO7tyDahkuzxwJ3-PApAQHiBx6AZzfaxBzwL
 ## License
 
 Flock is **source-available (not OSI open-source)** under the [Flock Source-Available License](LICENSE): you can use it, self-host it, inspect the code and contribute to it, but you may not republish, redistribute, sell or rebrand it. See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+The moving emojis are [Noto Animated Emoji](https://googlefonts.github.io/noto-emoji-animation/) by Google, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), slightly changed (see `server/src/emoji/README.md`).

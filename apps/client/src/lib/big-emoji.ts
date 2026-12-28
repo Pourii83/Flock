@@ -14,10 +14,10 @@ const EMOJI = `(?:${FLAG}|${KEYCAP}|${ONE}(?:\\u200D(?:${ONE}|[\\u2640\\u2642\\u
 const ONLY = new RegExp(`^(?:${EMOJI}\\s*){1,3}$`, 'u');
 const EACH = new RegExp(EMOJI, 'gu');
 
-/** How many emojis the text is made of, when it is one to three and nothing else; 0 otherwise. */
-export function bigEmojis(text: string): number {
+/** The emojis the text is made of, when it is one to three and nothing else; none otherwise. */
+export function bigEmojis(text: string): string[] {
   const body = text.trim();
   // Longest: three families with skin tones. Anything longer isn't worth the look.
-  if (!body || body.length > 120 || !ONLY.test(body)) return 0;
-  return body.match(EACH)?.length ?? 0;
+  if (!body || body.length > 120 || !ONLY.test(body)) return [];
+  return body.match(EACH) ?? [];
 }

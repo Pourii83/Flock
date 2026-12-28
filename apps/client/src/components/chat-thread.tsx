@@ -1,3 +1,4 @@
+import { setMessagesOnScreen } from '@/lib/animated-emoji';
 import { onJumpRequest, onScrollToBottom, takeJump } from '@/lib/jump';
 import * as Clipboard from 'expo-clipboard';
 import * as ScreenCapture from 'expo-screen-capture';
@@ -444,6 +445,7 @@ export function ChatThread({
   const [listTop, setListTop] = useState(0);
   // FlatList needs the same function for its whole life.
   const [onViewable] = useState(() => ({ viewableItems }: { viewableItems: { item: Row; index?: number | null }[] }) => {
+    setMessagesOnScreen(viewableItems.flatMap((v) => (v.item.type === 'day' ? [] : [v.item.message.id])));
     let top: Row | null = null;
     let topIndex = -1;
     let topMessage = -1;

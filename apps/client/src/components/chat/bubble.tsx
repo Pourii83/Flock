@@ -18,6 +18,7 @@ import { getQuickReaction, useAutoDownloadPhotos, useAutoDownloadVideos } from '
 import { useSealedUrl } from '@/lib/sealed-files';
 import { api } from '@/lib/api';
 import { bigEmojis } from '@/lib/big-emoji';
+import { BigEmojis, emojisMove } from './big-emoji';
 import { replyText } from '@/lib/system-message';
 import type { Attachment, Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
@@ -208,7 +209,10 @@ export function Bubble({
   const gone = !!m.replyTo?.deleted;
   const replyLine = !m.replyTo ? '' : gone ? t('Deleted message') : (m.replyTo.quote ?? replyText(m.replyTo));
   // One to three emojis alone: large, with no bubble around them (Flock Issues).
-  const big = m.kind === 'text' && !m.replyTo && !m.forwardedFrom && !m.failed ? bigEmojis(m.body) : 0;
+  const emojis = m.kind === 'text' && !m.replyTo && !m.forwardedFrom && !m.failed ? bigEmojis(m.body) : [];
+  const big = emojis.length;
+  const moving = !!big && emojisMove(emojis);
+  const [emojiTaps, setEmojiTaps] = useState(0);
   const bigSize = [0, 64, 50, 42][big]!;
   // A photo or video fills its bubble: only the bubble's thin edge shows around it (no padding).
   const framedMedia =
@@ -329,6 +333,15 @@ export function Bubble({
     firstTap.current = setTimeout(() => {
       firstTap.current = null;
       openAtTouch(at);
+    }, 240);
+  };
+  // Large emojis move again on a tap; two taps still react, and the space beside them opens the menu.
+  const onEmojiTap = (event: any) => {
+    setEmojiTaps((n) => n + 1);
+    if (desktop || !canAct) return;
+    if (firstTap.current) return onTap(event);
+    firstTap.current = setTimeout(() => {
+      firstTap.current = null;
     }, 240);
   };
   // Long-press enters selection mode; afterwards a tap toggles the message in/out.
@@ -493,7 +506,7 @@ export function Bubble({
               !desktop && { transform: [{ translateX: swipeX }] },
             ]}>
             <Pressable
-              onPress={selectionMode ? toggleSelection : m.failed ? () => chatStore.retry(m) : !desktop ? onTap : undefined}
+              onPress={selectionMode ? toggleSelection : m.failed ? () => chatStore.retry(m) : moving ? onEmojiTap : !desktop ? onTap : undefined}
               onLongPress={longPress}
               delayLongPress={350}
               {...(web && menuable && !selectionMode ? ({ onContextMenu: openAtPointer } as object) : {})}
@@ -563,9 +576,7 @@ export function Bubble({
               ) : m.kind === 'call_invite' ? (
                 <CallInviteCard message={m} mine={mine} />
               ) : big ? (
-                <T selectable={desktop} style={{ fontSize: bigSize, lineHeight: Math.round(bigSize * 1.2) }}>
-                  {m.body.trim()}
-                </T>
+                <BigEmojis id={m.id} waiting={!!m.pending} emojis={emojis} size={bigSize} taps={emojiTaps} selectable={desktop} />
               ) : (
                 <LinkedText
                   variant="bodyLg"

@@ -88,6 +88,23 @@ app.use(express.json({ limit: '64kb' }));
 // Public, immutable: file names are random and change on every upload.
 app.use('/api/avatars', express.static(AVATAR_DIR, { immutable: true, maxAge: '365d', index: false, fallthrough: false, setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') }));
 
+// The moving versions of the emojis (Lottie, already compressed; scripts/pack-emoji.mjs). The version
+// in the address changes whenever a file does.
+app.use(
+  '/api/emoji/:version',
+  express.static(path.join(import.meta.dirname, 'emoji'), {
+    immutable: true,
+    maxAge: '365d',
+    index: false,
+    fallthrough: false,
+    setHeaders: (res, file) => {
+      if (!file.endsWith('.gz')) return;
+      res.setHeader('Content-Type', 'application/json');
+      res.setHeader('Content-Encoding', 'gzip');
+    },
+  }),
+);
+
 const server = http.createServer(app);
 const realtime = createRealtime(server, CORS_ORIGIN);
 
