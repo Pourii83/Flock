@@ -1,6 +1,7 @@
 import './env.js';
 import express from 'express';
 import cors from 'cors';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -14,6 +15,18 @@ import { createRouter } from './routes.js';
 import * as repo from './repo.js';
 import { initPush } from './push.js';
 import { installedVersion } from './version.js';
+import { log } from './logger.js';
+
+// Crashes and rejected promises that nobody handled go to the log as JSON, then the process exits so
+// the service manager can start it again.
+process.on('uncaughtException', (error) => {
+  log.error('uncaught exception', { error });
+  process.exit(1);
+});
+process.on('unhandledRejection', (reason) => {
+  log.error('unhandled rejection', { error: reason });
+  process.exit(1);
+});
 
 const PORT = Number(process.env.PORT || 4000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -27,7 +40,7 @@ const rawOrigins = (process.env.CORS_ORIGIN ?? '').split(',').map((s) => s.trim(
 const allowAnyOrigin = rawOrigins.includes('*');
 const CORS_ORIGIN = allowAnyOrigin ? '*' : [...new Set([DESKTOP_ORIGIN, ...rawOrigins])];
 if (allowAnyOrigin) {
-  console.warn('[flock] CORS_ORIGIN=* lets any website call this API from a browser; set it to your web app origin(s) in production.');
+  log.warn('CORS_ORIGIN=* lets any website call this API from a browser; set it to your web app origin(s) in production.');
 }
 
 await migrate();
@@ -46,24 +59,42 @@ await repo.closeInterruptedCalls();
     if (hasAdmin) {
       // Nothing to do: the server already has its admin.
     } else if (!/^[a-zA-Z0-9_.]{3,24}$/.test(username) || password.length < 8) {
-      console.warn('[flock] ADMIN_USERNAME must be 3–24 letters, numbers, _ or . and ADMIN_PASSWORD at least 8 characters; no admin created.');
+      log.warn('ADMIN_USERNAME must be 3–24 letters, numbers, _ or . and ADMIN_PASSWORD at least 8 characters; no admin created');
     } else {
       // Never promote an existing account: someone else could have signed up with that name.
       if (await repo.getUserByUsername(username)) {
-        console.warn(`[flock] ADMIN_USERNAME '${username}' is already taken by a normal account; no admin created.`);
+        log.warn('ADMIN_USERNAME is already taken by a normal account; no admin created', { username });
       } else {
         const user = await repo.createUser({ username, displayName: username, passwordHash: await hashPassword(password) });
         await query('UPDATE users SET is_admin = TRUE WHERE id = $1', [user.id]);
-        console.log(`[flock] admin '${username}' created from ADMIN_USERNAME/ADMIN_PASSWORD`);
+        log.info('admin created from ADMIN_USERNAME/ADMIN_PASSWORD', { username });
       }
     }
   }
 }
 // Background notifications; the server runs without them if this fails.
-await initPush().catch((error) => console.warn('[flock] push notifications unavailable:', error?.message ?? error));
+await initPush().catch((error) => log.warn('push notifications unavailable', { error }));
 
 const app = express();
 app.disable('x-powered-by');
+// Every request gets an id (sent back as X-Request-Id and put in log lines). Finished API requests
+// are logged as one line; health checks are skipped so monitoring does not fill the log.
+app.use((req, res, next) => {
+  req.id = crypto.randomUUID();
+  res.setHeader('X-Request-Id', req.id);
+  if (!req.path.startsWith('/api/') || req.path === '/api/health') return next();
+  const startedAt = Date.now();
+  res.on('finish', () => {
+    log.info('request', {
+      requestId: req.id,
+      method: req.method,
+      path: req.path,
+      status: res.statusCode,
+      durationMs: Date.now() - startedAt,
+    });
+  });
+  next();
+});
 // Behind Nginx/Caddy the visitor's address comes from X-Forwarded-For. Trust it only from local or
 // private-network proxies by default; set TRUST_PROXY (an Express "trust proxy" value) for other setups.
 const trustProxy = process.env.TRUST_PROXY?.trim();
@@ -117,7 +148,7 @@ const cleanExpiredFiles = async () => {
   await repo.cleanupOldReadMarks();
 };
 await cleanExpiredFiles();
-const cleanupTimer = setInterval(() => cleanExpiredFiles().catch(console.error), 60 * 60 * 1000);
+const cleanupTimer = setInterval(() => cleanExpiredFiles().catch((error) => log.error('expired file cleanup failed', { error })), 60 * 60 * 1000);
 cleanupTimer.unref();
 
 // What the web app's page may load and run: its own scripts only, so text that ever slipped into the
@@ -161,7 +192,7 @@ if (WEB_DIR && fs.existsSync(path.join(WEB_DIR, 'index.html'))) {
     res.setHeader('Cache-Control', 'no-cache');
     res.sendFile(path.join(WEB_DIR, 'index.html'));
   });
-  console.log(`[flock] serving web app from ${WEB_DIR}`);
+  log.info('serving web app', { dir: WEB_DIR });
 } else {
   // Server only (cloud hosting, the API container): opening the address in a browser would show a
   // bare 404 and look broken. Say it is running and how to connect instead.
@@ -179,14 +210,15 @@ if (WEB_DIR && fs.existsSync(path.join(WEB_DIR, 'index.html'))) {
 </main></body></html>`);
   });
 }
-app.use((err, _req, res, _next) => {
+app.use((err, req, res, _next) => {
   // Client errors (bad JSON, too large, missing/forbidden file) keep their status.
   const status = err.status || err.statusCode || 500;
-  if (status >= 500) console.error(err);
-  res.status(status).json({ error: status >= 500 ? 'Something went wrong' : err.expose ? err.message : 'Request failed' });
+  if (status >= 500) log.error('request failed', { requestId: req.id, method: req.method, path: req.path, status, error: err });
+  // The id lets someone find the matching log line when they report a 500.
+  res.status(status).json({ error: status >= 500 ? 'Something went wrong' : err.expose ? err.message : 'Request failed', ...(status >= 500 ? { requestId: req.id } : {}) });
 });
 
-server.listen(PORT, HOST, () => console.log(`[flock] server listening on ${HOST}:${PORT}`));
+server.listen(PORT, HOST, () => log.info('server listening', { host: HOST, port: PORT }));
 
 // How long a stopping server lets running requests finish, and when it exits whatever is left.
 const SHUTDOWN_GRACE_MS = 3000;
@@ -195,13 +227,13 @@ let shuttingDown = false;
 function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
-  console.log(`[flock] ${signal} received, shutting down`);
+  log.info('shutting down', { signal });
   clearInterval(cleanupTimer);
   // A slow download would keep a restart waiting (the server answers nobody meanwhile): it is cut.
   setTimeout(() => server.closeAllConnections?.(), SHUTDOWN_GRACE_MS).unref();
   // Database work that never ends must not keep the old process alive forever.
   const forceExit = setTimeout(() => {
-    console.error('[flock] shutdown timed out');
+    log.error('shutdown timed out');
     process.exit(1);
   }, SHUTDOWN_TIMEOUT_MS);
   forceExit.unref();
