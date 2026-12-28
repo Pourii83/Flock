@@ -10,6 +10,7 @@ import { serverUsage } from './usage.js';
 import { installedVersion, releaseNotes, releaseNotesFa } from './version.js';
 import { serverUpdateInfo, startSelfUpdate } from './releases.js';
 import { databaseAnswers, isUuid } from './db.js';
+import { passwordProblem } from './password.js';
 import * as repo from './repo.js';
 import * as push from './push.js';
 
@@ -74,8 +75,8 @@ export function createRouter(realtime) {
     const name = String(displayName).trim();
     if (!USERNAME_RE.test(username))
       return res.status(400).json({ error: 'Username must be 3–24 letters, numbers, _ or .' });
-    if (String(password).length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
-    if (String(password).length > 200) return res.status(400).json({ error: 'Password is too long' });
+    const passwordError = passwordProblem(password);
+    if (passwordError) return res.status(400).json({ error: passwordError });
     if (await repo.getUserByUsername(username)) return res.status(409).json({ error: 'That username is taken' });
     const user = await repo.createUser({
       username,
@@ -254,8 +255,8 @@ export function createRouter(realtime) {
     if (!(await checkPassword(String(currentPassword), user.password_hash)))
       return res.status(400).json({ error: 'Current password is wrong' });
     const next = String(newPassword);
-    if (next.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
-    if (next.length > 200) return res.status(400).json({ error: 'Password is too long' });
+    const passwordError = passwordProblem(next);
+    if (passwordError) return res.status(400).json({ error: passwordError });
     if (next === String(currentPassword)) return res.status(400).json({ error: 'Choose a password different from the current one' });
     const updated = await repo.setPassword(req.userId, await hashPassword(next));
     // Every other device (and any stolen token) is signed out; this one continues with a fresh token.
@@ -291,8 +292,8 @@ export function createRouter(realtime) {
     if (typeof username !== 'string' || !USERNAME_RE.test(username))
       return res.status(400).json({ error: 'Username must be 3–24 letters, numbers, _ or .' });
     const pw = String(password);
-    if (pw.length < 6) return res.status(400).json({ error: 'Password must be at least 6 characters' });
-    if (pw.length > 200) return res.status(400).json({ error: 'Password is too long' });
+    const passwordError = passwordProblem(pw);
+    if (passwordError) return res.status(400).json({ error: passwordError });
     if (await repo.getUserByUsername(username)) return res.status(409).json({ error: 'That username is taken' });
     let user;
     try {

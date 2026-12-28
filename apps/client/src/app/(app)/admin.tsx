@@ -525,7 +525,7 @@ function CreateUser() {
 
   const name = username.trim();
   const usernameOk = USERNAME_RE.test(name);
-  const passwordOk = password.length >= 6;
+  const passwordOk = password.length >= 8;
 
   const create = async () => {
     setBusy(true);
@@ -573,7 +573,7 @@ ${t('Password')}: ${created.password}`).catch(() => {});
         autoCorrect={false}
         autoComplete="off"
         maxLength={200}
-        error={password && !passwordOk ? t('Password must be at least 6 characters') : null}
+        error={password && !passwordOk ? t('Password must be at least 8 characters') : null}
         right={
           <Pressable onPress={() => setPassword(randomPassword())} hitSlop={8} accessibilityLabel={t('Generate a password')}>
             <Icon name="refresh-cw" size={17} color={colors.amberText} />

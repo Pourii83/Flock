@@ -8,6 +8,7 @@
 import readline from 'node:readline';
 
 import { hashPassword } from './auth.js';
+import { passwordProblem } from './password.js';
 import { migrate, pool, query } from './db.js';
 import * as repo from './repo.js';
 
@@ -42,8 +43,9 @@ if (!username || !USERNAME_RE.test(username)) {
   process.exit(2);
 }
 const password = (await readPassword('Admin password: ')).replace(/\r$/, '');
-if (password.length < 8) {
-  console.error('The admin password must be at least 8 characters.');
+const problem = passwordProblem(password);
+if (problem) {
+  console.error(problem);
   process.exit(2);
 }
 

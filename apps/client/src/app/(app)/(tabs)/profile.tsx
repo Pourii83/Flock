@@ -260,7 +260,7 @@ function ChangePasswordSection() {
 
   const submit = async () => {
     if (!current || !next) return setStatus({ text: t('Fill in both passwords'), ok: false });
-    if (next.length < 6) return setStatus({ text: t('Password must be at least 6 characters'), ok: false });
+    if (next.length < 8) return setStatus({ text: t('Password must be at least 8 characters'), ok: false });
     if (next !== repeat) return setStatus({ text: t('The new passwords don’t match'), ok: false });
     setBusy(true);
     setStatus(null);
@@ -304,7 +304,7 @@ function ChangePasswordSection() {
           ref={nextRef}
           label={t('New password')}
           icon="lock"
-          placeholder={t('At least 6 characters')}
+          placeholder={t('At least 8 characters')}
           secureTextEntry={!show}
           autoComplete="new-password"
           textContentType="newPassword"
