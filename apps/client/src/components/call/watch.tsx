@@ -13,11 +13,10 @@ import { PanelShell } from './popovers';
 
 const isWeb = Platform.OS === 'web';
 
-// Any other link needs no choice: it is what is left when none of these is picked.
 const KIND_OPTIONS: { kind: CallMediaKind; label: string; icon: IconName }[] = [
-  { kind: 'youtube', label: 'YouTube', icon: 'tv' },
   { kind: 'video', label: 'Video', icon: 'film' },
   { kind: 'audio', label: 'Audio', icon: 'music' },
+  { kind: 'youtube', label: 'YouTube', icon: 'tv' },
 ];
 
 function kindIcon(kind: CallMediaKind): IconName {
@@ -783,33 +782,42 @@ const inputStyle = () => ({
   ...(isWeb ? ({ outlineStyle: 'none' } as object) : {}),
 });
 
-/** Share a link to watch together: the link, an optional title, and the detected kind. */
+/** What the link is shared as before anyone picks: what it says itself, else a video (Flock Issues: never a bare link). */
+const suggestedKind = (link: string): CallMediaKind => {
+  const kind = detectMediaKind(link);
+  return kind === 'link' ? 'video' : kind;
+};
+
+/** Share a link to watch together: the link, an optional title, and the kind (always one of the three). */
 export function WatchSharePanel({ onClose }: { onClose: () => void }) {
   const { call, shareMedia, stopMedia, self } = useCalls();
   const shared = call.sharedMedia;
   const owner = !!shared && shared.sharedBy === self?.id;
   const [url, setUrl] = useState('');
   const [title, setTitle] = useState('');
-  const [kind, setKind] = useState<CallMediaKind>('link');
+  const [kind, setKind] = useState<CallMediaKind>('video');
   const [touchedKind, setTouchedKind] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const changeUrl = (value: string) => {
     setUrl(value);
     setError('');
-    if (!touchedKind) setKind(detectMediaKind(value));
+    if (!touchedKind) setKind(suggestedKind(value));
   };
   const submit = async () => {
     const link = url.trim();
     if (!link || busy) return;
+    const isYouTube = !!youtubeId(link);
+    if (kind === 'youtube' && !isYouTube) return setError(t('This is not a YouTube link.'));
     setBusy(true);
     setError('');
     try {
-      await shareMedia(link, kind, title.trim() || undefined);
+      // A YouTube page is not a media file: only YouTube's own player can play it.
+      await shareMedia(link, isYouTube ? 'youtube' : kind, title.trim() || undefined);
       setUrl('');
       setTitle('');
       setTouchedKind(false);
-      setKind('link');
+      setKind('video');
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : t('Could not share this link'));
@@ -849,7 +857,7 @@ export function WatchSharePanel({ onClose }: { onClose: () => void }) {
                 onPress={() => {
                   // Pressed again, the choice goes back to what the link itself says.
                   const undo = on && touchedKind;
-                  setKind(undo ? detectMediaKind(url) : option.kind);
+                  setKind(undo ? suggestedKind(url) : option.kind);
                   setTouchedKind(!undo);
                 }}
                 accessibilityRole="button"
@@ -899,7 +907,7 @@ export function WatchSharePanel({ onClose }: { onClose: () => void }) {
           </View>
         )}
         <T variant="bodySm" color={colors.textMuted}>
-          {t('YouTube, MP3, MP4 and other direct media links play inside the call. Other links open in a new tab.')}
+          {t('Use a YouTube link or a direct link to a video or audio file (MP4, MP3).')}
         </T>
       </View>
     </PanelShell>

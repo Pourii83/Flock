@@ -74,17 +74,76 @@ export const tokenHash = (token) => crypto.createHash('sha256').update(String(to
 export async function loadEndedSessions() {
   const seconds = Math.floor(Date.now() / 1000);
   await query('DELETE FROM ended_sessions WHERE expires_at < $1', [seconds]);
+  await query('DELETE FROM sessions WHERE expires_at < $1', [seconds]);
+  for (const [hash, entry] of touched) if (Date.now() - entry.at > TOUCH_MS) touched.delete(hash);
   for (const row of await query('SELECT token_hash, expires_at FROM ended_sessions')) ended.set(row.token_hash, row.expires_at);
   // Never emptied first: a signed-out token must not work even for a moment.
   for (const [hash, expires] of ended) if (expires < seconds) ended.delete(hash);
 }
 
 /** Signs out the one session this (already verified) token belongs to. */
-export async function endSession(token) {
-  const hash = tokenHash(token);
-  const expires = jwt.decode(token)?.exp ?? Math.floor(Date.now() / 1000) + 30 * 86400;
+export const endSession = (token) => endSessionHash(tokenHash(token), jwt.decode(token)?.exp ?? Math.floor(Date.now() / 1000) + 30 * 86400);
+
+async function endSessionHash(hash, expires) {
   ended.set(hash, expires);
+  await query('DELETE FROM sessions WHERE token_hash = $1', [hash]);
   await query('INSERT INTO ended_sessions (token_hash, expires_at) VALUES ($1, $2) ON CONFLICT DO NOTHING', [hash, expires]);
+}
+
+// ---------- the list of devices ----------
+
+/** A session's row is written at most this often while it is in use. */
+const TOUCH_MS = 5 * 60_000;
+const touched = new Map(); // token hash -> { at, ip, agent, done }
+
+/** Notes that this (already verified) session was just used, from where and by which app. */
+function touchSession(userId, token, ip, agent) {
+  const hash = tokenHash(token);
+  const last = touched.get(hash);
+  if (last && Date.now() - last.at < TOUCH_MS && last.ip === ip && last.agent === agent) return last.done;
+  const { iat, exp } = jwt.decode(token);
+  const at = Date.now();
+  const done = query(
+    `INSERT INTO sessions (token_hash, user_id, user_agent, ip, created_at, last_seen_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
+     ON CONFLICT (token_hash) DO UPDATE SET user_agent = $3, ip = $4, last_seen_at = $6`,
+    [hash, userId, agent, ip, iat * 1000, at, exp],
+  ).catch((error) => {
+    touched.delete(hash);
+    console.error('[flock] session not noted:', error?.message ?? error);
+  });
+  touched.set(hash, { at, ip, agent, done });
+  return done;
+}
+
+/** A session's live connection closed: that is when it was last seen. */
+export const sessionLeft = (hash) => query('UPDATE sessions SET last_seen_at = $2 WHERE token_hash = $1', [hash, Date.now()]);
+
+/** The account's signed-in devices, the most recently used first. */
+export async function listSessions(userId, currentHash) {
+  await touched.get(currentHash)?.done;
+  const after = (await sessionsValidAfter(userId)) ?? 0;
+  const rows = await query('SELECT * FROM sessions WHERE user_id = $1 AND expires_at > $2 ORDER BY last_seen_at DESC', [userId, Math.floor(Date.now() / 1000)]);
+  return rows.filter((row) => !ended.has(row.token_hash) && Number(row.created_at) / 1000 >= after);
+}
+
+/** Signs out one of the account's own sessions from another; false when there is no such session. */
+export async function endOwnSession(userId, hash) {
+  const row = await one('SELECT expires_at FROM sessions WHERE token_hash = $1 AND user_id = $2', [hash, userId]);
+  if (!row) return false;
+  await endSessionHash(hash, Number(row.expires_at));
+  return true;
+}
+
+/** The app, system and kind of device behind a User-Agent, in the words the Devices list shows. */
+export function describeAgent(agent) {
+  const ua = String(agent ?? '');
+  // The Android app's own requests carry its HTTP library's name.
+  if (/^okhttp\//i.test(ua)) return { app: 'Flock', os: 'Android', kind: 'phone' };
+  const os = /iPhone|iPod/.test(ua) ? 'iOS' : /iPad/.test(ua) ? 'iPadOS' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /CrOS/.test(ua) ? 'ChromeOS' : /Mac OS X|Macintosh/.test(ua) ? 'macOS' : /Linux/.test(ua) ? 'Linux' : '';
+  // Most browsers also call themselves Chrome or Safari, so their own names are looked for first.
+  const app = /Electron\//.test(ua) ? 'Flock' : /Edg(A|iOS)?\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /SamsungBrowser\//.test(ua) ? 'Samsung Internet' : /(Firefox|FxiOS)\//.test(ua) ? 'Firefox' : /(Chrome|CriOS)\//.test(ua) ? 'Chrome' : /Safari\//.test(ua) ? 'Safari' : '';
+  const kind = os === 'iPadOS' || (os === 'Android' && !/Mobile/.test(ua)) ? 'tablet' : os === 'iOS' || os === 'Android' ? 'phone' : os ? 'computer' : 'unknown';
+  return { app, os, kind };
 }
 
 /** The signed-in user a token belongs to, if it is still a live session. */
@@ -106,6 +165,7 @@ export async function revokeSessions(userId) {
   const seconds = Math.floor(Date.now() / 1000);
   await query('UPDATE users SET sessions_valid_after = $2 WHERE id = $1', [userId, seconds]);
   validAfter.set(userId, seconds);
+  await query('DELETE FROM sessions WHERE user_id = $1', [userId]);
 }
 
 export async function requireAuth(req, res, next) {
@@ -115,5 +175,6 @@ export async function requireAuth(req, res, next) {
   if (!userId) return res.status(401).json({ error: 'Not signed in' });
   req.userId = userId;
   req.token = token;
+  void touchSession(userId, token, req.ip ?? null, String(req.headers['user-agent'] ?? '').slice(0, 300));
   next();
 }

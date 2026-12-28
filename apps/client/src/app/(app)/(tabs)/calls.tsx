@@ -19,7 +19,7 @@ import type { CallLog, Room } from '@/lib/types';
 import { useCalls } from '@/state/calls';
 import { getItem, setItem } from '@/lib/storage';
 import { chatStore, useChat, useMark } from '@/state/chat-store';
-import { colors, hoverFill, radius, tabBarRoom } from '@/theme';
+import { colors, hoverFill, listVeil, radius, tabBarRoom } from '@/theme';
 import { t, num } from '@/lib/i18n';
 import { confirm } from '@/lib/confirm';
 import { FlockLoader } from '@/components/loader';
@@ -661,7 +661,9 @@ export default function CallsScreen() {
       <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: colors.canvas }}>
         {/* No "new call" button: it only opened New chat, and every row has its own call-back (Flock Issues). */}
         <MobileHeader title={t('Calls')} />
-        <CallsList />
+        <View style={{ flex: 1, backgroundColor: listVeil() }}>
+          <CallsList />
+        </View>
       </SafeAreaView>
     );
   }

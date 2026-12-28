@@ -169,8 +169,7 @@ export const IDLE: CallState = {
   raisedBy: [],
   voiceBitrate: 160,
   voiceBitrateAt: 0,
-  // 720p is enough for a phone-sized call window; higher choices stay one tap away.
-  streamQuality: '720p',
+  streamQuality: '1080p',
   streamFps: 30,
   guest: false,
   room: null,

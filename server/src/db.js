@@ -252,10 +252,26 @@ async function searchIndexes(client) {
   return true;
 }
 
+// Where each account is signed in (Settings, Devices). A row appears when its token is first used;
+// expires_at is the token's own, in unix seconds, the other times are milliseconds.
+const SESSIONS = `
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    user_agent TEXT NOT NULL DEFAULT '',
+    ip TEXT,
+    created_at BIGINT NOT NULL,
+    last_seen_at BIGINT NOT NULL,
+    expires_at BIGINT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
+`;
+
 const MIGRATIONS = [
   { version: 1, name: 'base schema', sql: BASE_SCHEMA },
   { version: 2, name: 'data cleanups', sql: BACKFILLS },
   { version: 3, name: 'search indexes', up: searchIndexes },
+  { version: 4, name: 'signed-in devices', sql: SESSIONS },
 ];
 
 export async function migrate() {

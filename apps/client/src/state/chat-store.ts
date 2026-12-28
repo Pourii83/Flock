@@ -1,5 +1,5 @@
 import { compareConversations } from '@/lib/conversation-order';
-import { useCallback, useRef, useSyncExternalStore } from 'react';
+import { useSyncExternalStore } from 'react';
 import { AppState, Platform } from 'react-native';
 import { io, type Socket } from 'socket.io-client';
 import type { DocumentPickerAsset } from 'expo-document-picker';
@@ -65,38 +65,14 @@ class ChatStore {
   /** Conversation currently on screen; incoming messages there are marked read immediately. */
   openConversationId: string | null = null;
 
-  private listeners = new Set<Listener>();
+  private listeners = new Set<() => void>();
   private stopResumeWatch: (() => void) | null = null;
   private typingTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   subscribe = (fn: () => void) => {
-    const entry: Listener = { fn };
-    this.listeners.add(entry);
-    return () => {
-      this.listeners.delete(entry);
-    };
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
   };
-
-  /** A component that reads one slice: called only when that slice changes. */
-  subscribeSlice = (fn: () => void, selector: (s: State) => unknown) => {
-    const entry: Listener = { fn, selector, value: selector(this.state) };
-    this.listeners.add(entry);
-    return () => {
-      this.listeners.delete(entry);
-    };
-  };
-
-  private notify() {
-    // A copy: a listener may unsubscribe while we walk.
-    for (const l of [...this.listeners]) {
-      if (l.selector) {
-        const next = l.selector(this.state);
-        if (Object.is(next, l.value)) continue;
-        l.value = next;
-      }
-      l.fn();
-    }
-  }
 
   private set(patch: Partial<State> | ((s: State) => Partial<State>)) {
     const next = typeof patch === 'function' ? patch(this.state) : patch;
@@ -104,7 +80,7 @@ class ChatStore {
     // A patch that changes nothing re-renders nothing.
     if (!keys.some((k) => !Object.is(this.state[k], next[k]))) return;
     this.state = { ...this.state, ...next };
-    this.notify();
+    this.listeners.forEach((fn) => fn());
   }
 
   // ---------- lifecycle ----------
@@ -221,7 +197,7 @@ class ChatStore {
         secret: meta ? 'ok' : 'locked',
         attachment:
           meta && m.attachment
-            ? { ...m.attachment, name: meta.name, mimeType: meta.mime, size: meta.size, sealed: { k: meta.k, n: meta.n, ...(meta.c ? { c: meta.c } : {}) }, ...(meta.w ? { waveform: meta.w } : {}), ...(meta.d ? { duration: meta.d } : {}) }
+            ? { ...m.attachment, name: meta.name, mimeType: meta.mime, size: meta.size, sealed: { k: meta.k, n: meta.n, ...(meta.c ? { c: meta.c, size: meta.size } : {}) }, ...(meta.w ? { waveform: meta.w } : {}), ...(meta.d ? { duration: meta.d } : {}) }
             : m.attachment,
         replyTo: m.replyTo ? { ...m.replyTo, body: reply ?? t('Encrypted message') } : null,
       };
@@ -272,7 +248,7 @@ class ChatStore {
     this.readTimers.forEach(clearTimeout);
     this.readTimers.clear();
     this.state = initialState();
-    this.notify();
+    this.listeners.forEach((fn) => fn());
   }
 
   // ---------- conversations ----------
@@ -449,28 +425,22 @@ class ChatStore {
     this.resyncedAt = Date.now();
     try {
       const ids = Object.keys(this.state.messages).filter((id) => this.state.messages[id]?.length);
-      // A few threads at a time, not one by one and not all at once.
-      const fetched = await mapParallel(ids, RESYNC_PARALLEL, async (id) => {
+      // A few threads at a time, not one by one and not all at once. Each is laid over as soon as it
+      // answers: waiting for the slowest would drop what arrived in the others meanwhile.
+      await mapParallel(ids, RESYNC_PARALLEL, async (id) => {
+        const known = new Set(this.state.messages[id]?.map((m) => m.id));
+        let latest: Message[];
         try {
-          return (await api.messages(id)).map((m) => this.reveal(m));
+          latest = (await api.messages(id)).map((m) => this.reveal(m));
         } catch {
-          return null;
+          return;
         }
-      });
-      // One store update for all threads; unchanged threads are not even announced.
-      this.set((s) => {
-        const messages = { ...s.messages };
-        let changed = false;
-        ids.forEach((id, i) => {
-          const latest = fetched[i];
-          const list = messages[id];
-          if (!latest || !list) return;
-          const merged = mergeLatest(list, latest);
-          if (merged === list) return;
-          messages[id] = merged;
-          changed = true;
+        this.set((s) => {
+          const list = s.messages[id];
+          if (!list) return {};
+          const merged = mergeLatest(list, latest, known);
+          return merged === list ? {} : { messages: { ...s.messages, [id]: merged } };
         });
-        return changed ? { messages } : {};
       });
     } finally {
       this.resyncing = false;
@@ -999,27 +969,27 @@ function splitBody(body: string, max = MAX_BODY): string[] {
   return parts.length ? parts : [body];
 }
 
-type Listener = { fn: () => void; selector?: (s: State) => unknown; value?: unknown };
-
 /** How many threads resyncLoaded fetches at the same time. */
 const RESYNC_PARALLEL = 3;
 
-/** Runs `fn` over `items` with at most `limit` in flight; results keep the input order. */
-async function mapParallel<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
+/** Runs `fn` over `items` with at most `limit` in flight. */
+async function mapParallel<T>(items: T[], limit: number, fn: (item: T) => Promise<void>) {
   let next = 0;
   const worker = async () => {
-    while (next < items.length) {
-      const i = next++;
-      out[i] = await fn(items[i]!);
-    }
+    while (next < items.length) await fn(items[next++]!);
   };
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
-  return out;
 }
 
-/** Lays the server's newest page over the loaded thread; returns `list` itself when nothing differs. */
-function mergeLatest(list: Message[], latest: Message[]): Message[] {
+/** Reactions come freshly parsed with every answer, so they are compared by content. */
+const sameReactions = (a: Reaction[] | undefined, b: Reaction[] | undefined) => a === b || JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Lays the server's newest page over the loaded thread; returns `list` itself when nothing differs.
+ * `known`: the messages loaded when the page was asked for. One that arrived since may be missing
+ * from the page without having been deleted.
+ */
+function mergeLatest(list: Message[], latest: Message[], known: Set<string>): Message[] {
   const fresh = new Map(latest.map((m) => [m.id, m]));
   const oldest = latest.length >= 50 ? latest[0]!.createdAt : -Infinity;
   let changed = false;
@@ -1027,13 +997,13 @@ function mergeLatest(list: Message[], latest: Message[]): Message[] {
   for (const m of list) {
     const f = fresh.get(m.id);
     if (f) {
-      if (m.body === f.body && m.reactions === f.reactions && m.editedAt === f.editedAt && m.pinnedAt === f.pinnedAt) {
+      if (m.body === f.body && sameReactions(m.reactions, f.reactions) && m.editedAt === f.editedAt && m.pinnedAt === f.pinnedAt) {
         kept.push(m);
       } else {
         changed = true;
         kept.push({ ...m, body: f.body, reactions: f.reactions, editedAt: f.editedAt, pinnedAt: f.pinnedAt });
       }
-    } else if (m.pending || m.failed || m.createdAt < oldest) {
+    } else if (m.pending || m.failed || m.createdAt < oldest || !known.has(m.id)) {
       kept.push(m);
     } else {
       changed = true;
@@ -1048,19 +1018,11 @@ function mergeLatest(list: Message[], latest: Message[]): Message[] {
 export const chatStore = new ChatStore();
 
 export function useChat<T>(selector: (s: State) => T): T {
-  const selectorRef = useRef(selector);
-  selectorRef.current = selector;
-  // Same state + same selector gives the same snapshot, so React can skip unchanged renders.
-  const cache = useRef<{ state: State; selector: (s: State) => T; value: T } | null>(null);
-  const getSnapshot = useCallback(() => {
-    const hit = cache.current;
-    if (hit && hit.state === chatStore.state && hit.selector === selectorRef.current) return hit.value;
-    const value = selectorRef.current(chatStore.state);
-    cache.current = { state: chatStore.state, selector: selectorRef.current, value };
-    return value;
-  }, []);
-  const subscribe = useCallback((fn: () => void) => chatStore.subscribeSlice(fn, (s: State) => selectorRef.current(s)), []);
-  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
+  return useSyncExternalStore(
+    chatStore.subscribe,
+    () => selector(chatStore.state),
+    () => selector(chatStore.state),
+  );
 }
 
 const EMPTY: never[] = [];

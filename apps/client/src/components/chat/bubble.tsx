@@ -185,7 +185,7 @@ export function Bubble({
   onReply: () => void;
   /** Scrolls to another message (the one a reply quotes). */
   onJumpTo: (messageId: string, quote?: string) => void;
-  onOpenMenu: (point: { x: number; y: number }) => void;
+  onOpenMenu: (point: { x: number; y: number }, link?: string) => void;
 }) {
   const { message: m, first, last } = row;
   const [hovered, setHovered] = useState(false);
@@ -242,7 +242,8 @@ export function Bubble({
   const editedAt = m.editedAt;
   const isPinned = !!m.pinnedAt;
 
-  // Phones: swipe left on a message bubble to reply (Telegram style).
+  // Phones: swipe left anywhere on a message's row to reply (Telegram style), beside the bubble too
+  // (Flock Issues). The bubble moves with the finger; the row listens.
   const [swipeX] = useState(() => new Animated.Value(0));
   const [swipeReply] = useState(() => {
     let latest = { canSwipe: !desktop && canAct && !selectionMode, onReply };
@@ -275,7 +276,9 @@ export function Bubble({
     if (!menuable) return;
     event?.preventDefault?.();
     event?.stopPropagation?.();
-    onOpenMenu({ x: event?.clientX ?? event?.nativeEvent?.pageX ?? 0, y: event?.clientY ?? event?.nativeEvent?.pageY ?? 0 });
+    // On a link the menu copies its address instead of the whole text (Flock Issues).
+    const link = (event?.target as HTMLElement | undefined)?.closest?.('[data-flock-href]')?.getAttribute('data-flock-href') ?? undefined;
+    onOpenMenu({ x: event?.clientX ?? event?.nativeEvent?.pageX ?? 0, y: event?.clientY ?? event?.nativeEvent?.pageY ?? 0 }, link);
   };
   // On the phone, tapping the empty space beside a bubble opens the same menu.
   const openAtTouch = (event: any) => {
@@ -391,6 +394,9 @@ export function Bubble({
   const hasAvatarCol = !mine && !tgDirect;
 
   return (
+    // A sideways finger on the row is ours (swipe to reply), not the browser's: some phones' browsers took
+    // it for their own gesture and the swipe never arrived (Flock Issues: direct chats).
+    <View {...(!desktop ? swipeReply.responder.panHandlers : {})} style={!desktop && web ? ({ touchAction: 'pan-y' } as object) : undefined}>
     <Pressable
       {...(web ? ({ dataSet: { messageId: m.id }, ...(canAct && desktop && !selectionMode ? { onMouseDown: onPress, onMouseUp: onSecondClick } : {}), onContextMenu: menuable && !selectionMode ? openAtPointer : undefined, onPointerEnter: () => setHovered(true), onPointerLeave: () => setHovered(false) } as object) : {})}
       // While selecting, a tap anywhere on the row picks or drops the message (not only the tick).
@@ -479,11 +485,7 @@ export function Bubble({
             style={[
               { flexShrink: 1 },
               !desktop && { transform: [{ translateX: swipeX }] },
-              // A sideways finger is ours (swipe to reply), not the browser's: some phones' browsers took
-              // it for their own gesture and the swipe never arrived (Flock Issues: direct chats).
-              !desktop && web ? ({ touchAction: 'pan-y' } as object) : null,
-            ]}
-            {...(!desktop ? swipeReply.responder.panHandlers : {})}>
+            ]}>
             <Pressable
               onPress={selectionMode ? toggleSelection : m.failed ? () => chatStore.retry(m) : !desktop ? onTap : undefined}
               onLongPress={longPress}
@@ -606,6 +608,7 @@ export function Bubble({
         )}
       </View>
     </Pressable>
+    </View>
   );
 }
 

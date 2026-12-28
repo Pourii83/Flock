@@ -1,5 +1,5 @@
 import { Server } from 'socket.io';
-import { tokenHash, verifyGuestToken, verifySession } from './auth.js';
+import { sessionLeft, tokenHash, verifyGuestToken, verifySession } from './auth.js';
 import { allow, callsPerUser, SLOW_DOWN } from './ratelimit.js';
 import * as presence from './presence.js';
 import * as repo from './repo.js';
@@ -172,6 +172,7 @@ export function createRealtime(httpServer, corsOrigin) {
     const guest = socket.data.guest ?? null;
     if (!guest) {
       socket.join(userRoom(me));
+      socket.on('disconnect', () => void sessionLeft(socket.data.session).catch(console.error));
       if (presence.connect(me)) broadcastPresence(me, true).catch(console.error);
     }
 
@@ -655,6 +656,10 @@ export function createRealtime(httpServer, corsOrigin) {
     /** The account's sessions were revoked: drop its live connections (they reconnect with a valid token or not at all). */
     signOutDevices(userId) {
       io.in(userRoom(userId)).disconnectSockets(true);
+    },
+    /** The account's sessions that are connected right now (token hashes). */
+    liveSessions(userId) {
+      return new Set([...(io.sockets.adapter.rooms.get(userRoom(userId)) ?? [])].map((sid) => io.sockets.sockets.get(sid)?.data.session));
     },
     /** One session signed out: only its own connections drop. */
     signOutSession(userId, session) {

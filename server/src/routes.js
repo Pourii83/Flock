@@ -2,7 +2,7 @@ import { preview } from './link-preview.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
 import { allow, icePerIdentity, loginFailsPerIp, loginFailsPerUser, messagesPerUser, previewsPerUser, publicPerIp, registerPerIp, rejectIfBlocked, roomsPerUser, SLOW_DOWN, throttle, uploadsPerUser, writesPerUser } from './ratelimit.js';
-import { checkPassword, endSession, hashPassword, NO_ACCOUNT_HASH, requireAuth, revokeSessions, signFileLink, signGuestToken, signToken, tokenHash, verifyFileLink, verifyGuestToken, verifySession } from './auth.js';
+import { checkPassword, describeAgent, endOwnSession, endSession, hashPassword, listSessions, NO_ACCOUNT_HASH, requireAuth, revokeSessions, signFileLink, signGuestToken, signToken, tokenHash, verifyFileLink, verifyGuestToken, verifySession } from './auth.js';
 import { deleteAvatar, saveAvatar } from './avatars.js';
 import { copyStoredFile, decodeFilename, deleteStoredFile, receiveFile, safeMimeType, storedFilePath } from './files.js';
 import { getSettings, MAIN_REPO_URL, updateSettings } from './settings.js';
@@ -225,6 +225,41 @@ export function createRouter(realtime) {
     await endSession(req.token);
     realtime.signOutSession(req.userId, tokenHash(req.token));
     res.json({ ok: true });
+  });
+
+  // ---------- devices: where this account is signed in ----------
+
+  r.get('/me/sessions', async (req, res) => {
+    const current = tokenHash(req.token);
+    const live = realtime.liveSessions(req.userId);
+    const list = (await listSessions(req.userId, current)).map((row) => ({
+      id: row.token_hash,
+      current: row.token_hash === current,
+      online: live.has(row.token_hash),
+      ...describeAgent(row.user_agent),
+      ip: row.ip,
+      createdAt: Number(row.created_at),
+      lastSeenAt: Number(row.last_seen_at),
+    }));
+    res.json(list.sort((a, b) => Number(b.current) - Number(a.current)));
+  });
+
+  r.delete('/me/sessions/:id', async (req, res) => {
+    const id = String(req.params.id);
+    if (id === tokenHash(req.token)) return res.status(400).json({ error: 'Use Sign out for this device' });
+    if (!(await endOwnSession(req.userId, id))) return res.status(404).json({ error: 'This device is already signed out' });
+    realtime.signOutSession(req.userId, id);
+    await push.removeSessionDevices(req.userId, id);
+    res.json({ ok: true });
+  });
+
+  // Every session but this one, also those that never showed up in the list: as with a new password,
+  // all of the account's tokens end and this device continues with a fresh one.
+  r.delete('/me/sessions', async (req, res) => {
+    await revokeSessions(req.userId);
+    realtime.signOutDevices(req.userId);
+    await push.removeAllDevices(req.userId);
+    res.json({ user: repo.selfUser(await repo.getUserRow(req.userId)), token: signToken(req.userId) });
   });
 
   r.post('/me/password', async (req, res) => {
@@ -944,7 +979,7 @@ export function createRouter(realtime) {
   r.get('/push/key', (_req, res) => res.json({ publicKey: push.pushPublicKey(), fcm: push.fcmClientConfig() }));
   r.post('/push/subscribe', async (req, res) => {
     try {
-      await push.subscribe(req.userId, req.body?.subscription, { preview: req.body?.preview !== false, lang: req.body?.lang });
+      await push.subscribe(req.userId, req.body?.subscription, { preview: req.body?.preview !== false, lang: req.body?.lang, session: tokenHash(req.token) });
       res.json({ ok: true });
     } catch (e) {
       res.status(400).json({ error: e.message });
@@ -958,7 +993,7 @@ export function createRouter(realtime) {
   r.post('/push/devices', async (req, res) => {
     try {
       const b = req.body ?? {};
-      res.json(await push.registerDevice(req.userId, { provider: b.provider, token: b.token, key: b.key, preview: b.preview !== false, lang: b.lang }));
+      res.json(await push.registerDevice(req.userId, { provider: b.provider, token: b.token, key: b.key, preview: b.preview !== false, lang: b.lang, session: tokenHash(req.token) }));
     } catch (e) {
       res.status(400).json({ error: e.message });
     }
