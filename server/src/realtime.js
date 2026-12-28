@@ -1,5 +1,6 @@
 import { Server } from 'socket.io';
 import { sessionLeft, tokenHash, verifyGuestToken, verifySession } from './auth.js';
+import { MAX_CALL_PARTICIPANTS } from './env.js';
 import { allow, callsPerUser, SLOW_DOWN } from './ratelimit.js';
 import * as presence from './presence.js';
 import * as repo from './repo.js';
@@ -242,6 +243,7 @@ export function createRealtime(httpServer, corsOrigin) {
         }
         const meUser = guest ? repo.guestUser(me, guest.name) : repo.publicUser(await repo.getUserRow(me));
         const previous = c.participants.get(me);
+        if (!previous && c.participants.size >= MAX_CALL_PARTICIPANTS) throw new Error('This call is full. Try again when someone leaves.');
         c.participants.set(me, socket.id);
         c.people.set(me, meUser);
         if (previous && previous !== socket.id) io.to(previous).emit('call:ended', { callId, status: 'moved', by: me });
@@ -385,9 +387,10 @@ export function createRealtime(httpServer, corsOrigin) {
         const c = live.get(callId);
         const member = c && (await repo.isMember(c.conversationId, me));
         if (!c || (!member && !c.invited.has(me))) throw new Error('call is no longer available');
-        if (!c.isGroup && c.participants.size >= 2 && !c.participants.has(me)) throw new Error('call is no longer available');
-        // Already in it from another device: that device hangs up.
         const previous = c.participants.get(me);
+        if (!previous && c.isGroup && c.participants.size >= MAX_CALL_PARTICIPANTS) throw new Error('This call is full. Try again when someone leaves.');
+        if (!c.isGroup && c.participants.size >= 2 && !previous) throw new Error('call is no longer available');
+        // Already in it from another device: that device hangs up.
         c.participants.set(me, socket.id);
         ringOver(callId, c, [me]);
         const row = await repo.getCall(callId);

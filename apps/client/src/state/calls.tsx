@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { AppState, Dimensions, PixelRatio, Platform } from 'react-native';
+import { Alert, AppState, Dimensions, PixelRatio, Platform } from 'react-native';
 
 import { callAudio, listCameras, ROUTE_PREFIX, switchCamera } from '@/lib/native-media';
 import { api } from '@/lib/api';
@@ -123,6 +123,12 @@ const CAMERA_BITRATE_MIN = 200_000;
 const CallContext = createContext<CallApi | null>(null);
 
 const NATIVE_NOTICE = 'Audio/video needs the installed Flock app — Expo Go only supports call signaling.';
+
+/** The call screen is closing after a refused join, so the reason goes in a system alert. */
+function showJoinError(message: string) {
+  if (Platform.OS === 'web') globalThis.alert?.(message);
+  else Alert.alert(t('Could not join the call'), message);
+}
 
 const memberOf = (conversationId: string | null, userId: string) =>
   chatStore.state.conversations.find((c) => c.id === conversationId)?.members.find((m) => m.id === userId) ?? null;
@@ -621,7 +627,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
       void requestJoin('call:accept', { callId }, stillHere).then(async (res) => {
         if (!res) return;
         if (!res.ok) {
+          const message = t(res.error || 'Could not join the call');
           cleanup();
+          showJoinError(message);
           return;
         }
         if (callRef.current.callId !== callId) return;
