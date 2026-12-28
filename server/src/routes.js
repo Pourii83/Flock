@@ -994,6 +994,18 @@ export function createRouter(realtime) {
     res.json({ key, value: stored });
   });
 
+  // Unsent text follows me to my other devices.
+  r.get('/me/drafts', async (req, res) => res.json(await repo.listDrafts(req.userId)));
+  r.put('/conversations/:id/draft', member, async (req, res) => {
+    if (typeof req.body?.text !== 'string') return res.status(400).json({ error: 'Bad draft' });
+    // The server must never see a secret chat's words, sent or not.
+    if ((await repo.getConversationRow(req.params.id))?.secret) return res.status(400).json({ error: 'Bad draft' });
+    // PostgreSQL text can't hold a NUL.
+    const draft = await repo.saveDraft(req.userId, req.params.id, req.body.text.replaceAll('\0', '').slice(0, 10_000));
+    realtime.notifyDraft(req.userId, { ...draft, from: String(req.body.from ?? '').slice(0, 40) });
+    res.json(draft);
+  });
+
   r.post('/conversations/:id/read', member, async (req, res) => {
     const readAt = await repo.markRead(req.params.id, req.userId);
     await realtime.notifyRead(req.params.id, req.userId, readAt);

@@ -178,7 +178,7 @@ export async function createConversation(meId, userIds, name, description = '', 
 }
 
 const MESSAGE_SELECT = `
-  SELECT m.*, r.body AS reply_body, r.kind AS reply_kind, r.sender_id AS reply_sender_id, ru.display_name AS reply_sender_name,
+  SELECT m.*, r.id AS reply_found, r.body AS reply_body, r.kind AS reply_kind, r.sender_id AS reply_sender_id, ru.display_name AS reply_sender_name,
          r.attachment_name AS reply_attachment_name, r.attachment_mime AS reply_attachment_mime,
          r.attachment_path AS reply_attachment_path, r.attachment_expires_at AS reply_attachment_expires_at,
          su.display_name AS sender_name
@@ -229,7 +229,10 @@ function serializeMessage(row) {
           }),
         }
       : null),
-    replyTo: row.reply_to_id
+    replyTo: row.reply_to_id && !row.reply_found
+      ? // The quoted message was deleted. The words are for apps that don't know `deleted` yet.
+        { id: row.reply_to_id, body: 'Deleted message', kind: 'text', senderId: '', senderName: '', deleted: true }
+      : row.reply_to_id
       ? {
           id: row.reply_to_id,
           body: row.reply_body,
@@ -278,7 +281,7 @@ async function loadConversations(meId, onlyId) {
       [ids],
     ),
     query(
-      `SELECT DISTINCT ON (m.conversation_id) m.*, r.body AS reply_body, r.kind AS reply_kind, r.sender_id AS reply_sender_id,
+      `SELECT DISTINCT ON (m.conversation_id) m.*, r.id AS reply_found, r.body AS reply_body, r.kind AS reply_kind, r.sender_id AS reply_sender_id,
          ru.display_name AS reply_sender_name, r.attachment_name AS reply_attachment_name, r.attachment_mime AS reply_attachment_mime,
          r.attachment_path AS reply_attachment_path, r.attachment_expires_at AS reply_attachment_expires_at
        FROM messages m
@@ -484,6 +487,31 @@ export async function setMark(userId, key, value) {
     [userId, key, value],
   );
   return row.value;
+}
+
+// ---------- drafts (unsent text, shared across the user's devices) ----------
+
+const draftView = (row) => ({ conversationId: row.conversation_id, text: row.body, startedAt: row.started_at });
+
+export const listDrafts = async (userId) =>
+  (await query(
+    `SELECT d.* FROM drafts d JOIN members m ON m.conversation_id = d.conversation_id AND m.user_id = d.user_id
+      WHERE d.user_id = $1`,
+    [userId],
+  )).map(draftView);
+
+/** Stores the draft (the time it was started is kept while it is edited), or removes it when empty. */
+export async function saveDraft(userId, conversationId, text) {
+  if (!text) {
+    await query('DELETE FROM drafts WHERE user_id = $1 AND conversation_id = $2', [userId, conversationId]);
+    return { conversationId, text: '', startedAt: 0 };
+  }
+  return draftView(await one(
+    `INSERT INTO drafts (user_id, conversation_id, body, started_at) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (user_id, conversation_id) DO UPDATE SET body = EXCLUDED.body
+     RETURNING *`,
+    [userId, conversationId, text, now()],
+  ));
 }
 
 // ---------- blocks ----------

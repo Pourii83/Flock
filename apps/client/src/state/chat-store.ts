@@ -8,6 +8,7 @@ import { api, setGuestPass } from '@/lib/api';
 import { getApiUrl } from '@/lib/config';
 import { decryptText, encryptText, forgetLoadedDevice, keepSecret, loadDevice, onDeviceChange, secretStatus } from '@/lib/e2e';
 import { callPreview, parseCallLog } from '@/lib/call-log';
+import { receiveDraft, stopDrafts, syncDrafts } from '@/lib/drafts';
 import type { Conversation, Message, Reaction, User, ActiveCall } from '@/lib/types';
 import { t } from '@/lib/i18n';
 import { notifyMessage } from '@/lib/notifications';
@@ -95,14 +96,20 @@ class ChatStore {
     this.socket = socket;
     this.stopResumeWatch = watchResume(() => {
       // A phone or a hidden tab may have slept with its socket still "connected" and missed events.
-      if (socket.connected) void this.resyncLoaded();
+      if (socket.connected) {
+        void this.resyncLoaded();
+        void syncDrafts(this.draftGoes);
+      }
       else socket.connect();
     });
 
     let connectedBefore = false;
     socket.on('connect', () => {
       this.set({ connected: true });
-      this.refreshConversations();
+      // Then the unsent texts: which chats they may be sent for is known only from the list.
+      void this.refreshConversations().then(() => {
+        if (socket === this.socket) void syncDrafts(this.draftGoes);
+      });
       // Edits, reactions and deletions sent while this device was cut off never reach it: catch up
       // the threads already loaded (Flock Issues: two devices on one account drifted apart).
       if (connectedBefore) void this.resyncLoaded();
@@ -112,6 +119,7 @@ class ChatStore {
       api.marks().then((marks) => this.set((s) => ({ marks: mergeMarks(s.marks, marks) })), () => {});
     });
     socket.on('mark', ({ key, value }: { key: string; value: number }) => this.set((s) => ({ marks: mergeMarks(s.marks, { [key]: value }) })));
+    socket.on('draft', receiveDraft);
     socket.on('disconnect', (reason) => {
       this.set({ connected: false });
       // The server cut this session (its password was changed elsewhere): the socket won't come back
@@ -168,6 +176,12 @@ class ChatStore {
     socket.on('disconnect', () => this.set({ connected: false }));
   }
 
+  /** Whether this chat's unsent text goes to my other devices: never a secret chat's (the server would read it). */
+  private draftGoes = (id: string) => {
+    const c = this.state.conversations.find((x) => x.id === id);
+    return !!c && !c.secret;
+  };
+
   private stopDeviceWatch: (() => void) | null = null;
 
   // ---------- secret chats ----------
@@ -186,7 +200,7 @@ class ChatStore {
     const open = (body: string) => (status?.state === 'ready' ? decryptText(body, status.peerKey) : null);
     const body = open(m.body);
     // A quoted call log or group note is plaintext, not ciphertext.
-    const plainQuote = m.replyTo?.kind === 'call' || m.replyTo?.kind === 'system';
+    const plainQuote = m.replyTo?.kind === 'call' || m.replyTo?.kind === 'system' || m.replyTo?.deleted;
     const reply = m.replyTo ? (plainQuote ? m.replyTo.body : open(m.replyTo.body)) : null;
     // An encrypted file: its real name, type, size, caption and key are inside the text.
     if (m.kind === 'file') {
@@ -237,6 +251,7 @@ class ChatStore {
     this.stopDeviceWatch = null;
     this.stopResumeWatch?.();
     this.stopResumeWatch = null;
+    stopDrafts();
     forgetLoadedDevice();
     this.socket?.removeAllListeners();
     this.socket?.disconnect();
@@ -575,7 +590,10 @@ class ChatStore {
       for (const id of ids) {
         const list = messages[id];
         if (!list?.some((m) => m.id === messageId)) continue;
-        messages[id] = list.filter((m) => m.id !== messageId);
+        // Replies to it stay replies, to a deleted message (Flock Issues: they went on showing its words).
+        messages[id] = list
+          .filter((m) => m.id !== messageId)
+          .map((m) => (m.replyTo?.id === messageId ? { ...m, replyTo: { id: messageId, body: '', senderId: '', senderName: '', deleted: true } } : m));
         removedConversation = id;
         break;
       }
@@ -997,11 +1015,11 @@ function mergeLatest(list: Message[], latest: Message[], known: Set<string>): Me
   for (const m of list) {
     const f = fresh.get(m.id);
     if (f) {
-      if (m.body === f.body && sameReactions(m.reactions, f.reactions) && m.editedAt === f.editedAt && m.pinnedAt === f.pinnedAt) {
+      if (m.body === f.body && sameReactions(m.reactions, f.reactions) && m.editedAt === f.editedAt && m.pinnedAt === f.pinnedAt && !!m.replyTo?.deleted === !!f.replyTo?.deleted) {
         kept.push(m);
       } else {
         changed = true;
-        kept.push({ ...m, body: f.body, reactions: f.reactions, editedAt: f.editedAt, pinnedAt: f.pinnedAt });
+        kept.push({ ...m, body: f.body, reactions: f.reactions, editedAt: f.editedAt, pinnedAt: f.pinnedAt, replyTo: f.replyTo?.deleted ? f.replyTo : m.replyTo });
       }
     } else if (m.pending || m.failed || m.createdAt < oldest || !known.has(m.id)) {
       kept.push(m);

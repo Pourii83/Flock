@@ -14,11 +14,11 @@ const SIDE = 96;
  * phone's tab bar) sinks into a soft shade, so the bar stands out from it (Flock Issues). `reach` is how
  * far that goes from the edge: to the middle of the bar at its usual height, so nothing shows past it
  * and a reply or several lines don't stretch it. By night it is the page's own colour, not black: black
- * over a page that is nearly black has only a handful of tones, and showed as steps. It only
- * darkens, without a blur: what passes behind stays sharp (Flock Issues).
+ * over a page that is nearly black has only a handful of tones, and showed as steps. By
+ * day it is white, as the bars are (Flock Issues). No blur: what passes behind stays sharp (Flock Issues).
  */
 export function EdgeShade({ edge, reach: height, sides = false }: { edge: 'top' | 'bottom'; reach: number; sides?: boolean }) {
-  const [tone, depth] = getThemeMode() === 'dark' ? [clear(colors.base), 0.88] : ['rgba(0, 0, 0, 0)', 0.26];
+  const [tone, depth] = getThemeMode() === 'dark' ? [clear(colors.base), 0.88] : ['rgba(255, 255, 255, 0)', 0.88];
   const stops = STEPS.map((k) => tone.replace(/[^,]+\)$/, ` ${(depth * k).toFixed(3)})`)) as [string, string, ...string[]];
   if (Platform.OS === 'web') {
     const away = edge === 'top' ? 'to bottom' : 'to top';

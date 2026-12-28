@@ -624,6 +624,10 @@ export function createRealtime(httpServer, corsOrigin) {
     notifyMark(userId, key, value) {
       io.to(userRoom(userId)).emit('mark', { key, value });
     },
+    /** My unsent text in a chat changed on one device (`from`): the others follow. */
+    notifyDraft(userId, draft) {
+      io.to(userRoom(userId)).emit('draft', draft);
+    },
     async notifyConversation(conversationId) {
       const ids = await repo.memberIds(conversationId);
       // A few at a time: each view takes several queries, and a big group must not fill the

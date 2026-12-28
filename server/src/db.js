@@ -284,11 +284,29 @@ const SESSIONS = `
   CREATE INDEX IF NOT EXISTS sessions_user ON sessions (user_id);
 `;
 
+// A reply keeps pointing at a message that was deleted, so it can say so. (The reference emptied itself
+// on deletion, and the reply looked like an ordinary message.)
+const REPLIES_OUTLIVE = 'ALTER TABLE messages DROP CONSTRAINT IF EXISTS messages_reply_to_id_fkey';
+
+// Unsent text, shared by all of a user's devices. Secret chats' texts never come here.
+const DRAFTS = `
+  CREATE TABLE IF NOT EXISTS drafts (
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    started_at BIGINT NOT NULL,
+    PRIMARY KEY (user_id, conversation_id)
+  );
+  CREATE INDEX IF NOT EXISTS drafts_conversation ON drafts (conversation_id);
+`;
+
 const MIGRATIONS = [
   { version: 1, name: 'base schema', sql: BASE_SCHEMA },
   { version: 2, name: 'data cleanups', sql: BACKFILLS },
   { version: 3, name: 'search indexes', up: searchIndexes },
   { version: 4, name: 'signed-in devices', sql: SESSIONS },
+  { version: 5, name: 'replies to deleted messages', sql: REPLIES_OUTLIVE },
+  { version: 6, name: 'drafts', sql: DRAFTS },
 ];
 
 export async function migrate() {

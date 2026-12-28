@@ -17,6 +17,7 @@ import { VoicePlayer } from '../voice-player';
 import { getQuickReaction, useAutoDownloadPhotos, useAutoDownloadVideos } from '@/lib/chat-prefs';
 import { useSealedUrl } from '@/lib/sealed-files';
 import { api } from '@/lib/api';
+import { bigEmojis } from '@/lib/big-emoji';
 import { replyText } from '@/lib/system-message';
 import type { Attachment, Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
@@ -204,7 +205,11 @@ export function Bubble({
   const telegram = skin.chrome === 'flat';
   const r = skin.bubble;
   // The quoted part of the replied-to message, or the whole of it as one readable line.
-  const replyLine = m.replyTo ? (m.replyTo.quote ?? replyText(m.replyTo)) : '';
+  const gone = !!m.replyTo?.deleted;
+  const replyLine = !m.replyTo ? '' : gone ? t('Deleted message') : (m.replyTo.quote ?? replyText(m.replyTo));
+  // One to three emojis alone: large, with no bubble around them (Flock Issues).
+  const big = m.kind === 'text' && !m.replyTo && !m.forwardedFrom && !m.failed ? bigEmojis(m.body) : 0;
+  const bigSize = [0, 64, 50, 42][big]!;
   // A photo or video fills its bubble: only the bubble's thin edge shows around it (no padding).
   const framedMedia =
     m.kind === 'file' && !!m.attachment && !m.attachment.expired && !!m.attachment.url && /^(image|video)\//.test(m.attachment.mimeType);
@@ -373,7 +378,8 @@ export function Bubble({
   // Time, pin, edited mark and ticks. Flock draws them under the bubble; a theme can put them inside
   // it, on the bubble's bottom end (Telegram), where its own text and tick colors are readable.
   const photoTime = framedMedia && m.attachment?.mimeType.startsWith('image/') && (!m.body.trim() || m.body.trim() === m.attachment.name.trim()) && !m.reactions?.some((r) => r.userIds.length) && !m.failed;
-  const metaColor = photoTime ? '#fff' : skin.metaInBubble ? (mine ? colors.amberSoftMuted : colors.textMuted) : colors.textMuted;
+  const metaPill = !!big && skin.metaInBubble; // on the wallpaper itself: its own dark pill, as on photos
+  const metaColor = photoTime || metaPill ? '#fff' : skin.metaInBubble ? (mine ? colors.amberSoftMuted : colors.textMuted) : colors.textMuted;
   const meta = (
     <>
       {isPinned && <PushPin size={11} color={metaColor} />}
@@ -389,7 +395,7 @@ export function Bubble({
     </>
   );
   // Telegram: the last bubble of a run grows a tail at its bottom corner toward the sender (including media bubbles).
-  const tail = skin.tail && last;
+  const tail = skin.tail && last && !big;
   const swipeHintOpacity = swipeX.interpolate({ inputRange: [-44, -12, 0], outputRange: [1, 0.35, 0], extrapolate: 'clamp' });
   const hasAvatarCol = !mine && !tgDirect;
 
@@ -493,12 +499,12 @@ export function Bubble({
               {...(web && menuable && !selectionMode ? ({ onContextMenu: openAtPointer } as object) : {})}
               style={[
                 {
-                  backgroundColor: bubbleBg,
+                  backgroundColor: big ? 'transparent' : bubbleBg,
                   // Liquid Glass: a bubble is a small pane of glass (rim and sheen, no blur: bubbles are many).
-                  ...(framedMedia ? {} : material(mine ? 'pearl' : 'bubble')),
+                  ...(framedMedia || big ? {} : material(mine ? 'pearl' : 'bubble')),
                   // The border is always there (transparent when idle) so highlighting it doesn't shift the bubble.
-                  paddingHorizontal: framedMedia ? 0 : telegram ? 12 : 16,
-                  paddingVertical: framedMedia ? 0 : telegram ? 7 : 11,
+                  paddingHorizontal: framedMedia ? 0 : big ? 2 : telegram ? 12 : 16,
+                  paddingVertical: framedMedia || big ? 0 : telegram ? 7 : 11,
                   borderRadius: r,
                   ...cornerRadii(corners),
                   opacity: m.pending ? 0.75 : 1,
@@ -507,8 +513,8 @@ export function Bubble({
                   // recolors the edge, so the bubble never shifts. Telegram's bubbles have no edge: a
                   // soft shadow lifts them off the wallpaper instead, as its client draws them.
                   borderWidth: telegram ? 0 : 1.5,
-                  borderColor: menuOpen ? colors.amber : mine || telegram ? 'transparent' : colors.border,
-                  ...(telegram ? { shadowColor: '#000000', shadowOpacity: 0.12, shadowRadius: 1.5, shadowOffset: { width: 0, height: 1 } } : null),
+                  borderColor: menuOpen ? colors.amber : mine || telegram || big ? 'transparent' : colors.border,
+                  ...(telegram && !big ? { shadowColor: '#000000', shadowOpacity: 0.12, shadowRadius: 1.5, shadowOffset: { width: 0, height: 1 } } : null),
                   ...(telegram && menuOpen ? { borderWidth: 0 } : null),
                 },
                 web && (hovered || menuOpen) && ({ filter: 'brightness(1.06)' } as object),
@@ -516,9 +522,9 @@ export function Bubble({
               {m.replyTo && (
                 // Tapping the quote scrolls to the original message and highlights it (like Telegram).
                 <Pressable
-                  onPress={selectionMode ? onToggleSelect : () => m.replyTo && onJumpTo(m.replyTo.id, m.replyTo.quote)}
+                  onPress={selectionMode ? onToggleSelect : gone ? undefined : () => m.replyTo && onJumpTo(m.replyTo.id, m.replyTo.quote)}
                   accessibilityRole="button"
-                  accessibilityLabel={t('Go to the original message')}
+                  accessibilityLabel={gone ? t('Deleted message') : t('Go to the original message')}
                   style={({ hovered }: any) => ({
                     flexDirection: 'row',
                     gap: 10,
@@ -533,11 +539,13 @@ export function Bubble({
                   <View style={{ width: 3, borderRadius: 2, backgroundColor: colors.amber }} />
                   <ReplyThumb attachment={m.replyTo.attachment} />
                   <View style={{ flexShrink: 1 }}>
-                    <T variant="label" color={mine ? colors.amberSoftInk : colors.amberText}>
-                      {m.replyTo.senderName}
-                    </T>
+                    {!gone && (
+                      <T variant="label" color={mine ? colors.amberSoftInk : colors.amberText}>
+                        {m.replyTo.senderName}
+                      </T>
+                    )}
                     <T variant="body" color={mine ? colors.onAmberSoft : colors.textMuted} numberOfLines={2} {...({ dataSet: contentDirection(replyLine).dataSet } as object)} style={[{ fontStyle: 'italic' }, contentDirection(replyLine).style]}>
-                      {m.replyTo.quote ? `“${replyLine}”` : replyLine}
+                      {m.replyTo.quote && !gone ? `“${replyLine}”` : replyLine}
                     </T>
                   </View>
                 </Pressable>
@@ -554,6 +562,10 @@ export function Bubble({
                 <AttachmentCard message={m} mine={mine} framed={framedMedia} corners={mediaCorners} />
               ) : m.kind === 'call_invite' ? (
                 <CallInviteCard message={m} mine={mine} />
+              ) : big ? (
+                <T selectable={desktop} style={{ fontSize: bigSize, lineHeight: Math.round(bigSize * 1.2) }}>
+                  {m.body.trim()}
+                </T>
               ) : (
                 <LinkedText
                   variant="bodyLg"
@@ -572,7 +584,7 @@ export function Bubble({
               {!conversation.secret && m.kind === 'text' && !m.pending && m.body.includes('https://') && <GLinkPreview body={m.body} ink={fg} />}
               {skin.metaInBubble && !photoTime && (
                 <View style={framedMedia ? { paddingHorizontal: 10, paddingTop: 4, paddingBottom: 7 } : undefined}>
-                  <ReactionChips message={m} mine={mine} meId={meId} insideBubble />
+                  <ReactionChips message={m} mine={mine} meId={meId} insideBubble={!big} />
                 </View>
               )}
               {/* Telegram keeps the time and ticks inside the bubble, on its bottom end. */}
@@ -585,6 +597,7 @@ export function Bubble({
                     gap: 4,
                     marginBottom: framedMedia ? 0 : -2,
                     ...(framedMedia ? { paddingHorizontal: 10, paddingTop: 2, paddingBottom: 7 } : null),
+                    ...(metaPill ? { marginTop: 2, marginBottom: 0, backgroundColor: 'rgba(0,0,0,0.45)', borderRadius: 16, paddingHorizontal: 8, paddingVertical: 3 } : null),
                   }}>
                   {meta}
                 </View>

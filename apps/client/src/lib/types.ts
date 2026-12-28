@@ -82,6 +82,8 @@ export type Message = {
     senderId: string;
     senderName: string;
     attachment?: { name: string; mimeType: string; url: string | null };
+    /** The quoted message was deleted: the reply stays a reply and says so. */
+    deleted?: boolean;
   } | null;
   /** Set on copies made into Saved Messages: the original sender's name. */
   forwardedFrom?: string | null;

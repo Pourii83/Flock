@@ -222,7 +222,9 @@ function Spoiler({ children, color }: { children: ReactNode; color?: string }) {
     return (
       <Text
         onPress={open ? undefined : () => setOpen(true)}
-        accessibilityRole={open ? undefined : 'button'}
+        // Not 'button': that draws a <button>, whose letters don't count for the line's direction, so a line
+        // with only a Persian spoiler sat on the left until it was opened (Flock Issues).
+        accessibilityRole={open ? undefined : 'link'}
         accessibilityLabel={open ? undefined : t('Show hidden text')}
         {...({ dataSet: { spoiler: `${open ? 'open-' : ''}${isLight(color) ? 'light' : 'dark'}` } } as object)}>
         {children}

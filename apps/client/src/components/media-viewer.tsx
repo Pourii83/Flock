@@ -33,6 +33,15 @@ const MAX_ZOOM = 4;
 const STRETCH = 5;
 type Place = { z: number; x: number; y: number };
 const clock = () => Date.now();
+/** Double tap: how far it zooms in, and how close together (ms, px) the two taps are. */
+const TAP_ZOOM = 2.5;
+const TAP_GAP = 300;
+const TAP_REACH = 40;
+/** A thrown picture slides on and slows down by itself, like Telegram's (Flock Issues): this is how slowly (ms). */
+const GLIDE = 325;
+const glide = (k: number) => (1 - Math.exp(-6 * k)) / (1 - Math.exp(-6));
+const EDGE_SPRING = { stiffness: 120, damping: 21, mass: 1 };
+const clamp = (v: number, max: number) => Math.max(-max, Math.min(max, v));
 const HOME: Place = { z: 1, x: 0, y: 0 };
 /** A finger turns the pages here, so the arrow buttons (which cover the picture) are left out. */
 const byTouch = () => Platform.OS !== 'web' || (typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches);
@@ -177,14 +186,20 @@ export function MediaViewer({
   const zoom = zoomState.url === activeUrl ? zoomState.value : 1;
   const dragRef = useRef<{ x: number; y: number; from: Place } | null>(null);
   // Before the first frame of a newly opened picture: its own page, unzoomed and in place.
+  const opened = !!media;
   useLayoutEffect(() => {
+    // Not as it closes: its last frames are still on screen, and a picture pulled down (with the dark behind
+    // it faded out) came back for a blink (Flock Issues).
+    if (!opened) return;
     place.current = HOME;
     move.at.setValue(initialIndex);
     move.z.setValue(1);
     move.x.setValue(0);
     move.y.setValue(0);
     move.drop.setValue(0);
-  }, [navKey, initialIndex, move]);
+  }, [opened, navKey, initialIndex, move]);
+  // Pulled down and faded out already: the window's own fade would only show the empty bars once more.
+  const [pulledAway, setPulledAway] = useState(false);
 
   // Text / Markdown preview content.
   const isText = isPreviewableText(active);
@@ -286,13 +301,35 @@ export function MediaViewer({
   const isImage = !!active && !isVideo && !isText;
 
   const boxOf = (url: string) => (sizes[url] ? fit(sizes[url]!.width, sizes[url]!.height) : null);
+  /** How far a picture zoomed `z` times can move before its edge comes inside the screen's. */
+  const room = (z: number) => {
+    const size = boxOf(activeUrl);
+    if (!size || z <= 1) return { x: 0, y: 0 };
+    return { x: Math.max(0, (size.width * z - width) / 2), y: Math.max(0, (size.height * z - maxH) / 2) };
+  };
   /** Keeps a zoomed picture's edges from being dragged past the screen's. */
   const inside = (p: Place): Place => {
-    const size = boxOf(activeUrl);
-    if (!size || p.z <= 1) return { ...HOME, z: p.z };
-    const mx = Math.max(0, (size.width * p.z - width) / 2);
-    const my = Math.max(0, (size.height * p.z - maxH) / 2);
-    return { z: p.z, x: Math.max(-mx, Math.min(mx, p.x)), y: Math.max(-my, Math.min(my, p.y)) };
+    const max = room(p.z);
+    return { z: p.z, x: clamp(p.x, max.x), y: clamp(p.y, max.y) };
+  };
+  /** Under a finger it goes on past the edge, but only gives a little. */
+  const stretched = (p: Place): Place => {
+    const at = inside(p);
+    return { z: p.z, x: at.x + (p.x - at.x) * 0.35, y: at.y + (p.y - at.y) * 0.35 };
+  };
+  /** Let go: it slides on with the finger's speed (px/ms), and an edge catches it softly. */
+  const throwTo = (vx: number, vy: number) => {
+    const from = place.current;
+    const max = room(from.z);
+    const next = { ...from };
+    ([['x', vx], ['y', vy]] as const).forEach(([k, v]) => {
+      const to = from[k] + v * GLIDE;
+      next[k] = clamp(to, max[k]);
+      if (next[k] === from[k]) return;
+      if (next[k] === to) Animated.timing(move[k], { toValue: to, duration: GLIDE * 6, easing: glide, useNativeDriver: false }).start();
+      else Animated.spring(move[k], { toValue: next[k], velocity: v * 1000, ...EDGE_SPRING, useNativeDriver: false }).start();
+    });
+    place.current = next;
   };
   const put = (p: Place, smooth = false) => {
     place.current = p;
@@ -348,6 +385,8 @@ export function MediaViewer({
     y: number;
     gap: number;
     from: Place;
+    /** Where it was on its way to when the finger came down. */
+    aim: Place;
     at: number;
     lastX: number;
     lastY: number;
@@ -357,6 +396,7 @@ export function MediaViewer({
   } | null>(null);
   // A finger that moved is not a tap on what lies under it (the backdrop closes the viewer).
   const moved = useRef(false);
+  const lastTap = useRef<{ x: number; y: number; time: number } | null>(null);
   const touchPoint = (e: GestureResponderEvent) => {
     const list = Array.from((e.nativeEvent.touches ?? []) as ArrayLike<{ pageX: number; pageY: number }>);
     const [a, b] = list;
@@ -375,10 +415,15 @@ export function MediaViewer({
     if (old && (old.mode === 'turn' || old.mode === 'close')) return;
     let at = index;
     move.at.stopAnimation((v) => (at = v));
+    // Caught while it still moves: it stays under the finger, where it is.
+    const aim = place.current;
+    const now = { ...aim };
+    (['z', 'x', 'y'] as const).forEach((k) => move[k].stopAnimation((v) => (now[k] = v)));
+    place.current = now;
     // The lower half of a video belongs to its own controls.
     const mode = p.n === 2 ? (isImage ? 'pinch' : 'none') : isVideo && p.y > stageY ? 'none' : 'wait';
     if (p.n === 2) moved.current = true;
-    hand.current = { mode, x: p.x, y: p.y, gap: p.gap, from: place.current, at, lastX: p.x, lastY: p.y, time: clock(), vx: 0, vy: 0 };
+    hand.current = { mode, x: p.x, y: p.y, gap: p.gap, from: now, aim: old?.aim ?? aim, at, lastX: p.x, lastY: p.y, time: clock(), vx: 0, vy: 0 };
   };
   const drag = (e: GestureResponderEvent) => {
     const h = hand.current;
@@ -409,7 +454,7 @@ export function MediaViewer({
       // What was between the fingers stays between them.
       const grow = z / h.from.z;
       put({ z, x: p.x - width / 2 - (h.x - width / 2 - h.from.x) * grow, y: p.y - stageY - (h.y - stageY - h.from.y) * grow });
-    } else if (h.mode === 'pan') put(inside({ z: h.from.z, x: h.from.x + dx, y: h.from.y + dy }));
+    } else if (h.mode === 'pan') put(stretched({ z: h.from.z, x: h.from.x + dx, y: h.from.y + dy }));
     else if (h.mode === 'turn') {
       const to = h.at - (dx / width) * side;
       const last = items.length - 1;
@@ -423,7 +468,7 @@ export function MediaViewer({
     const p = touchPoint(e);
     if (p) {
       // One finger of the two left: it goes on moving the picture from where it is.
-      if (h.mode === 'pinch') hand.current = { ...h, mode: 'pan', x: p.x, y: p.y, from: place.current };
+      if (h.mode === 'pinch') hand.current = { ...h, mode: 'pan', x: p.x, y: p.y, from: place.current, lastX: p.x, lastY: p.y, time: clock(), vx: 0, vy: 0 };
       return;
     }
     hand.current = null;
@@ -438,7 +483,11 @@ export function MediaViewer({
     }
     if (h.mode === 'close') {
       if (h.lastY - h.y > 110 || vy > 0.6) {
-        Animated.timing(move.drop, { toValue: height, duration: 180, easing: Easing.in(Easing.quad), useNativeDriver: false }).start(() => onCloseRef.current());
+        Animated.timing(move.drop, { toValue: height, duration: 180, easing: Easing.in(Easing.quad), useNativeDriver: false }).start(() => {
+          setPulledAway(true);
+          onCloseRef.current();
+          setTimeout(() => setPulledAway(false), 400);
+        });
       } else Animated.spring(move.drop, { toValue: 0, ...SLIDE_SPRING, useNativeDriver: false }).start();
       return;
     }
@@ -446,9 +495,31 @@ export function MediaViewer({
     const now = place.current;
     if ((h.mode === 'pinch' || h.mode === 'pan') && isImage) {
       const z = now.z < 1.05 ? 1 : Math.min(MAX_ZOOM, now.z);
-      put(inside({ z, x: (now.x * z) / now.z, y: (now.y * z) / now.z }), true);
-      setZoomState({ url: activeUrl, value: z });
+      if (h.mode === 'pan' && z === now.z) throwTo(vx, vy);
+      else put(inside({ z, x: (now.x * z) / now.z, y: (now.y * z) / now.z }), true);
+      if (z !== zoom) setZoomState({ url: activeUrl, value: z });
+      return;
     }
+    if (h.mode !== 'wait' || !isImage) return;
+    // A tap. The second of two zooms in on what was tapped, or back out (Flock Issues).
+    const box = boxOf(activeUrl);
+    const onPicture = !!box && h.y > insets.top + BAR && Math.abs(h.x - width / 2 - now.x) <= (box.width * now.z) / 2 && Math.abs(h.y - stageY - now.y) <= (box.height * now.z) / 2;
+    const before = lastTap.current;
+    const time = clock();
+    lastTap.current = onPicture && byTouch() ? { x: h.x, y: h.y, time } : null;
+    if (lastTap.current && before && time - before.time < TAP_GAP && Math.hypot(h.x - before.x, h.y - before.y) < TAP_REACH) {
+      lastTap.current = null;
+      const z = h.aim.z > 1.01 ? 1 : TAP_ZOOM;
+      const grow = z / now.z;
+      const px = h.x - width / 2;
+      const py = h.y - stageY;
+      put(z === 1 ? HOME : inside({ z, x: px - (px - now.x) * grow, y: py - (py - now.y) * grow }), true);
+      setZoomState({ url: activeUrl, value: z });
+      return;
+    }
+    // One tap stops a sliding picture; one caught in the middle of zooming goes on to where it was going.
+    const rest = Math.abs(now.z - h.aim.z) > 0.001 ? h.aim : inside(now);
+    if (rest.x !== now.x || rest.y !== now.y || rest.z !== now.z) put(rest, true);
   };
   const touch = { onTouchStart: begin, onTouchMove: drag, onTouchEnd: release, onTouchCancel: release };
 
@@ -494,7 +565,7 @@ export function MediaViewer({
   const pillStyle = viewerPill();
 
   return (
-    <Modal visible={!!active} transparent animationType="fade" onRequestClose={onClose} statusBarTranslucent>
+    <Modal visible={!!active} transparent animationType={pulledAway ? 'none' : 'fade'} onRequestClose={onClose} statusBarTranslucent>
       <View
         {...(Platform.OS === 'web' ? ({ onContextMenu } as object) : {})}
         {...touch}

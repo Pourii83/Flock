@@ -1,6 +1,7 @@
 import type { DocumentPickerAsset } from 'expo-document-picker';
 
 import { getApiUrl } from './config';
+import type { ServerDraft } from './drafts';
 import type { ActiveCall, CallLog, Conversation, Message, PublicRoom, Reaction, Room, User } from './types';
 import { t } from '@/lib/i18n';
 
@@ -359,6 +360,9 @@ export const api = {
     request<{ ok: true }>('POST', '/push/subscribe', { subscription, preview, lang }),
   pushUnsubscribe: (endpoint: string) => request<{ ok: true }>('DELETE', '/push/subscribe', { endpoint }),
   marks: () => request<Record<string, number>>('GET', '/me/marks'),
+  drafts: () => request<ServerDraft[]>('GET', '/me/drafts'),
+  /** `from`: this app's own mark, so it knows the echo of its own change. Empty text removes the draft. */
+  saveDraft: (id: string, text: string, from: string) => request<ServerDraft>('PUT', `/conversations/${id}/draft`, { text, from }),
   setMark: (key: string, value: number) => request<{ key: string; value: number }>('PUT', `/me/marks/${encodeURIComponent(key)}`, { value }),
   markRead: (id: string) => request<{ readAt: number }>('POST', `/conversations/${id}/read`),
   calls: () => request<CallLog[]>('GET', '/calls'),
