@@ -353,7 +353,7 @@ export const api = {
     request<{ seen: { userId: string; at: number | null }[]; reactions: { userId: string; emoji: string; at: number }[] }>('GET', `/messages/${messageId}/info`),
   pushKey: () => request<{ publicKey: string; fcm?: FirebaseClientConfig | null }>('GET', '/push/key'),
   /** Android: registers this device for notifications ('direct' returns the device's stream key). */
-  pushDeviceRegister: (body: { provider: 'fcm'; token: string; preview: boolean; lang: string } | { provider: 'direct'; key?: string; preview: boolean; lang: string }) =>
+  pushDeviceRegister: (body: { provider: 'fcm'; token: string; preview: boolean; lang: string; rings: boolean } | { provider: 'direct'; key?: string; preview: boolean; lang: string; rings: boolean }) =>
     request<{ key?: string }>('POST', '/push/devices', body),
   pushDeviceRemove: (body: { provider: 'fcm'; token: string } | { provider: 'direct'; key: string }) => request<{ ok: true }>('DELETE', '/push/devices', body),
   pushSubscribe: (subscription: PushSubscriptionJSON, preview: boolean, lang: string) =>

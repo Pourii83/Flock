@@ -257,10 +257,10 @@ async function syncAndroidOnce() {
       } catch (error) {
         throw new Error(fcmError(error));
       }
-      await api.pushDeviceRegister({ provider: 'fcm', token, preview: settings.preview, lang });
+      await api.pushDeviceRegister({ provider: 'fcm', token, preview: settings.preview, lang, rings: true });
       native.setItem(FCM_TOKEN, token);
     } else if (want === 'direct') {
-      const result = await api.pushDeviceRegister({ provider: 'direct', key: native.getItem(DIRECT_KEY) ?? undefined, preview: settings.preview, lang });
+      const result = await api.pushDeviceRegister({ provider: 'direct', key: native.getItem(DIRECT_KEY) ?? undefined, preview: settings.preview, lang, rings: true });
       if (!result.key) throw new Error(t('The server didn’t accept this phone. Try again later.'));
       key = result.key;
       native.setItem(DIRECT_KEY, key);
@@ -287,6 +287,27 @@ export function useAndroidPushStatus(): PushStatus | null {
 
 /** Android: opens the system screen that lets Flock run in the background without limits. */
 export const openBatterySettings = () => native?.openBatterySettings() ?? false;
+
+/** Android 14+: opens the switch that lets calls cover the lock screen. */
+export const openFullScreenSettings = () => native?.openFullScreenSettings() ?? false;
+
+// ---------- Android: a call while Flock isn't on screen ----------
+
+/** Rings with the phone's ringtone and call screen; false where the app has to ring by itself. */
+export const ringOnPhone = (call: { callId: string; title: string; video: boolean }) =>
+  native?.ringCall(JSON.stringify({ ...call, body: call.video ? t('Incoming video call') : t('Incoming call') })) ?? false;
+
+/** The call is over (or answered here), or the app itself rings for it from now on (`over` false). */
+export const stopPhoneRing = (callId: string, over = true) => native?.stopRinging(callId, over);
+
+/** The call answered on the phone's call screen just now (once), for the app to join. */
+export const takeAnsweredCall = () => native?.takeAnswer() ?? null;
+
+/** The call was declined on the phone's call screen or its notification. */
+export function onPhoneDecline(listener: (callId: string) => void) {
+  const sub = native?.addListener('onCallDeclined', (e) => listener(e.callId));
+  return () => sub?.remove();
+}
 
 /** Signing out: this device stops receiving that account's notifications. */
 export async function dropPush({ tellServer = true }: { tellServer?: boolean } = {}) {

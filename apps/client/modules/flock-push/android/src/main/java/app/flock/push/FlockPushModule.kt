@@ -1,8 +1,10 @@
 package app.flock.push
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
 import android.provider.Settings
 import com.google.android.gms.common.ConnectionResult
@@ -12,6 +14,7 @@ import com.google.firebase.messaging.FirebaseMessaging
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import org.json.JSONObject
 
 /**
  * Android notifications while Flock is closed, in one of two ways the user picks in Settings:
@@ -20,6 +23,15 @@ import expo.modules.kotlin.modules.ModuleDefinition
  * server and hands the result here; the background parts read it from PushPrefs.
  */
 class FlockPushModule : Module() {
+  companion object {
+    @Volatile private var live: FlockPushModule? = null
+
+    /** Tells the running app (if any) that its call was declined outside of it. */
+    fun callDeclined(callId: String) {
+      live?.let { runCatching { it.sendEvent("onCallDeclined", mapOf("callId" to callId)) } }
+    }
+  }
+
   private val context: Context
     get() = requireNotNull(appContext.reactContext) { "No React context" }
 
@@ -31,8 +43,21 @@ class FlockPushModule : Module() {
     return power.isIgnoringBatteryOptimizations(context.packageName)
   }
 
+  /** Android 14+ lets people (and the Play Store) switch off screens over the lock screen. */
+  private fun fullScreenCalls(): Boolean {
+    if (Build.VERSION.SDK_INT < 34) return true
+    return context.getSystemService(NotificationManager::class.java)?.canUseFullScreenIntent() ?: true
+  }
+
+  private fun open(vararg intents: Intent): Boolean =
+    intents.any { runCatching { context.startActivity(it.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess }
+
   override fun definition() = ModuleDefinition {
     Name("FlockPush")
+    Events("onCallDeclined")
+
+    OnCreate { live = this@FlockPushModule }
+    OnDestroy { if (live === this@FlockPushModule) live = null }
 
     // Small values the JS side keeps on the device (its notification settings).
     Function("getItem") { key: String -> PushPrefs.of(context).getString("js.$key", null) }
@@ -68,6 +93,7 @@ class FlockPushModule : Module() {
         "since" to prefs.getLong(PushPrefs.STATE_AT, 0L).toDouble(),
         "playServices" to playServices(),
         "batteryUnrestricted" to batteryUnrestricted(),
+        "fullScreenCalls" to fullScreenCalls(),
       )
     }
 
@@ -93,13 +119,29 @@ class FlockPushModule : Module() {
 
     /** Asks Android to let Flock run in the background without battery limits (direct connection). */
     Function("openBatterySettings") {
-      val direct = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}"))
-      val list = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-      for (intent in listOf(direct, list)) {
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        if (runCatching { context.startActivity(intent) }.isSuccess) return@Function true
-      }
-      false
+      open(
+        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${context.packageName}")),
+        Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS),
+      )
     }
+
+    /** Android 14+: the switch that lets calls cover the lock screen. */
+    Function("openFullScreenSettings") {
+      Build.VERSION.SDK_INT >= 34 &&
+        open(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:${context.packageName}")))
+    }
+
+    /** Rings for a call the app heard of while it isn't on screen; false when notifications are off. */
+    Function("ringCall") { json: String ->
+      runCatching { JSONObject(json) }.getOrNull()?.let { CallRing.start(context, it) } ?: false
+    }
+
+    /** The call stopped ringing (over = true), or the app rings for it from here on. */
+    Function("stopRinging") { callId: String, over: Boolean ->
+      if (over) CallRing.end(context, callId) else CallRing.handOver(context, callId)
+    }
+
+    /** The call answered on the native screen just now, once. */
+    Function("takeAnswer") { PushPrefs.takeAnswer(context) }
   }
 }

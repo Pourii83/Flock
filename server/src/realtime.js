@@ -3,7 +3,8 @@ import { sessionLeft, tokenHash, verifyGuestToken, verifySession } from './auth.
 import { allow, callsPerUser, SLOW_DOWN } from './ratelimit.js';
 import * as presence from './presence.js';
 import * as repo from './repo.js';
-import { pushCall, pushMessage } from './push.js';
+import { randomBytes } from 'node:crypto';
+import { pushCall, pushCallEnd, pushMessage } from './push.js';
 
 const RING_TIMEOUT_MS = 35_000;
 /**
@@ -103,11 +104,26 @@ export function createRealtime(httpServer, corsOrigin) {
     }
   }
 
+  /** It stopped ringing for these people: their phones go quiet (the open apps hear it on the socket). */
+  function ringOver(callId, c, userIds) {
+    for (const uid of userIds) c.ringing?.delete(uid);
+    pushCallEnd({ callId, userIds }).catch((error) => console.warn('[flock] push', error?.message ?? error));
+  }
+
+  async function declineCall(callId, userId) {
+    const c = live.get(callId);
+    if (!c || c.roomId) return;
+    ringOver(callId, c, [userId]);
+    io.to(userRoom(userId)).emit('call:ring-stop', { callId }); // my other devices stop ringing too
+    if (!c.isGroup || (c.ringing.size === 0 && c.participants.size <= 1)) await finishCall(callId, 'declined', userId);
+  }
+
   async function finishCall(callId, status, actorId) {
     const c = live.get(callId);
     if (!c) return;
     live.delete(callId);
     clearTimeout(c.timer);
+    ringOver(callId, c, [...(c.ringing ?? [])]);
     const row = await repo.getCall(callId);
     if (!row || (row.status !== 'ringing' && row.status !== 'active')) return;
     const finalStatus = row.status === 'active' ? 'completed' : status;
@@ -288,6 +304,7 @@ export function createRealtime(httpServer, corsOrigin) {
           participants: new Map([[me, socket.id]]),
           invited: new Set(),
           ringing: new Set(others),
+          declineKeys: new Map(others.map((id) => [id, randomBytes(24).toString('base64url')])),
           timer: null,
         };
         live.set(call.id, c);
@@ -296,28 +313,38 @@ export function createRealtime(httpServer, corsOrigin) {
           const cur = live.get(call.id);
           if (!cur) return;
           for (const uid of cur.ringing) io.to(userRoom(uid)).emit('call:ring-stop', { callId: call.id });
-          cur.ringing.clear();
+          ringOver(call.id, cur, [...cur.ringing]);
           if (cur.participants.size <= 1) finishCall(call.id, 'missed', null).catch(console.error);
         }, RING_TIMEOUT_MS);
-        await toMembers(
+        c.incoming = {
+          callId: call.id,
           conversationId,
-          'call:incoming',
-          {
-            callId: call.id,
-            conversationId,
-            video: !!video,
-            caller,
-            isGroup: c.isGroup,
-            title: c.isGroup ? conversation.name : caller.displayName,
-          },
-          me,
-        );
+          video: !!video,
+          caller,
+          isGroup: c.isGroup,
+          title: c.isGroup ? conversation.name : caller.displayName,
+        };
+        await toMembers(conversationId, 'call:incoming', c.incoming, me);
         await publishState(call.id, c);
-        pushCall({ callId: call.id, conversationId, userIds: others, callerName: caller.displayName, video: !!video, title: c.isGroup ? conversation.name : caller.displayName }).catch(
-          (error) => console.warn('[flock] push', error?.message ?? error),
-        );
+        pushCall({
+          callId: call.id,
+          conversationId,
+          userIds: others,
+          callerName: caller.displayName,
+          video: !!video,
+          title: c.incoming.title,
+          ringMs: RING_TIMEOUT_MS,
+          stillRinging: (userId) => c.ringing.has(userId),
+          declineKey: (userId) => c.declineKeys.get(userId),
+        }).catch((error) => console.warn('[flock] push', error?.message ?? error));
         return { callId: call.id };
       }),
+    );
+
+    // An app that opened (or came back online) while a call was already ringing for it.
+    socket.on(
+      'call:ringing',
+      member(async () => ({ call: [...live.values()].find((c) => c.incoming && c.ringing.has(me))?.incoming ?? null })),
     );
 
     // Invite non-members through a private conversation. Access exists only in this live call.
@@ -362,7 +389,7 @@ export function createRealtime(httpServer, corsOrigin) {
         // Already in it from another device: that device hangs up.
         const previous = c.participants.get(me);
         c.participants.set(me, socket.id);
-        c.ringing.delete(me);
+        ringOver(callId, c, [me]);
         const row = await repo.getCall(callId);
         if (row?.status === 'ringing') await repo.setCallStatus(callId, 'active');
         if (!c.isGroup) {
@@ -394,12 +421,7 @@ export function createRealtime(httpServer, corsOrigin) {
     socket.on(
       'call:decline',
       member(async ({ callId }) => {
-        const c = live.get(callId);
-        if (!c) return;
-        c.ringing.delete(me);
-        io.to(userRoom(me)).emit('call:ring-stop', { callId }); // my other devices stop ringing too
-        if (!c.isGroup) return finishCall(callId, 'declined', me);
-        if (c.ringing.size === 0 && c.participants.size <= 1) return finishCall(callId, 'declined', me);
+        await declineCall(callId, me);
       }),
     );
 
@@ -591,6 +613,14 @@ export function createRealtime(httpServer, corsOrigin) {
         if (!c.roomId && (await repo.isMember(c.conversationId, userId))) out.push(callState(callId, c));
       }
       return out;
+    },
+    /** Declines for the person a call's push went to; false when the key or the ringing is over. */
+    async declineWithKey(callId, key) {
+      const c = live.get(callId);
+      const userId = typeof key === 'string' && [...(c?.declineKeys ?? [])].find(([, k]) => k === key)?.[0];
+      if (!userId || !c.ringing.has(userId)) return false;
+      await declineCall(callId, userId);
+      return true;
     },
     async invitedCall(userId, callId) {
       const c = live.get(callId);

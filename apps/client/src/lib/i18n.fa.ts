@@ -303,6 +303,8 @@ export const fa: Record<string, string> = {
   'No connection, trying again': 'اتصال برقرار نیست؛ دوباره تلاش می‌کند',
   'Ready': 'آماده',
   'Android may pause Flock in the background to save battery, and messages then arrive late. Let Flock run without battery limits.': 'اندروید ممکن است برای صرفه‌جویی در باتری Flock را در پس‌زمینه متوقف کند و پیام‌ها دیر برسند. اجازه دهید Flock بدون محدودیت باتری اجرا شود.',
+  'Android doesn’t let calls cover the lock screen. Allow it, so calls to Flock look like phone calls.': 'اندروید اجازه نمی‌دهد تماس روی صفحه‌ی قفل بیاید. اجازه بدهید تا تماس‌های Flock مثل تماس تلفنی نشان داده شوند.',
+  'Incoming call': 'تماس ورودی',
   'Notifications are turned off for Flock. Turn them on in the phone’s settings.': 'اعلان‌های Flock خاموش است. آن را در تنظیمات گوشی روشن کنید.',
   'Open settings': 'باز کردن تنظیمات',
   'This phone doesn’t have Google Play services. Choose Direct connection instead.': 'این گوشی سرویس‌های گوگل‌پلی را ندارد. به‌جای آن «اتصال مستقیم» را انتخاب کنید.',

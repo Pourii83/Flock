@@ -187,6 +187,12 @@ export function createRouter(realtime) {
   // stream key (see push.registerDevice), not by a session, so it can't do anything else.
   r.get('/push/stream', (req, res, next) => push.openStream(req, res).catch(next));
 
+  // Declining from a phone whose app is closed: the call's push carried a key for just this.
+  r.post('/push/decline', async (req, res) => {
+    const { callId, key } = req.body ?? {};
+    res.json({ ok: await realtime.declineWithKey(String(callId ?? ''), key) });
+  });
+
   r.use(requireAuth);
 
   // An account made by the admin with "change password after first sign-in" can only read itself
@@ -972,7 +978,7 @@ export function createRouter(realtime) {
   r.post('/push/devices', async (req, res) => {
     try {
       const b = req.body ?? {};
-      res.json(await push.registerDevice(req.userId, { provider: b.provider, token: b.token, key: b.key, preview: b.preview !== false, lang: b.lang, session: tokenHash(req.token) }));
+      res.json(await push.registerDevice(req.userId, { provider: b.provider, token: b.token, key: b.key, preview: b.preview !== false, lang: b.lang, rings: b.rings === true, session: tokenHash(req.token) }));
     } catch (e) {
       res.status(400).json({ error: e.message });
     }

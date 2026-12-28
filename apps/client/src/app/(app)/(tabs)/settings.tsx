@@ -31,6 +31,7 @@ import {
   androidPush,
   notificationsSupported,
   openBatterySettings,
+  openFullScreenSettings,
   requestNotificationPermission,
   setNotifySetting,
   syncPush,
@@ -364,6 +365,15 @@ function AndroidDelivery() {
             {t('Android may pause Flock in the background to save battery, and messages then arrive late. Let Flock run without battery limits.')}
           </T>
           <Button title={t('Allow')} size="sm" onPress={() => void openBatterySettings()} />
+        </View>
+      )}
+      {settings.messages && mode !== 'off' && status && status.fullScreenCalls === false && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 8 }}>
+          <Icon name="phone-incoming" size={16} color={colors.amberText} />
+          <T variant="bodySm" color={colors.textMuted} style={{ flex: 1 }}>
+            {t('Android doesn’t let calls cover the lock screen. Allow it, so calls to Flock look like phone calls.')}
+          </T>
+          <Button title={t('Allow')} size="sm" onPress={() => void openFullScreenSettings()} />
         </View>
       )}
     </View>

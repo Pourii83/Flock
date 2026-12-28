@@ -52,6 +52,8 @@ export async function initPush() {
     -- The session that registered it: signing that device out from another one stops its notifications.
     ALTER TABLE push_subscriptions ADD COLUMN IF NOT EXISTS session_hash TEXT;
     ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS session_hash TEXT;
+    -- Apps that ring for calls themselves hear when a call is over; older ones would show that as a message.
+    ALTER TABLE push_devices ADD COLUMN IF NOT EXISTS rings BOOLEAN NOT NULL DEFAULT FALSE;
   `);
   try {
     fcm = loadFcm();
@@ -184,17 +186,30 @@ export async function pushMessage(message) {
   });
 }
 
-/** A call is ringing: the people it rings get a notification that opens the app. */
-export async function pushCall({ callId, conversationId, userIds, callerName, video, title }) {
+/**
+ * A call is ringing: the people it rings get a notification that opens the app. Android apps ring
+ * with it for `ringMs`, and can decline this one call with `declineKey(userId)` while Flock is closed.
+ */
+export async function pushCall({ callId, conversationId, userIds, callerName, video, title, ringMs, stillRinging, declineKey }) {
   if (!userIds?.length) return;
   const rows = [
     ...(await query('SELECT * FROM push_subscriptions WHERE user_id = ANY($1::uuid[])', [userIds])),
     ...(await query('SELECT * FROM push_devices WHERE user_id = ANY($1::uuid[])', [userIds])),
   ];
   await deliver(rows, (row) => {
+    // Answered or hung up while the devices were being looked up.
+    if (!stillRinging(row.user_id)) return null;
     const w = WORDS[row.lang] ?? WORDS.en;
-    return { kind: 'call', conversationId, callId, title: title || callerName, body: video ? w.videoCall : w.call, tag: `call-${callId}` };
+    const payload = { kind: 'call', conversationId, callId, title: title || callerName, body: video ? w.videoCall : w.call, tag: `call-${callId}` };
+    return row.rings ? { ...payload, video, ringMs, declineKey: declineKey(row.user_id) } : payload;
   });
+}
+
+/** The call no longer rings for these people (answered, declined, hung up): their phones go quiet. */
+export async function pushCallEnd({ callId, userIds }) {
+  if (!userIds?.length) return;
+  const rows = await query('SELECT * FROM push_devices WHERE rings AND user_id = ANY($1::uuid[])', [userIds]);
+  await deliver(rows, () => ({ kind: 'call-end', callId }));
 }
 
 // ---------- Android ----------
@@ -267,7 +282,7 @@ async function sendFcm(token, payload) {
     headers: { Authorization: `Bearer ${await fcmAccessToken()}`, 'Content-Type': 'application/json' },
     // Data only, high priority: the app draws the notification itself, as for the direct stream.
     body: JSON.stringify({
-      message: { token, data: { flock: JSON.stringify(payload) }, android: { priority: 'HIGH', ttl: payload.kind === 'call' ? '60s' : '3600s' } },
+      message: { token, data: { flock: JSON.stringify(payload) }, android: { priority: 'HIGH', ttl: payload.kind === 'call' || payload.kind === 'call-end' ? '35s' : '3600s' } },
     }),
     signal: AbortSignal.timeout(15_000),
   });
@@ -290,8 +305,10 @@ const directId = (key) => `direct:${createHash('sha256').update(key).digest('hex
 const KEY_RE = /^[A-Za-z0-9_-]{43}$/;
 
 function sendDirect(deviceId, payload) {
-  const entry = { id: String(++lastEventId), at: Date.now(), data: JSON.stringify(payload) };
-  const kept = (backlog.get(deviceId) ?? []).filter((e) => entry.at - e.at < BACKLOG_MS).slice(-19);
+  // A ring that comes late is for a call that is over.
+  const keep = payload.kind === 'call' || payload.kind === 'call-end' ? 35_000 : BACKLOG_MS;
+  const entry = { id: String(++lastEventId), at: Date.now(), keep, data: JSON.stringify(payload) };
+  const kept = (backlog.get(deviceId) ?? []).filter((e) => entry.at - e.at < e.keep).slice(-19);
   kept.push(entry);
   backlog.set(deviceId, kept);
   streams.get(deviceId)?.write(`id: ${entry.id}\ndata: ${entry.data}\n\n`);
@@ -300,7 +317,7 @@ function sendDirect(deviceId, payload) {
 setInterval(() => {
   const now = Date.now();
   for (const [id, list] of backlog) {
-    const kept = list.filter((e) => now - e.at < BACKLOG_MS);
+    const kept = list.filter((e) => now - e.at < e.keep);
     if (kept.length) backlog.set(id, kept);
     else backlog.delete(id);
   }
@@ -324,7 +341,7 @@ export async function openStream(req, res) {
   previous?.end();
   const since = Number(req.get('last-event-id'));
   if (Number.isFinite(since) && since > 0) {
-    for (const e of backlog.get(row.id) ?? []) if (Number(e.id) > since) res.write(`id: ${e.id}\ndata: ${e.data}\n\n`);
+    for (const e of backlog.get(row.id) ?? []) if (Number(e.id) > since && Date.now() - e.at < e.keep) res.write(`id: ${e.id}\ndata: ${e.data}\n\n`);
   }
   // A comment line every 25 s keeps mobile networks and proxies from closing an idle connection, and
   // lets the phone notice a dead one.
@@ -339,10 +356,10 @@ export async function openStream(req, res) {
  * Registers (or updates) this Android device. fcm: { token }; direct: { key } of an earlier
  * registration, or none for a new key, which is returned once and kept only on the phone.
  */
-export async function registerDevice(userId, { provider, token, key, preview = true, lang = 'en', session = null }) {
-  const values = (id) => [id, userId, provider, !!preview, lang === 'fa' ? 'fa' : 'en', now(), session];
-  const upsert = `INSERT INTO push_devices (id, user_id, provider, preview, lang, created_at, session_hash) VALUES ($1, $2, $3, $4, $5, $6, $7)
-     ON CONFLICT (id) DO UPDATE SET user_id = $2, preview = $4, lang = $5, created_at = $6, session_hash = $7`;
+export async function registerDevice(userId, { provider, token, key, preview = true, lang = 'en', rings = false, session = null }) {
+  const values = (id) => [id, userId, provider, !!preview, lang === 'fa' ? 'fa' : 'en', now(), session, !!rings];
+  const upsert = `INSERT INTO push_devices (id, user_id, provider, preview, lang, created_at, session_hash, rings) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     ON CONFLICT (id) DO UPDATE SET user_id = $2, preview = $4, lang = $5, created_at = $6, session_hash = $7, rings = $8`;
   if (provider === 'fcm') {
     if (!fcm) throw new Error('Google notifications are not set up on this server');
     const t = String(token ?? '');
@@ -355,7 +372,7 @@ export async function registerDevice(userId, { provider, token, key, preview = t
     const raw = typeof key === 'string' && KEY_RE.test(key) ? key : randomBytes(32).toString('base64url');
     // Someone else's key is never taken over: the row keeps its owner and a new key is made instead.
     const owner = await one('SELECT user_id FROM push_devices WHERE id = $1', [directId(raw)]);
-    if (owner && owner.user_id !== userId) return registerDevice(userId, { provider, preview, lang, session });
+    if (owner && owner.user_id !== userId) return registerDevice(userId, { provider, preview, lang, rings, session });
     await query(upsert, values(directId(raw)));
     await capDevices(userId, provider);
     return { key: raw };

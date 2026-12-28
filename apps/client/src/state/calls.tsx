@@ -1,10 +1,10 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Dimensions, PixelRatio, Platform } from 'react-native';
+import { AppState, Dimensions, PixelRatio, Platform } from 'react-native';
 
 import { callAudio, listCameras, ROUTE_PREFIX, switchCamera } from '@/lib/native-media';
 import { api } from '@/lib/api';
 import { playParticipantSound, playCallChatSound, playRaiseHandSound, playReactionSound } from '@/lib/call-sounds';
-import { notifyCallChat } from '@/lib/notifications';
+import { notifyCallChat, onPhoneDecline, ringOnPhone, stopPhoneRing, takeAnsweredCall } from '@/lib/notifications';
 import { getNoisePreference, micConstraints, processMic, strongNoiseSupported, type NoiseMode } from '@/lib/noise';
 import {
   createPeer,
@@ -214,6 +214,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const joinQueues = useRef(new WeakMap<object, Promise<unknown>>());
   // The call that rang here and hasn't been joined yet, also while it is being answered.
   const ringingHere = useRef<string | null>(null);
+  /** Android: answered on the phone's call screen; joined as soon as this app knows the call. */
+  const answeredOnPhone = useRef<string | null>(null);
+  const acceptRef = useRef<((audioOnly?: boolean) => Promise<void>) | null>(null);
 
   /**
    * Sends what puts me into a call (room:join, call:invite, call:accept). Hanging up can come before
@@ -386,6 +389,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
     statsCache.current.clear();
     acceptedHere.current = false;
     mediaReady.current = null;
+    if (callRef.current.phase === 'incoming' && callRef.current.callId) stopPhoneRing(callRef.current.callId);
     const { localStream } = callRef.current;
     localStream?.getTracks().forEach((t) => t.stop());
     cameraTrack.current?.stop();
@@ -735,6 +739,44 @@ export function CallProvider({ children }: { children: ReactNode }) {
     [patch, setCall, upsertRemote, makePeer, outgoingAudio, outgoingVideo, signal, announceMedia, applySenderQuality, addReaction],
   );
 
+  /**
+   * Rings for the incoming call: inside the app, or (Android, app not on screen) as a phone call does.
+   * One already answered on the phone's call screen is joined instead.
+   */
+  const ring = useCallback(() => {
+    const c = callRef.current;
+    if (c.phase !== 'incoming' || !c.callId) return;
+    answeredOnPhone.current = takeAnsweredCall() ?? answeredOnPhone.current;
+    if (answeredOnPhone.current === c.callId) {
+      answeredOnPhone.current = null;
+      void acceptRef.current?.();
+      return;
+    }
+    const onScreen = AppState.currentState === 'active';
+    if (!onScreen && ringOnPhone({ callId: c.callId, title: c.title || c.peer?.displayName || 'Flock', video: c.video })) {
+      callAudio.stopRingtone();
+      return;
+    }
+    if (onScreen) stopPhoneRing(c.callId, false);
+    callAudio.startRingtone();
+  }, []);
+
+  // Android: the ringing moves between the app and the phone's call screen as Flock comes and goes.
+  useEffect(() => {
+    if (Platform.OS !== 'android') return;
+    const state = AppState.addEventListener('change', (next) => next !== 'inactive' && ring());
+    const offDecline = onPhoneDecline((callId) => {
+      const c = callRef.current;
+      if (c.phase !== 'incoming' || c.callId !== callId) return;
+      chatStore.socket?.emit('call:decline', { callId });
+      cleanup();
+    });
+    return () => {
+      state.remove();
+      offDecline();
+    };
+  }, [ring, cleanup]);
+
   // ---------- socket events ----------
 
   useEffect(() => {
@@ -763,8 +805,13 @@ export function CallProvider({ children }: { children: ReactNode }) {
         title: p.title,
       });
       ringingHere.current = p.callId;
-      callAudio.startRingtone();
+      ring();
     };
+    // Opened (or back online) while a call was already ringing: nobody announces it a second time.
+    const askRinging = () =>
+      socket.timeout(8000).emit('call:ringing', {}, (err: unknown, res: any) => {
+        if (!err && res?.call && callRef.current.phase === 'idle') onIncoming(res.call);
+      });
 
     const onAccepted = ({ callId, by }: { callId: string; by: string }) => {
       if (callRef.current.callId !== callId) return;
@@ -849,7 +896,10 @@ export function CallProvider({ children }: { children: ReactNode }) {
     socket.on('call:ended', onEnded);
     socket.on('call:media', onMedia);
     socket.on('connect', onReconnect);
+    socket.on('connect', askRinging);
+    if (socket.connected) askRinging();
     return () => {
+      socket.off('connect', askRinging);
       socket.off('connect', onReconnect);
       socket.off('call:incoming', onIncoming);
       socket.off('call:accepted', onAccepted);
@@ -860,7 +910,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       socket.off('call:ended', onEnded);
       socket.off('call:media', onMedia);
     };
-  }, [user, connected, cleanup, patch, setCall, closePeer, upsertRemote, handleSignal, signal, announceMedia, applySenderQuality]);
+  }, [user, connected, cleanup, patch, setCall, ring, closePeer, upsertRemote, handleSignal, signal, announceMedia, applySenderQuality]);
 
   // Watch real audio flow: video can work while audio silently doesn't (muted device, blocked playback…).
   useEffect(() => {
@@ -944,6 +994,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       const c = callRef.current;
       if (c.phase !== 'incoming' || !c.callId) return;
       acceptedHere.current = true;
+      stopPhoneRing(c.callId);
       const video = c.video && !audioOnly;
       patch({ phase: 'active', answeredAt: Date.now(), video, speakerOn: video });
       const stillHere = mediaKeeper();
@@ -956,6 +1007,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
     },
     [patch, mediaKeeper, prepareMedia, join],
   );
+  useEffect(() => {
+    acceptRef.current = accept;
+  }, [accept]);
 
   const joinCall = useCallback(
     async (conversationId: string) => {

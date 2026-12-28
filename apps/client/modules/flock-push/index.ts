@@ -9,6 +9,8 @@ export type PushStatus = {
   since: number;
   playServices: boolean;
   batteryUnrestricted: boolean;
+  /** Calls may cover the lock screen (Android 14+ can switch that off). */
+  fullScreenCalls: boolean;
 };
 
 type FlockPushNative = {
@@ -19,6 +21,12 @@ type FlockPushNative = {
   getStatus(): PushStatus;
   fcmToken(firebaseOptionsJson: string): Promise<string>;
   openBatterySettings(): boolean;
+  openFullScreenSettings(): boolean;
+  /** { callId, title, body, video }: the phone's ringtone and call screen while Flock isn't on screen. */
+  ringCall(json: string): boolean;
+  stopRinging(callId: string, over: boolean): void;
+  takeAnswer(): string | null;
+  addListener(event: 'onCallDeclined', listener: (e: { callId: string }) => void): { remove(): void };
 };
 
 /** The Android module, or null (web, iOS, or an app built before it existed). */

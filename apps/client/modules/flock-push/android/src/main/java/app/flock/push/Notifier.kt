@@ -16,20 +16,16 @@ import org.json.JSONObject
 /** Draws the notifications both ways deliver (the server writes their text, already translated). */
 object Notifier {
   private const val MESSAGES = "flock_messages"
-  private const val CALLS = "flock_calls"
   private const val CONNECTION = "flock_connection"
   const val SERVICE_ID = 0x0F10C
 
-  private fun word(context: Context, en: String, fa: String) = if (PushPrefs.persian(context)) fa else en
+  fun word(context: Context, en: String, fa: String) = if (PushPrefs.persian(context)) fa else en
 
   fun ensureChannels(context: Context) {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     manager.createNotificationChannel(
       NotificationChannel(MESSAGES, word(context, "Messages", "پیام‌ها"), NotificationManager.IMPORTANCE_HIGH),
-    )
-    manager.createNotificationChannel(
-      NotificationChannel(CALLS, word(context, "Calls", "تماس‌ها"), NotificationManager.IMPORTANCE_HIGH),
     )
     manager.createNotificationChannel(
       NotificationChannel(CONNECTION, word(context, "Background connection", "اتصال در پس‌زمینه"), NotificationManager.IMPORTANCE_MIN).apply {
@@ -59,28 +55,34 @@ object Notifier {
     return PendingIntent.getActivity(context, code, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
   }
 
-  /** One notification from the server: { kind, title, body, conversationId, tag, callId }. */
+  /**
+   * One notification from the server: { kind, title, body, conversationId, tag }. Calls ring instead
+   * ("call", see CallRing) until the server says they are over ("call-end").
+   */
   fun show(context: Context, json: String) {
-    if (appOnScreen()) return
     val data = runCatching { JSONObject(json) }.getOrNull() ?: return
+    val kind = data.optString("kind")
+    if (kind == "call-end") return CallRing.end(context, data.optString("callId"))
+    if (appOnScreen()) return
+    if (kind == "call") {
+      CallRing.start(context, data)
+      return
+    }
     if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
     ensureChannels(context)
-    val call = data.optString("kind") == "call"
     val conversationId = data.optString("conversationId").ifEmpty { null }
     val title = data.optString("title").ifEmpty { context.applicationInfo.loadLabel(context.packageManager).toString() }
     val body = data.optString("body")
     val builder =
-      NotificationCompat.Builder(context, if (call) CALLS else MESSAGES)
+      NotificationCompat.Builder(context, MESSAGES)
         .setSmallIcon(R.drawable.flock_notification)
         .setContentTitle(title)
         .setContentText(body)
         .setStyle(NotificationCompat.BigTextStyle().bigText(body))
         .setAutoCancel(true)
         .setPriority(NotificationCompat.PRIORITY_HIGH)
-        .setCategory(if (call) NotificationCompat.CATEGORY_CALL else NotificationCompat.CATEGORY_MESSAGE)
+        .setCategory(NotificationCompat.CATEGORY_MESSAGE)
         .setContentIntent(openIntent(context, conversationId))
-    // A ringing call stops ringing on its own; its notification shouldn't stay after that.
-    if (call) builder.setTimeoutAfter(60_000)
     val tag = data.optString("tag").ifEmpty { conversationId ?: "flock" }
     runCatching { NotificationManagerCompat.from(context).notify(tag, 1, builder.build()) }
   }
