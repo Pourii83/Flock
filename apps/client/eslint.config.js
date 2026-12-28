@@ -5,6 +5,7 @@ const expoConfig = require('eslint-config-expo/flat');
 module.exports = defineConfig([
   expoConfig,
   {
-    ignores: ['dist/*'],
+    // public/noise holds the vendored noise-suppressor worklet; it is not our code.
+    ignores: ['dist/*', 'public/noise/*'],
   },
 ]);
