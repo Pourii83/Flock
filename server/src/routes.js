@@ -9,7 +9,7 @@ import { getSettings, MAIN_REPO_URL, updateSettings } from './settings.js';
 import { serverUsage } from './usage.js';
 import { installedVersion, releaseNotes, releaseNotesFa } from './version.js';
 import { serverUpdateInfo, startSelfUpdate } from './releases.js';
-import { isUuid } from './db.js';
+import { databaseAnswers, isUuid } from './db.js';
 import * as repo from './repo.js';
 import * as push from './push.js';
 
@@ -34,8 +34,19 @@ export function createRouter(realtime) {
     if (allow(publicPerIp, req.ip, res)) next();
   };
 
-  // Also tells the apps the server's limits.
-  r.get('/health', (_req, res) => {
+  // Also tells the apps the server's limits. The database is asked too, at most once every two
+  // seconds and never twice at once, so a health check sees a server that can actually answer.
+  const DB_PING_INTERVAL_MS = 2000;
+  let dbCheckedAt = 0;
+  let dbPing = null;
+
+  r.get('/health', async (_req, res) => {
+    if (!dbPing || Date.now() - dbCheckedAt > DB_PING_INTERVAL_MS) {
+      dbCheckedAt = Date.now();
+      dbPing = databaseAnswers();
+    }
+    // `starting`: a Flock server, but not ready (the apps tell it from a wrong address).
+    if (!(await dbPing)) return res.status(503).json({ ok: false, starting: true });
     const s = getSettings();
     res.json({ ok: true, maxUploadMb: s.maxUploadMb, maxUploadFiles: s.maxUploadFiles, allowRegistration: s.allowRegistration });
   });

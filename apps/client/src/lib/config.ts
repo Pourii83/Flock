@@ -93,12 +93,15 @@ export async function checkServer(url: string) {
   try {
     const res = await fetch(`${url}/api/health`, { signal: controller.signal });
     const data = await res.json().catch(() => null);
+    if (data?.starting) throw new Error('starting');
     if (!res.ok || !data?.ok) throw new Error('not-flock');
   } catch (e: any) {
     throw new Error(
       e?.message === 'not-flock'
         ? t('That address is reachable but is not a Flock server.')
-        : t("Can't reach {url}. Check the address and your connection.", { url }),
+        : e?.message === 'starting'
+          ? t('This Flock server is not ready yet. Try again in a moment.')
+          : t("Can't reach {url}. Check the address and your connection.", { url }),
     );
   } finally {
     clearTimeout(timer);

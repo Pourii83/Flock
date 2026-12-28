@@ -9,6 +9,23 @@ export const pool = new pg.Pool({
   connectionString: process.env.DATABASE_URL,
   max: Number.isFinite(poolSize) ? Math.min(100, Math.max(1, poolSize)) : 10,
 });
+// A resting connection the database closes (a restart, a network cut) reports it here. Without a
+// listener Node treats it as an uncaught error and stops the server; the pool just opens a new one.
+pool.on('error', (error) => console.error('[flock] database connection lost:', error?.message ?? error));
+
+// The health check has one connection of its own, with real limits on both connecting and answering:
+// a database that hangs can't take the app's connections away through its health checks.
+const pingPool = new pg.Pool({
+  connectionString: process.env.DATABASE_URL,
+  max: 1,
+  connectionTimeoutMillis: 1000,
+  query_timeout: 1000,
+  idleTimeoutMillis: 60_000,
+});
+pingPool.on('error', () => {});
+
+/** Whether the database answers a trivial query in time. */
+export const databaseAnswers = () => pingPool.query('SELECT 1').then(() => true, () => false);
 
 export const query = async (text, params) => (await pool.query(text, params)).rows;
 export const one = async (text, params) => (await pool.query(text, params)).rows[0];

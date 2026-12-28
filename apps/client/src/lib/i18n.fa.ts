@@ -77,6 +77,7 @@ export const fa: Record<string, string> = {
   'That doesn’t look like a valid address.': 'این آدرس معتبر به نظر نمی‌رسد.',
   'Enter a valid server address, e.g. https://chat.example.com': 'یک آدرس معتبر وارد کنید، مثلاً https://chat.example.com',
   'Enter a valid server address.': 'یک آدرس سرور معتبر وارد کنید.',
+  'This Flock server is not ready yet. Try again in a moment.': 'این سرور فلاک هنوز آماده نیست. کمی بعد دوباره امتحان کنید.',
   'That address is reachable but is not a Flock server.': 'این آدرس در دسترس است ولی سرور فلاک نیست.',
   "Can't reach {url}. Check the address and your connection.": 'اتصال به {url} ممکن نشد. آدرس و اینترنت خود را بررسی کنید.',
   "Can't reach the Flock server. Check your connection.": 'اتصال به سرور فلاک ممکن نشد. اینترنت خود را بررسی کنید.',

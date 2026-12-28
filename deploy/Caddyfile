@@ -1,7 +1,7 @@
 # HTTPS in front of the Docker setup (docker compose --profile https up -d).
 # Caddy gets and renews a Let's Encrypt certificate for $DOMAIN automatically.
 {$DOMAIN} {
-	encode gzip
+	encode zstd gzip
 
 	# Extra security headers at the TLS endpoint: HSTS needs HTTPS, so it lives here. Other headers
 	# come from the web container (apps/client/security-headers.conf, server/src/index.js); Caddy
