@@ -9,7 +9,7 @@ import { getSettings, MAIN_REPO_URL, updateSettings } from './settings.js';
 import { serverUsage } from './usage.js';
 import { installedVersion, releaseNotes, releaseNotesFa } from './version.js';
 import { serverUpdateInfo, startSelfUpdate } from './releases.js';
-import { isUuid, pool } from './db.js';
+import { databaseAnswers, isUuid } from './db.js';
 import * as repo from './repo.js';
 import * as push from './push.js';
 
@@ -34,40 +34,19 @@ export function createRouter(realtime) {
     if (allow(publicPerIp, req.ip, res)) next();
   };
 
-  // Also tells the apps the server's limits. The database is pinged too, at most once every two
-  // seconds, so a health check sees a server that can actually answer. The ping time is recorded
-  // before the query is sent, only one ping runs at a time, and it times out quickly, so a down
-  // database cannot make health checks hang or pile queries onto the pool.
+  // Also tells the apps the server's limits. The database is asked too, at most once every two
+  // seconds and never twice at once, so a health check sees a server that can actually answer.
   const DB_PING_INTERVAL_MS = 2000;
-  const DB_PING_TIMEOUT_MS = 1500;
   let dbCheckedAt = 0;
-  let dbOk = true;
   let dbPing = null;
 
-  function pingDb() {
-    if (dbPing) return dbPing;
-    dbCheckedAt = Date.now();
-    let timer;
-    // statement_timeout stops the query on the server; the timer also covers waiting for a connection.
-    dbPing = Promise.race([
-      pool.query({ text: 'SELECT 1', statement_timeout: DB_PING_TIMEOUT_MS }),
-      new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error('db ping timeout')), DB_PING_TIMEOUT_MS).unref();
-      }),
-    ])
-      .then(() => true, () => false)
-      .then((ok) => {
-        clearTimeout(timer);
-        dbOk = ok;
-        dbPing = null;
-        return ok;
-      });
-    return dbPing;
-  }
-
   r.get('/health', async (_req, res) => {
-    if (dbPing || Date.now() - dbCheckedAt > DB_PING_INTERVAL_MS) dbOk = await pingDb();
-    if (!dbOk) return res.status(503).json({ ok: false });
+    if (!dbPing || Date.now() - dbCheckedAt > DB_PING_INTERVAL_MS) {
+      dbCheckedAt = Date.now();
+      dbPing = databaseAnswers();
+    }
+    // `starting`: a Flock server, but not ready (the apps tell it from a wrong address).
+    if (!(await dbPing)) return res.status(503).json({ ok: false, starting: true });
     const s = getSettings();
     res.json({ ok: true, maxUploadMb: s.maxUploadMb, maxUploadFiles: s.maxUploadFiles, allowRegistration: s.allowRegistration });
   });

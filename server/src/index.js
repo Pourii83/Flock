@@ -171,7 +171,8 @@ app.use((err, _req, res, _next) => {
 
 server.listen(PORT, HOST, () => console.log(`[flock] server listening on ${HOST}:${PORT}`));
 
-// How long a stopping server waits for open connections and database work before it exits anyway.
+// How long a stopping server lets running requests finish, and when it exits whatever is left.
+const SHUTDOWN_GRACE_MS = 3000;
 const SHUTDOWN_TIMEOUT_MS = 10_000;
 let shuttingDown = false;
 function shutdown(signal) {
@@ -179,7 +180,9 @@ function shutdown(signal) {
   shuttingDown = true;
   console.log(`[flock] ${signal} received, shutting down`);
   clearInterval(cleanupTimer);
-  // A slow upload or an open transaction must not keep the old process alive forever.
+  // A slow download would keep a restart waiting (the server answers nobody meanwhile): it is cut.
+  setTimeout(() => server.closeAllConnections?.(), SHUTDOWN_GRACE_MS).unref();
+  // Database work that never ends must not keep the old process alive forever.
   const forceExit = setTimeout(() => {
     console.error('[flock] shutdown timed out');
     process.exit(1);

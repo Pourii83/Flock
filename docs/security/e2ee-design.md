@@ -13,8 +13,10 @@ Status: proposal. Nothing here is implemented yet; it is the plan for the next P
 - Messages are sealed with `nacl.box.before(peerPublicKey, mySecretKey)` (XSalsa20-Poly1305). The
   shared key is made once, cached in memory and kept for the life of the device. The envelope is
   `{"v":1,"n":nonce,"c":ciphertext}`.
-- Files get a fresh random NaCl secretbox key, are encrypted in 2 MB chunks, and the key, name,
-  type, size and caption travel inside the encrypted message text (`sealed`). Limit: 25 MB.
+- Files get a fresh random NaCl secretbox key, are encrypted as one box, and the key, name,
+  type, size and caption travel inside the encrypted message text (`sealed`). The apps can also open
+  files encrypted in 2 MB chunks, but don't send them yet: older Android apps can't open those.
+  Limit: 50 MB.
 - The first key seen for a peer in a chat is pinned on the device. A different key later (or the
   chat turning into a normal one) stops the chat (`changed`). Two users can compare 10 emojis
   derived from both public keys.
@@ -54,7 +56,9 @@ encryption for groups and channels (a later step with sender keys).
 Every device has:
 
 - **Identity key (Ed25519, long-term).** Signs the device's prekeys. Its public half identifies the
-  device in the safety number.
+  device in the safety number. The key agreement in section 4 needs X25519 keys, so `IK` there is
+  this key converted to X25519 (as XEdDSA and libsodium do), or a second, X25519 identity key signed
+  by it; which one is still to be decided.
 - **Signed prekey (X25519).** Signed by the identity key, rotated about every 30 days. The old one
   is kept until no session is still starting with it.
 - **One-time prekeys (X25519).** A batch (for example 100) uploaded at registration, each used by
@@ -107,17 +111,18 @@ the client replenishes prekeys early.
 
 ## 6. Files
 
-The pattern stays: a fresh random secretbox key per file, chunked encryption (2 MB chunks, distinct
+A fresh random secretbox key per file as in v1, chunked encryption (2 MB chunks, distinct
 nonce per chunk), and the key plus metadata inside the encrypted message text. In v2 the file key
 is wrapped in the ratchet message, and the message id and chunk count are added as associated data.
-The 25 MB cap stays. Encryption in a Web Worker can come later if the UI still freezes on large
+The 50 MB cap stays. Encryption in a Web Worker can come later if the UI still freezes on large
 files.
 
 ## 7. Multiple devices
 
 - Each device registers its own bundle. A v2 message is encrypted once per recipient device: one
   session per device pair, fan-out on the sender's client. The server sees the ciphertext
-  envelopes but not which device each one is for (the device ids are inside the envelope).
+  envelopes and, from the device ids in their plaintext headers, which device each one is for: it needs
+  that to deliver them.
 - The sender's other devices are included in the fan-out, so the account's linked devices can read
   the conversation. The device list is visible in settings; removing a device deletes its bundle
   on the server, and contacts stop encrypting to it.
