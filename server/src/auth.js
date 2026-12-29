@@ -26,7 +26,7 @@ export function verifyFileLink(messageId, exp, sig) {
   return want.length === got.length && crypto.timingSafeEqual(want, got);
 }
 
-export const signToken = (userId) => jwt.sign({ sub: userId, jti: crypto.randomUUID() }, SECRET, { expiresIn: '30d' });
+export const signToken = (userId) => jwt.sign({ sub: userId, jti: crypto.randomUUID(), ms: Date.now() }, SECRET, { expiresIn: '30d' });
 
 /** Signed-in users only; guest tokens are refused everywhere except meeting-room signaling. */
 export function verifyToken(token) {
@@ -52,11 +52,12 @@ export function verifyGuestToken(token) {
 }
 
 /**
- * Sessions are revocable: a token issued before the account's `sessions_valid_after` (unix seconds,
- * moved forward by a password change) no longer works. Cached per user; this one process is the only
- * writer of that column.
+ * Sessions are revocable: a token issued before the account's `sessions_valid_after` (unix
+ * milliseconds, moved forward by a password change) no longer works. Millisecond precision keeps a
+ * token made in the same second as a revocation from surviving it. Cached per user; this one process
+ * is the only writer of that column.
  */
-const validAfter = new Map(); // userId -> seconds, or null for an account that doesn't exist
+const validAfter = new Map(); // userId -> milliseconds, or null for an account that doesn't exist
 
 async function sessionsValidAfter(userId) {
   if (!validAfter.has(userId)) {
@@ -101,12 +102,13 @@ function touchSession(userId, token, ip, agent) {
   const hash = tokenHash(token);
   const last = touched.get(hash);
   if (last && Date.now() - last.at < TOUCH_MS && last.ip === ip && last.agent === agent) return last.done;
-  const { iat, exp } = jwt.decode(token);
+  const { iat, exp, ms } = jwt.decode(token);
   const at = Date.now();
+  const createdAt = Number.isFinite(ms) ? ms : (iat ?? 0) * 1000;
   const done = query(
     `INSERT INTO sessions (token_hash, user_id, user_agent, ip, created_at, last_seen_at, expires_at) VALUES ($1, $2, $3, $4, $5, $6, $7)
      ON CONFLICT (token_hash) DO UPDATE SET user_agent = $3, ip = $4, last_seen_at = $6`,
-    [hash, userId, agent, ip, iat * 1000, at, exp],
+    [hash, userId, agent, ip, createdAt, at, exp],
   ).catch((error) => {
     touched.delete(hash);
     console.error('[flock] session not noted:', error?.message ?? error);
@@ -123,7 +125,7 @@ export async function listSessions(userId, currentHash) {
   await touched.get(currentHash)?.done;
   const after = (await sessionsValidAfter(userId)) ?? 0;
   const rows = await query('SELECT * FROM sessions WHERE user_id = $1 AND expires_at > $2 ORDER BY last_seen_at DESC', [userId, Math.floor(Date.now() / 1000)]);
-  return rows.filter((row) => !ended.has(row.token_hash) && Number(row.created_at) / 1000 >= after);
+  return rows.filter((row) => !ended.has(row.token_hash) && Number(row.created_at) >= after);
 }
 
 /** Signs out one of the account's own sessions from another; false when there is no such session. */
@@ -157,14 +159,15 @@ export async function verifySession(token) {
   if (payload.guest || !payload.sub || ended.has(tokenHash(token))) return null;
   const after = await sessionsValidAfter(payload.sub);
   if (after == null) return null;
-  return (payload.iat ?? 0) >= after ? payload.sub : null;
+  const issued = Number.isFinite(payload.ms) ? payload.ms : (payload.iat ?? 0) * 1000;
+  return issued >= after ? payload.sub : null;
 }
 
 /** Signs out every device of this account (a token made afterwards, in the same request, still works). */
 export async function revokeSessions(userId) {
-  const seconds = Math.floor(Date.now() / 1000);
-  await query('UPDATE users SET sessions_valid_after = $2 WHERE id = $1', [userId, seconds]);
-  validAfter.set(userId, seconds);
+  const now = Date.now();
+  await query('UPDATE users SET sessions_valid_after = $2 WHERE id = $1', [userId, now]);
+  validAfter.set(userId, now);
   await query('DELETE FROM sessions WHERE user_id = $1', [userId]);
 }
 
