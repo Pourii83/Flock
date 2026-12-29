@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VoicePlayer } from '../voice-player';
 import { canRecordVoice, microphoneAllowed, useVoiceRecorder, type VoiceClip } from '@/lib/voice-recorder';
 import { SECRET_FILE_MAX_MB } from '@/lib/sealed-files';
+import { MAX_VIDEO_DURATION_SEC, prepareUploadAsset, videoDurationSeconds, type UploadAsset } from '@/lib/media-compress';
 import { setDraft, useDraft } from '@/lib/drafts';
 import { useSecretStatus } from '@/lib/e2e';
 import { toggleMarker } from '@/lib/rich-text';
@@ -661,17 +662,26 @@ export function Composer({
   /** Pasting, picking or dropping files stages them (an album of up to `maxFiles` photos and videos) for Send. */
   const stageAssets = async (assets: DocumentPicker.DocumentPickerAsset[]) => {
     setUploadError('');
-    for (const asset of assets) {
+    const ready: DocumentPicker.DocumentPickerAsset[] = [];
+    for (const raw of assets) {
+      // Photos are shrunk and re-encoded before the size check and the preview; videos only need checking.
+      const asset = await prepareUploadAsset(raw);
+      const seconds = await videoDurationSeconds(asset as UploadAsset);
+      if (seconds != null && seconds > MAX_VIDEO_DURATION_SEC) {
+        setUploadError(t('Videos can be up to {n} minutes', { n: num(MAX_VIDEO_DURATION_SEC / 60) }));
+        return;
+      }
       if (!(await checkSize(asset))) return;
+      ready.push(asset);
     }
-    if (!assets.length) return;
+    if (!ready.length) return;
     const prev = stagedRef.current;
     // Everything joins what is being prepared, files too (Flock Issues: of two dropped files only one
     // was sent). Photos and videos alone go as one album; with other files each goes as its own message.
-    const wanted = [...prev.map((p) => p.asset), ...assets];
+    const wanted = [...prev.map((p) => p.asset), ...ready];
     if (wanted.length > maxFiles) setUploadError(t('Up to {n} files in one message', { n: num(maxFiles) }));
     const keep = prev.slice(0, maxFiles);
-    const added = assets.slice(0, Math.max(0, maxFiles - keep.length)).map((asset) => ({ asset, preview: assetPreview(asset) }));
+    const added = ready.slice(0, Math.max(0, maxFiles - keep.length)).map((asset) => ({ asset, preview: assetPreview(asset) }));
     // Release the previews of whatever was dropped from the album.
     if (typeof URL !== 'undefined') prev.filter((p) => !keep.includes(p)).forEach((p) => p.preview?.startsWith('blob:') && URL.revokeObjectURL(p.preview));
     const next = [...keep, ...added];
@@ -780,7 +790,8 @@ export function Composer({
           size: item.fileSize,
           mimeType: item.mimeType || (video ? 'video/mp4' : 'image/jpeg'),
           lastModified: Date.now(),
-        } as DocumentPicker.DocumentPickerAsset;
+          duration: video ? item.duration : undefined,
+        } as UploadAsset;
       }),
     );
   };
