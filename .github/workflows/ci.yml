@@ -55,3 +55,6 @@ jobs:
       - name: Lint
         run: npm run lint
         working-directory: apps/client
+      - name: Check translations
+        run: npm run check:i18n
+        working-directory: apps/client

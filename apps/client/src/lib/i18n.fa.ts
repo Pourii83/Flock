@@ -132,6 +132,7 @@ export const fa: Record<string, string> = {
   Search: 'جستجو',
   'Your profile': 'پروفایل شما',
   'Clear search': 'پاک کردن جستجو',
+  'Resize list': 'تغییر اندازه‌ی فهرست',
   '{n} unread': '{n} خوانده‌نشده',
 
   // ----- chat list -----
@@ -524,7 +525,7 @@ export const fa: Record<string, string> = {
   Channels: 'کانال‌ها',
   'Leave channel': 'ترک کانال',
   'Invite link': 'لینک دعوت',
-  'The current link stops working right away. People already in the {kind} stay.': 'لینک فعلی همین حالا از کار می‌افتد. کسانی که قبلاً عضو شده‌اند می‌مانند.',
+  'The current link stops working right away. People already in the {kind} stay.': 'لینک فعلی همین حالا از کار می‌افتد. کسانی که از قبل در {kind} هستند می‌مانند.',
   'The current link stops working right away and a new one is made.': 'لینک فعلی همین حالا از کار می‌افتد و یک لینک جدید ساخته می‌شود.',
   'Create invite link': 'ساخت لینک دعوت',
   'Link copied': 'لینک کپی شد',
