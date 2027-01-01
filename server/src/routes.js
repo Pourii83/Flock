@@ -858,6 +858,9 @@ export function createRouter(realtime) {
     res.json(await repo.listPinnedMessages(req.params.id, await repo.clearedAt(req.params.id, req.userId))),
   );
 
+  /** 4000 characters of three bytes each, sealed and in base64, with a v2 header around them. */
+  const MAX_ENVELOPE = 20_000;
+
   /** A v2 envelope between the two devices of this chat. Its form only: the server can't read more of it. */
   const isEnvelopeV2 = ({ h, c }, secret) => {
     const devices = [secret.secret_initiator_device, secret.secret_recipient_device];
@@ -889,7 +892,7 @@ export function createRouter(realtime) {
         envelope?.v === 2
           ? isEnvelopeV2(envelope, secret) && (await repo.bothHaveIdentity(secret))
           : envelope?.v === 1 && typeof envelope.n === 'string' && typeof envelope.c === 'string';
-      if (!sealed || body.length > 16000)
+      if (!sealed || body.length > MAX_ENVELOPE)
         return { error: { status: 400, message: 'Secret chats only accept encrypted messages' } };
     } else if (body.length > 4000) return { error: { status: 400, message: 'Message is too long' } };
     return { body };

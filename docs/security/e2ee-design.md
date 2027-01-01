@@ -1,7 +1,7 @@
 # Secret chats: design for a stronger end-to-end encryption (v2)
 
-Status: step 1 of section 10 (the crypto module and its tests) is in `apps/client/src/lib/e2e2/`; nothing
-uses it yet. The rest is the plan for the next PRs.
+Status: steps 1 and 2 of section 10 are built: the crypto module in `apps/client/src/lib/e2e2/` and the
+server's side (section 9). Nothing uses them yet. The rest is the plan for the next PRs.
 
 ## 1. Where we are now (v1)
 
@@ -110,7 +110,7 @@ the client replenishes prekeys early.
 - **Envelope:** `{"v":2,"h":{...},"c":...}` (the nonce isn't sent, both sides derive it). The first message of a session also carries the
   session setup header (identity key, signed prekey id, one-time prekey id, ephemeral key) until
   the initiator receives a reply. The server treats the body as an opaque text, as it does for v1,
-  but allows a larger envelope (16 KB is enough for text; files carry only the metadata).
+  but allows a larger envelope (20,000 characters are enough for the longest text; files carry only the metadata).
 
 ## 6. Files
 

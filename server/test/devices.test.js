@@ -131,6 +131,9 @@ test('device bundles', { skip: !url && 'TEST_DATABASE_URL is not set' }, async (
     assert.equal((await ben.call('PUT', `/devices/${his}/bundle`, { identity: identity(), signedPrekey: signedPrekey(1) })).status, 200);
     assert.equal(await send(v2), 201);
     assert.equal(await send({ v: 1, n: bytes(24), c: bytes(40) }), 201); // v1 goes on
+    const s = { identity: identity(), ephemeral: bytes(32), signedPrekeyId: 1, oneTimePrekeyId: 1 };
+    assert.equal(await send({ ...v2, h: { ...v2.h, s }, c: bytes(4000 * 3 + 16) }), 201); // the longest text there is
+    assert.equal(await send({ ...v2, c: bytes(16_000) }), 400);
     for (const h of [null, { ...v2.h, t: db.newId() }, { ...v2.h, t: id }, { ...v2.h, n: -1 }, { ...v2.h, s: 'x' }]) assert.equal(await send({ ...v2, h }), 400);
 
     // Removed while a chat is bound to it: gone for v2, still there for the v1 messages.
