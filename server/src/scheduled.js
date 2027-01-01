@@ -1,5 +1,6 @@
 // Messages written now and sent later (Flock Issues), like Telegram's: kept here, so they go out with every
 // device of the sender closed. Only texts, and never a secret chat's: the server must not see those.
+import { log } from './logger.js';
 import { isUuid, newId, now, one, query, tx } from './db.js';
 import * as repo from './repo.js';
 
@@ -98,7 +99,7 @@ export function startScheduler(realtime) {
     try {
       while (await sendScheduled(realtime));
     } catch (error) {
-      console.error('[flock] scheduled messages', error?.message ?? error);
+      log.error('scheduled messages failed', { error });
     } finally {
       busy = false;
     }

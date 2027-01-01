@@ -1,3 +1,4 @@
+import { log } from './logger.js';
 import { aparatFile, aparatId } from './aparat.js';
 import { Server } from 'socket.io';
 import { sessionLeft, tokenHash, verifyGuestToken, verifySession } from './auth.js';
@@ -102,14 +103,14 @@ export function createRealtime(httpServer, corsOrigin) {
       });
       await toMembers(c.conversationId, 'message:new', message);
     } catch (err) {
-      console.error('call log failed', err);
+      log.error('call log failed', { error: err });
     }
   }
 
   /** It stopped ringing for these people: their phones go quiet (the open apps hear it on the socket). */
   function ringOver(callId, c, userIds) {
     for (const uid of userIds) c.ringing?.delete(uid);
-    pushCallEnd({ callId, userIds }).catch((error) => console.warn('[flock] push', error?.message ?? error));
+    pushCallEnd({ callId, userIds }).catch((error) => log.warn('push failed', { error }));
   }
 
   async function declineCall(callId, userId) {
@@ -190,8 +191,8 @@ export function createRealtime(httpServer, corsOrigin) {
     const guest = socket.data.guest ?? null;
     if (!guest) {
       socket.join(userRoom(me));
-      socket.on('disconnect', () => void sessionLeft(socket.data.session).catch(console.error));
-      if (presence.connect(me)) broadcastPresence(me, true).catch(console.error);
+      socket.on('disconnect', () => void sessionLeft(socket.data.session).catch((error) => log.error('socket work failed', { error })));
+      if (presence.connect(me)) broadcastPresence(me, true).catch((error) => log.error('socket work failed', { error }));
     }
 
     // A busy call sends bursts of signals; a script that floods the server is cut short.
@@ -317,7 +318,7 @@ export function createRealtime(httpServer, corsOrigin) {
           if (!cur) return;
           for (const uid of cur.ringing) io.to(userRoom(uid)).emit('call:ring-stop', { callId: call.id });
           ringOver(call.id, cur, [...cur.ringing]);
-          if (cur.participants.size <= 1) finishCall(call.id, 'missed', null).catch(console.error);
+          if (cur.participants.size <= 1) finishCall(call.id, 'missed', null).catch((error) => log.error('socket work failed', { error }));
         }, RING_TIMEOUT_MS);
         c.incoming = {
           callId: call.id,
@@ -339,7 +340,7 @@ export function createRealtime(httpServer, corsOrigin) {
           ringMs: RING_TIMEOUT_MS,
           stillRinging: (userId) => c.ringing.has(userId),
           declineKey: (userId) => c.declineKeys.get(userId),
-        }).catch((error) => console.warn('[flock] push', error?.message ?? error));
+        }).catch((error) => log.warn('push failed', { error }));
         return { callId: call.id };
       }),
     );
@@ -464,7 +465,7 @@ export function createRealtime(httpServer, corsOrigin) {
         if (c.media && c.media.sharedBy !== me) throw new Error('someone else is sharing');
         // An Aparat page is not a media file: everyone gets its video file instead, and the page to open by hand.
         const aparat = aparatId(link);
-        const file = aparat && (await aparatFile(aparat).catch((error) => void console.warn('[flock] aparat:', error?.message ?? error)));
+        const file = aparat && (await aparatFile(aparat).catch((error) => void log.warn('aparat link failed', { error })));
         if (aparat && !file) throw new Error('aparat unavailable');
         const meUser = c.people?.get(me) ?? (guest ? repo.guestUser(me, guest.name) : repo.publicUser(await repo.getUserRow(me)));
         // Asking took a moment: I may have left, or someone else shared meanwhile.
@@ -588,13 +589,13 @@ export function createRealtime(httpServer, corsOrigin) {
           me,
           setTimeout(() => {
             c.away?.delete(me);
-            leaveCall(callId, me, socket.id).catch(console.error);
+            leaveCall(callId, me, socket.id).catch((error) => log.error('socket work failed', { error }));
           }, RECONNECT_GRACE_MS),
         );
       }
       if (!guest && presence.disconnect(me)) {
-        repo.touchLastSeen(me).catch(console.error);
-        broadcastPresence(me, false).catch(console.error);
+        repo.touchLastSeen(me).catch((error) => log.error('socket work failed', { error }));
+        broadcastPresence(me, false).catch((error) => log.error('socket work failed', { error }));
       }
     });
   });
@@ -642,7 +643,7 @@ export function createRealtime(httpServer, corsOrigin) {
     async notifyMessage(message) {
       await toMembers(message.conversationId, 'message:new', message);
       // Devices where Flock is closed or asleep hear about it through Web Push.
-      pushMessage(message).catch((error) => console.warn('[flock] push', error?.message ?? error));
+      pushMessage(message).catch((error) => log.warn('push failed', { error }));
     },
     async notifyReactions(conversationId, payload) {
       await toMembers(conversationId, 'message:reactions', payload);
@@ -703,7 +704,7 @@ export function createRealtime(httpServer, corsOrigin) {
         const sid = c.participants.get(userId);
         if (sid) {
           io.to(sid).emit('call:ended', { callId, status: 'removed', by: userId });
-          leaveCall(callId, userId, sid).catch(console.error);
+          leaveCall(callId, userId, sid).catch((error) => log.error('socket work failed', { error }));
         }
       }
     },

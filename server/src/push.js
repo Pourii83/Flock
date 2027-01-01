@@ -11,6 +11,7 @@ import { createHash, createSign, randomBytes } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 
 import webpush from 'web-push';
+import { log } from './logger.js';
 import { plainPreview } from './preview.js';
 
 import { one, query, now } from './db.js';
@@ -57,10 +58,10 @@ export async function initPush() {
   `);
   try {
     fcm = loadFcm();
-    if (fcm) console.log(`[flock] Android notifications through Firebase project ${fcm.projectId}`);
+    if (fcm) log.info('Android notifications through Firebase', { project: fcm.projectId });
   } catch (error) {
     fcm = null;
-    console.warn('[flock] Firebase (FCM) not used:', error?.message ?? error);
+    log.warn('Firebase (FCM) not used', { error });
   }
   let keys = await one('SELECT public_key, private_key FROM push_keys WHERE id = 1');
   if (!keys) {
@@ -137,10 +138,10 @@ async function deliver(rows, build) {
             { TTL: 60 * 60, timeout: 15_000, urgency: payload.kind === 'call' ? 'high' : 'normal', topic: payload.topic },
           );
         } catch (error) {
-          if (row.provider) return console.warn(`[flock] ${row.provider} push failed`, error?.message ?? error);
+          if (row.provider) return log.warn('push failed', { provider: row.provider, error });
           // The browser dropped this subscription (uninstalled, cleared, signed out): forget it.
           if (error?.statusCode === 404 || error?.statusCode === 410) await query('DELETE FROM push_subscriptions WHERE endpoint = $1', [row.endpoint]);
-          else console.warn('[flock] push failed', error?.statusCode ?? '', error?.body ?? error?.message ?? error);
+          else log.warn('push failed', { status: error?.statusCode, body: error?.body, error });
         }
       }),
     );

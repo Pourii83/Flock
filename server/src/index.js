@@ -80,18 +80,21 @@ await initPush().catch((error) => log.warn('push notifications unavailable', { e
 
 const app = express();
 app.disable('x-powered-by');
-// Every request gets an id (sent back as X-Request-Id and put in log lines). Finished API requests
-// are logged as one line; health checks are skipped so monitoring does not fill the log.
+// The whole path (req.path loses its start inside a router), without the query and without the codes
+// that let anyone holding them in.
+const logPath = (req) => req.originalUrl.split('?')[0].replace(/\/(invite|rooms\/public)\/[^/]+/, '/$1/…');
+// Every request gets an id (sent back as X-Request-Id and put in log lines). With LOG_LEVEL=debug every
+// finished API request is a line too: who talks where isn't kept unless an operator asks for it.
 app.use((req, res, next) => {
   req.id = crypto.randomUUID();
   res.setHeader('X-Request-Id', req.id);
   if (!req.path.startsWith('/api/') || req.path === '/api/health') return next();
   const startedAt = Date.now();
   res.on('finish', () => {
-    log.info('request', {
+    log.debug('request', {
       requestId: req.id,
       method: req.method,
-      path: req.path,
+      path: logPath(req),
       status: res.statusCode,
       durationMs: Date.now() - startedAt,
     });
@@ -216,7 +219,7 @@ if (WEB_DIR && fs.existsSync(path.join(WEB_DIR, 'index.html'))) {
 app.use((err, req, res, _next) => {
   // Client errors (bad JSON, too large, missing/forbidden file) keep their status.
   const status = err.status || err.statusCode || 500;
-  if (status >= 500) log.error('request failed', { requestId: req.id, method: req.method, path: req.path, status, error: err });
+  if (status >= 500) log.error('request failed', { requestId: req.id, method: req.method, path: logPath(req), status, error: err });
   // The id lets someone find the matching log line when they report a 500.
   res.status(status).json({ error: status >= 500 ? 'Something went wrong' : err.expose ? err.message : 'Request failed', ...(status >= 500 ? { requestId: req.id } : {}) });
 });

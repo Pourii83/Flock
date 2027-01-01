@@ -2,6 +2,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
 
+import { log } from './logger.js';
 import { JWT_SECRET as SECRET } from './env.js';
 import { isUuid, one, query } from './db.js';
 
@@ -52,7 +53,7 @@ export function verifyGuestToken(token) {
 }
 
 /**
- * Sessions are revocable: a token issued before the account's `sessions_valid_after` (unix
+ * Sessions are revocable: a token issued before the account's `sessions_valid_after_ms` (unix
  * milliseconds, moved forward by a password change) no longer works. Millisecond precision keeps a
  * token made in the same second as a revocation from surviving it. Cached per user; this one process
  * is the only writer of that column.
@@ -61,8 +62,8 @@ const validAfter = new Map(); // userId -> milliseconds, or null for an account 
 
 async function sessionsValidAfter(userId) {
   if (!validAfter.has(userId)) {
-    const row = isUuid(userId) ? await one('SELECT sessions_valid_after FROM users WHERE id = $1', [userId]) : null;
-    validAfter.set(userId, row ? Number(row.sessions_valid_after) : null);
+    const row = isUuid(userId) ? await one('SELECT sessions_valid_after_ms FROM users WHERE id = $1', [userId]) : null;
+    validAfter.set(userId, row ? Number(row.sessions_valid_after_ms) : null);
   }
   return validAfter.get(userId);
 }
@@ -111,7 +112,7 @@ function touchSession(userId, token, ip, agent) {
     [hash, userId, agent, ip, createdAt, at, exp],
   ).catch((error) => {
     touched.delete(hash);
-    console.error('[flock] session not noted:', error?.message ?? error);
+    log.error('session not noted', { error });
   });
   touched.set(hash, { at, ip, agent, done });
   return done;
@@ -166,7 +167,7 @@ export async function verifySession(token) {
 /** Signs out every device of this account (a token made afterwards, in the same request, still works). */
 export async function revokeSessions(userId) {
   const now = Date.now();
-  await query('UPDATE users SET sessions_valid_after = $2 WHERE id = $1', [userId, now]);
+  await query('UPDATE users SET sessions_valid_after = $2, sessions_valid_after_ms = $3 WHERE id = $1', [userId, Math.floor(now / 1000), now]);
   validAfter.set(userId, now);
   await query('DELETE FROM sessions WHERE user_id = $1', [userId]);
 }

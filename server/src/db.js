@@ -1,5 +1,6 @@
 import pg from 'pg';
 import crypto from 'node:crypto';
+import { log } from './logger.js';
 
 // BIGINT (epoch ms timestamps, counts) -> JS number
 pg.types.setTypeParser(20, (v) => Number(v));
@@ -11,7 +12,7 @@ export const pool = new pg.Pool({
 });
 // A resting connection the database closes (a restart, a network cut) reports it here. Without a
 // listener Node treats it as an uncaught error and stops the server; the pool just opens a new one.
-pool.on('error', (error) => console.error('[flock] database connection lost:', error?.message ?? error));
+pool.on('error', (error) => log.error('database connection lost', { error }));
 
 // The health check has one connection of its own, with real limits on both connecting and answering:
 // a database that hangs can't take the app's connections away through its health checks.
@@ -112,7 +113,7 @@ const BASE_SCHEMA = `
     ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
     -- Accounts the admin made with "change password after first sign-in": nothing else works until they do.
     ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
-    -- Tokens issued before this time (unix milliseconds) are refused: a password change signs other devices out.
+    -- Tokens issued before this time (unix seconds) are refused: a password change signs other devices out.
     ALTER TABLE users ADD COLUMN IF NOT EXISTS sessions_valid_after BIGINT NOT NULL DEFAULT 0;
     -- Tokens signed out before they expired (a hash of the token, never the token itself).
     CREATE TABLE IF NOT EXISTS ended_sessions (
@@ -256,7 +257,7 @@ async function searchIndexes(client) {
     await client.query('RELEASE SAVEPOINT trgm');
   } catch (error) {
     await client.query('ROLLBACK TO SAVEPOINT trgm');
-    console.warn('[flock] pg_trgm not available; search indexes skipped:', error?.message ?? error);
+    log.warn('pg_trgm not available; search indexes skipped', { error });
     return false;
   }
   await client.query(`
@@ -333,11 +334,11 @@ const GIFS = `
   );
 `;
 
-// Older servers stored the sign-out cutoff in unix seconds; it is now in milliseconds so a token made
-// in the same second as a revocation is still refused. Values this small can only be the old seconds.
+// The sign-out cutoff in milliseconds, so a token made in the same second as a sign-out is refused too.
+// A column of its own: the one in seconds stays right for an older server put back on this database.
 const SESSION_CUTOFF_MS = `
-  UPDATE users SET sessions_valid_after = sessions_valid_after * 1000
-  WHERE sessions_valid_after > 0 AND sessions_valid_after < 100000000000;
+  ALTER TABLE users ADD COLUMN IF NOT EXISTS sessions_valid_after_ms BIGINT NOT NULL DEFAULT 0;
+  UPDATE users SET sessions_valid_after_ms = sessions_valid_after * 1000 WHERE sessions_valid_after > 0;
 `;
 
 const MIGRATIONS = [
@@ -376,7 +377,7 @@ export async function migrate() {
         }
         await client.query('INSERT INTO schema_migrations (version, name, applied_at) VALUES ($1, $2, $3)', [m.version, m.name, Date.now()]);
         await client.query('COMMIT');
-        console.log(`[flock] migration ${m.version} applied: ${m.name}`);
+        log.info('migration applied', { version: m.version, name: m.name });
       } catch (error) {
         await client.query('ROLLBACK');
         throw error;
