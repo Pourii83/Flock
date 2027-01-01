@@ -308,6 +308,35 @@ export function Composer({
     stagedRef.current = staged;
   }, [staged]);
   const inputRef = useRef<TextInputInstance>(null);
+  // The side picked with Ctrl+Shift, as Windows does it: the right pair writes from the right, the left
+  // pair from the left. It holds until the message is sent; without it the text's own letters decide.
+  const [side, setSide] = useState<'rtl' | 'ltr' | null>(null);
+  const sideKeys = useRef<'rtl' | 'ltr' | null>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const node = inputRef.current as unknown as HTMLTextAreaElement | null;
+    if (!node?.addEventListener) return;
+    const down = (e: KeyboardEvent) => {
+      // Only the two of them: with a letter in between it was a shortcut (Ctrl+Shift+X).
+      if (e.key === 'Shift' && e.ctrlKey) sideKeys.current = e.location === 2 ? 'rtl' : 'ltr';
+      else if (e.key === 'Control' && e.shiftKey) sideKeys.current = e.location === 2 ? 'rtl' : 'ltr';
+      else sideKeys.current = null;
+    };
+    const up = (e: KeyboardEvent) => {
+      const picked = sideKeys.current;
+      if (!picked || (e.key !== 'Shift' && e.key !== 'Control')) return;
+      sideKeys.current = null;
+      setSide(picked);
+      // The browser may have turned the box by itself meanwhile (Chrome on Windows does, one way only).
+      node.dir = picked;
+    };
+    node.addEventListener('keydown', down);
+    node.addEventListener('keyup', up);
+    return () => {
+      node.removeEventListener('keydown', down);
+      node.removeEventListener('keyup', up);
+    };
+  }, [blocked]);
   const [inputHeight, setInputHeight] = useState(50);
   // Selected words get a small formatting bar (bold, italic, …) above the box, like Telegram. It
   // outlives a blur for a moment, so a tap on the bar (which can take the focus) still lands.
@@ -730,6 +759,7 @@ export function Composer({
       }
       cancelStaged();
       setText('');
+      setSide(null);
       onClearReply();
       onSent?.();
       inputRef.current?.focus();
@@ -829,6 +859,7 @@ export function Composer({
     setText('');
     chatStore.notifyTyping(conversation.id, false);
     chatStore.send(conversation.id, body, replyTo, replyQuote);
+    setSide(null);
     onClearReply();
     onSent?.();
     // Desktop keeps the box focused for the next message. Phones: an open emoji panel stays open after
@@ -1266,7 +1297,7 @@ export function Composer({
               }}
               placeholder={hasStaged ? t('Add a caption…') : placeholder}
               placeholderTextColor={colors.textMuted}
-              {...emptyInputDirection(text)}
+              {...(side ? ({ dir: side } as object) : emptyInputDirection(text))}
               // Android browsers: tapping an underlined word opens Chrome's own suggestion popup,
               // which hides the keyboard while it is open (Flock Issues). Without the browser's
               // spellcheck the keyboard's own suggestion bar offers the corrections and stays up.
@@ -1358,6 +1389,7 @@ export function Composer({
                   height: text ? inputHeight : 50,
                   textAlignVertical: 'center',
                 },
+                side && ({ direction: side, textAlign: side === 'rtl' ? 'right' : 'left' } as object),
                 noOutline,
                 persianFont(text || placeholder, { fontFamily: fonts.regular }),
               ]}
