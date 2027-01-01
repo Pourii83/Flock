@@ -26,6 +26,69 @@ function Wheel({ label, count, value, text, onChange, grow }: { label: string; c
   useLayoutEffect(() => {
     list.current?.scrollTo({ y: at.current * ROW, animated: false });
   }, []);
+  // A mouse can't drag a scrolling list by itself (Flock Issues); fingers and the wheel already move it.
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const node = list.current?.getScrollableNode() as HTMLElement | undefined;
+    if (!node) return;
+    let drag: { y: number; top: number; moved: boolean; speed: number; lastY: number; lastAt: number } | null = null;
+    let swallowClick = false;
+    let settle: ReturnType<typeof setTimeout> | undefined;
+    const down = (e: PointerEvent) => {
+      swallowClick = false;
+      if (e.pointerType !== 'mouse' || e.button !== 0) return;
+      clearTimeout(settle);
+      drag = { y: e.clientY, top: node.scrollTop, moved: false, speed: 0, lastY: e.clientY, lastAt: e.timeStamp };
+    };
+    const move = (e: PointerEvent) => {
+      if (!drag) return;
+      if (!drag.moved && Math.abs(e.clientY - drag.y) < 4) return;
+      if (!drag.moved) {
+        drag.moved = true;
+        // Snapping would pull every step back to a row.
+        node.style.scrollSnapType = 'none';
+        document.body.style.cursor = 'grabbing';
+      }
+      e.preventDefault();
+      const passed = e.timeStamp - drag.lastAt;
+      if (passed > 0) drag.speed = (drag.lastY - e.clientY) / passed;
+      drag.lastY = e.clientY;
+      drag.lastAt = e.timeStamp;
+      node.scrollTop = drag.top + drag.y - e.clientY;
+    };
+    const up = (e: PointerEvent) => {
+      const done = drag;
+      drag = null;
+      if (!done?.moved) return;
+      swallowClick = true;
+      document.body.style.cursor = '';
+      // Let go while moving, it runs on a little, then rests on a row.
+      const run = e.timeStamp - done.lastAt < 60 ? done.speed * 160 : 0;
+      node.scrollTo({ top: Math.round((node.scrollTop + run) / ROW) * ROW, behavior: 'smooth' });
+      settle = setTimeout(() => (node.style.scrollSnapType = 'y mandatory'), 500);
+    };
+    // The row the drag began on isn't chosen when it ends.
+    const click = (e: MouseEvent) => {
+      if (!swallowClick) return;
+      swallowClick = false;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    node.addEventListener('pointerdown', down);
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    node.addEventListener('click', click, true);
+    return () => {
+      clearTimeout(settle);
+      document.body.style.cursor = '';
+      node.removeEventListener('pointerdown', down);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+      node.removeEventListener('click', click, true);
+    };
+  }, []);
   return (
     <View
       accessible
@@ -60,7 +123,7 @@ function Wheel({ label, count, value, text, onChange, grow }: { label: string; c
           at.current = index;
           onChange(index);
         }}
-        style={Platform.OS === 'web' ? ({ scrollSnapType: 'y mandatory', overscrollBehavior: 'contain' } as object) : undefined}
+        style={Platform.OS === 'web' ? ({ scrollSnapType: 'y mandatory', overscrollBehavior: 'contain', cursor: 'grab', userSelect: 'none' } as object) : undefined}
         contentContainerStyle={{ paddingVertical: ROW * ((ROWS - 1) / 2) }}>
         {Array.from({ length: count }, (_, i) => {
           const away = Math.abs(i - value);
@@ -112,9 +175,8 @@ export function ScheduleDialog({ initial, onPick, onClose }: { initial?: number;
   const [start] = useState(() => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    // The next full hour, unless there is a time already.
-    const first = new Date(initial && initial > Date.now() ? initial : Date.now() + 3_600_000);
-    if (!(initial && initial > Date.now())) first.setMinutes(0);
+    // It opens on the present time (Flock Issues), unless there is a time already.
+    const first = new Date(initial && initial > Date.now() ? initial : Date.now());
     const midnight = new Date(first);
     midnight.setHours(0, 0, 0, 0);
     return { today: today.getTime(), day: Math.round((midnight.getTime() - today.getTime()) / DAY_MS), hour: first.getHours(), minute: first.getMinutes() };
