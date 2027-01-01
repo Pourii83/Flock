@@ -76,7 +76,7 @@ function SentVoicePlayer({ url, mine, waveform, duration, title, subtitle, conve
   };
 
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 250 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, width: 250, maxWidth: '100%' }}>
       <Pressable
         onPress={toggle}
         accessibilityLabel={playing ? t('Pause') : t('Play voice message')}

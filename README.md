@@ -40,12 +40,14 @@ More screenshots, phones included, are in the [documentation](https://docs.flock
 
 - 💬 **Chats**: direct messages, groups and channels, with replies, reactions, file sharing (the admin sets the size limit) and read receipts
 - 🎙️ **Voice messages**: waveform, playback that keeps going between chats, 1×/1.5×/2× speed
+- 🎞️ **My GIFs**: your own GIF and MP4 files next to the emojis, and emojis that move
+- 🗓️ **Scheduled messages and drafts**: hold or right-click Send to pick a time; unfinished messages follow you to every device
 - 🔔 **Notifications**: on Android (through Google or straight from your server) and through Web Push in browsers and the installed web app (PWA), even when Flock is closed
 - 🔗 **Invite links**: anyone can join a group or channel with one tap; the owner can revoke the link
 - 🔒 **Secret chats**: optional end-to-end encryption; the server only stores ciphertext
 - 📞 **Voice & video calls**: one-to-one or in groups, full-screen video, screen sharing and noise cancellation
 - 🎟️ **Meeting links**: guests join a call from their browser, no account needed
-- 🛡️ **Admin settings**: create accounts, sign-up, guest access, upload limits and file retention, right inside the app
+- 🛡️ **Admin settings**: create accounts, sign-up, guest access, upload, GIF, call-size and password limits, and file retention, right inside the app
 - ☁️ **One-click cloud**: deploy the whole app on Railway or Render, no terminal needed
 - 🎨 **Themes**: Flock, Telegram and Liquid Glass, each light or dark, with any accent color
 - 📱 **Every device**: installable web app (PWA), Android and Windows

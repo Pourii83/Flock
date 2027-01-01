@@ -104,7 +104,7 @@ export function VoicePlayer({
 
   const shape = clockOf(time);
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 8 : 10, minWidth: compact ? 0 : 250, ...(compact ? { flex: 1, alignSelf: 'stretch' } : null) }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: compact ? 8 : 10, ...(compact ? { minWidth: 0, flex: 1, alignSelf: 'stretch' } : { width: 250, maxWidth: '100%' }) }}>
       <Pressable
         onPress={toggle}
         accessibilityLabel={playing ? t('Pause') : t('Play voice message')}
