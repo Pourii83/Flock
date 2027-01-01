@@ -341,6 +341,23 @@ const SESSION_CUTOFF_MS = `
   UPDATE users SET sessions_valid_after_ms = sessions_valid_after * 1000 WHERE sessions_valid_after > 0;
 `;
 
+// Secret chats v2 (docs/security/e2ee-design.md): a device's identity and its prekeys. Public halves only.
+// A device without an identity is a v1 one and keeps working as before.
+const DEVICE_BUNDLES = `
+  ALTER TABLE device_keys ADD COLUMN IF NOT EXISTS identity_key TEXT;
+  ALTER TABLE device_keys ADD COLUMN IF NOT EXISTS agree_key TEXT;
+  ALTER TABLE device_keys ADD COLUMN IF NOT EXISTS agree_signature TEXT;
+  CREATE TABLE IF NOT EXISTS device_prekeys (
+    device_id UUID NOT NULL REFERENCES device_keys(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL CHECK (kind IN ('signed', 'once')),
+    key_id INTEGER NOT NULL,
+    public_key TEXT NOT NULL,
+    signature TEXT,
+    created_at BIGINT NOT NULL,
+    PRIMARY KEY (device_id, kind, key_id)
+  );
+`;
+
 const MIGRATIONS = [
   { version: 1, name: 'base schema', sql: BASE_SCHEMA },
   { version: 2, name: 'data cleanups', sql: BACKFILLS },
@@ -351,6 +368,7 @@ const MIGRATIONS = [
   { version: 7, name: 'scheduled messages', sql: SCHEDULED },
   { version: 8, name: 'gifs', sql: GIFS },
   { version: 9, name: 'session cutoff in milliseconds', sql: SESSION_CUTOFF_MS },
+  { version: 10, name: 'device bundles', sql: DEVICE_BUNDLES },
 ];
 
 export async function migrate() {

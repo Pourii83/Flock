@@ -65,6 +65,10 @@ export const messagesPerUser = createLimiter({ limit: envInt('MESSAGE_MAX_PER_MI
 export const uploadsPerUser = createLimiter({ limit: envInt('UPLOAD_MAX_PER_HOUR', 200), windowMs: 60 * MINUTE });
 /** Link previews per account: each one makes the server fetch a page. */
 export const previewsPerUser = createLimiter({ limit: envInt('PREVIEW_MAX_PER_MIN', 60), windowMs: MINUTE });
+/** Key bundles asked for, per account: each one uses up a one-time key of the other device. */
+export const bundlesPerUser = createLimiter({ limit: envInt('BUNDLE_MAX_PER_HOUR', 60), windowMs: 60 * MINUTE });
+/** The same, per account and device, so that one person can't use up someone's one-time keys. */
+export const bundlesPerDevice = createLimiter({ limit: 10, windowMs: 60 * MINUTE });
 /** New meeting links per account. */
 export const roomsPerUser = createLimiter({ limit: envInt('ROOM_MAX_PER_HOUR', 30), windowMs: 60 * MINUTE });
 /** ICE/TURN credential requests per account or meeting guest. */

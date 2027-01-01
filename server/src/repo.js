@@ -1125,6 +1125,148 @@ export async function registerDevice(userId, publicKey) {
 const ownsDevice = async (userId, deviceId) =>
   isUuid(deviceId) && !!(await one('SELECT 1 FROM device_keys WHERE id = $1 AND user_id = $2', [deviceId, userId]));
 
+// Secret chats v2: each device's bundle, which others use to start a session with it. The server looks at
+// the keys' form and number only; whose they are and whether the signatures hold, the devices check.
+
+const MAX_BUNDLE_DEVICES = 20; // per person
+const MAX_ONE_TIME_PREKEYS = 200; // waiting, per device
+const keyError = (status, message) => Object.assign(new Error(message), { status });
+/** An Ed25519 signature, base64 (64 bytes). */
+const isSignature = (s) => typeof s === 'string' && /^[A-Za-z0-9+/]{86}==$/.test(s);
+const isKeyId = (n) => Number.isInteger(n) && n >= 0 && n <= 0x7fffffff;
+
+function checkOneTimePrekeys(list) {
+  if (!Array.isArray(list) || list.length > MAX_ONE_TIME_PREKEYS || !list.every((k) => isKeyId(k?.id) && isPublicKey(k.publicKey)) || new Set(list.map((k) => k.id)).size !== list.length)
+    throw keyError(400, 'Invalid one-time keys');
+  return list;
+}
+
+/** My device's row, held until the transaction ends, so its keys are changed by one request at a time. */
+async function lockOwnDevice(client, userId, deviceId) {
+  const device = isUuid(deviceId) && (await client.query('SELECT * FROM device_keys WHERE id = $1 AND user_id = $2 FOR UPDATE', [deviceId, userId])).rows[0];
+  if (!device) throw keyError(404, 'Device not found');
+  return device;
+}
+
+async function insertOneTimePrekeys(client, deviceId, list) {
+  // A key sent twice (the answer to the first try got lost) stays as it is.
+  await client.query(
+    `INSERT INTO device_prekeys (device_id, kind, key_id, public_key, created_at)
+     SELECT $1, 'once', k.id, k.key, $4 FROM unnest($2::int[], $3::text[]) AS k(id, key)
+     ON CONFLICT DO NOTHING`,
+    [deviceId, list.map((k) => k.id), list.map((k) => k.publicKey), now()],
+  );
+  const { rows } = await client.query("SELECT count(*) AS n FROM device_prekeys WHERE device_id = $1 AND kind = 'once'", [deviceId]);
+  if (rows[0].n > MAX_ONE_TIME_PREKEYS) throw keyError(409, 'This device has enough one-time keys');
+  return rows[0].n;
+}
+
+/** Sets a device's identity (once) and its signed prekey (again each time it is rotated). */
+export async function saveDeviceBundle(userId, deviceId, bundle) {
+  const identity = bundle?.identity;
+  const signed = bundle?.signedPrekey;
+  if (!isPublicKey(identity?.sign) || !isPublicKey(identity.agree) || !isSignature(identity.agreeSignature)) throw keyError(400, 'Invalid device identity');
+  if (!isKeyId(signed?.id) || !isPublicKey(signed.publicKey) || !isSignature(signed.signature)) throw keyError(400, 'Invalid signed key');
+  const once = checkOneTimePrekeys(bundle.oneTimePrekeys ?? []);
+  return tx(async (client) => {
+    // The person's row first: two devices registering together are counted one after the other.
+    await client.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
+    const device = await lockOwnDevice(client, userId, deviceId);
+    if (!device.identity_key) {
+      const { rows } = await client.query('SELECT count(*) AS n FROM device_keys WHERE user_id = $1 AND identity_key IS NOT NULL', [userId]);
+      if (rows[0].n >= MAX_BUNDLE_DEVICES) throw keyError(409, 'Too many devices: remove one first');
+      await client.query('UPDATE device_keys SET identity_key = $2, agree_key = $3, agree_signature = $4 WHERE id = $1', [deviceId, identity.sign, identity.agree, identity.agreeSignature]);
+    } else if (device.identity_key !== identity.sign || device.agree_key !== identity.agree || device.agree_signature !== identity.agreeSignature) {
+      // What people compared must not change under them: a new identity is a new device.
+      throw keyError(409, 'This device already has another identity');
+    }
+    await client.query("DELETE FROM device_prekeys WHERE device_id = $1 AND kind = 'signed'", [deviceId]);
+    await client.query("INSERT INTO device_prekeys (device_id, kind, key_id, public_key, signature, created_at) VALUES ($1, 'signed', $2, $3, $4, $5)", [
+      deviceId,
+      signed.id,
+      signed.publicKey,
+      signed.signature,
+      now(),
+    ]);
+    return { oneTimePrekeys: await insertOneTimePrekeys(client, deviceId, once) };
+  });
+}
+
+export async function addOneTimePrekeys(userId, deviceId, list) {
+  checkOneTimePrekeys(list);
+  return tx(async (client) => {
+    if (!(await lockOwnDevice(client, userId, deviceId)).identity_key) throw keyError(409, 'This device has no identity yet');
+    return { oneTimePrekeys: await insertOneTimePrekeys(client, deviceId, list) };
+  });
+}
+
+/** What my device needs to know to keep its keys fresh: how many are left, and how old the signed one is. */
+export async function prekeyState(userId, deviceId) {
+  if (!(await ownsDevice(userId, deviceId))) throw keyError(404, 'Device not found');
+  const row = await one(
+    `SELECT (SELECT count(*) FROM device_prekeys WHERE device_id = $1 AND kind = 'once') AS left,
+            s.key_id, s.created_at
+     FROM (SELECT 1) AS x LEFT JOIN device_prekeys s ON s.device_id = $1 AND s.kind = 'signed'`,
+    [deviceId],
+  );
+  return { oneTimePrekeys: row.left, signedPrekey: row.key_id === null ? null : { id: row.key_id, createdAt: row.created_at } };
+}
+
+const publicIdentity = (d) => ({ sign: d.identity_key, agree: d.agree_key, agreeSignature: d.agree_signature });
+
+export async function listBundleDevices(userId) {
+  const rows = await query('SELECT * FROM device_keys WHERE user_id = $1 AND identity_key IS NOT NULL ORDER BY created_at', [userId]);
+  return rows.map((d) => ({ id: d.id, identity: publicIdentity(d), createdAt: d.created_at }));
+}
+
+export const getBundleDevice = async (deviceId) =>
+  isUuid(deviceId) ? one('SELECT * FROM device_keys WHERE id = $1 AND identity_key IS NOT NULL', [deviceId]) : null;
+
+/** A device's bundle with one of its one-time keys, which is gone from here on: no two people get the same. */
+export async function takeBundle(deviceId) {
+  return tx(async (client) => {
+    const device = (await client.query('SELECT * FROM device_keys WHERE id = $1 AND identity_key IS NOT NULL', [deviceId])).rows[0];
+    const signed = (await client.query("SELECT * FROM device_prekeys WHERE device_id = $1 AND kind = 'signed'", [deviceId])).rows[0];
+    if (!device || !signed) return null;
+    const once = (
+      await client.query(
+        `DELETE FROM device_prekeys WHERE device_id = $1 AND kind = 'once' AND key_id = (
+           SELECT key_id FROM device_prekeys WHERE device_id = $1 AND kind = 'once' ORDER BY key_id LIMIT 1 FOR UPDATE SKIP LOCKED
+         ) RETURNING key_id, public_key`,
+        [deviceId],
+      )
+    ).rows[0];
+    return {
+      deviceId,
+      userId: device.user_id,
+      identity: publicIdentity(device),
+      signedPrekey: { id: signed.key_id, publicKey: signed.public_key, signature: signed.signature },
+      ...(once ? { oneTimePrekey: { id: once.key_id, publicKey: once.public_key } } : {}),
+    };
+  });
+}
+
+/** Takes my device out of v2. Its v1 key stays while a secret chat is bound to it, or that chat couldn't be read. */
+export async function removeDevice(userId, deviceId) {
+  await tx(async (client) => {
+    await lockOwnDevice(client, userId, deviceId);
+    const { rowCount } = await client.query(
+      'DELETE FROM device_keys d WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.secret_initiator_device = d.id OR c.secret_recipient_device = d.id)',
+      [deviceId],
+    );
+    if (rowCount) return;
+    await client.query('DELETE FROM device_prekeys WHERE device_id = $1', [deviceId]);
+    await client.query('UPDATE device_keys SET identity_key = NULL, agree_key = NULL, agree_signature = NULL WHERE id = $1', [deviceId]);
+  });
+}
+
+export async function bothHaveIdentity(secret) {
+  const rows = await query('SELECT 1 FROM device_keys WHERE id = ANY($1::uuid[]) AND identity_key IS NOT NULL', [
+    [secret.secret_initiator_device, secret.secret_recipient_device].filter(Boolean),
+  ]);
+  return rows.length === 2;
+}
+
 /** Always a new conversation: several secret chats with the same person can exist (one per device pair). */
 export async function createSecretConversation(meId, otherId, deviceId) {
   if (!isUuid(otherId) || otherId === meId || !(await getUserRow(otherId))) throw new Error('Pick someone to chat with');

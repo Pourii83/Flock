@@ -1,7 +1,7 @@
 import { preview } from './link-preview.js';
 import { Router } from 'express';
 import crypto from 'node:crypto';
-import { allow, icePerIdentity, loginFailsPerIp, loginFailsPerUser, messagesPerUser, previewsPerUser, publicPerIp, registerPerIp, rejectIfBlocked, roomsPerUser, SLOW_DOWN, throttle, uploadsPerUser, writesPerUser } from './ratelimit.js';
+import { allow, bundlesPerDevice, bundlesPerUser, icePerIdentity, loginFailsPerIp, loginFailsPerUser, messagesPerUser, previewsPerUser, publicPerIp, registerPerIp, rejectIfBlocked, roomsPerUser, SLOW_DOWN, throttle, uploadsPerUser, writesPerUser } from './ratelimit.js';
 import { checkPassword, describeAgent, endOwnSession, endSession, hashPassword, listSessions, NO_ACCOUNT_HASH, requireAuth, revokeSessions, signFileLink, signGuestToken, signToken, tokenHash, verifyFileLink, verifyGuestToken, verifySession } from './auth.js';
 import { deleteAvatar, saveAvatar } from './avatars.js';
 import { copyStoredFile, decodeFilename, deleteStoredFile, receiveFile, receiveGif, safeMimeType, storedFilePath } from './files.js';
@@ -674,6 +674,63 @@ export function createRouter(realtime) {
     }
   });
 
+  // Secret chats v2: what other devices need to start a session with one of mine. The server keeps and
+  // hands out public keys; whether their signatures hold is for the device that receives them to check.
+  const keyError = (res, e) => {
+    if (!e.status) throw e;
+    res.status(e.status).json({ error: e.message });
+  };
+  r.put('/devices/:id/bundle', async (req, res) => {
+    try {
+      res.json(await repo.saveDeviceBundle(req.userId, req.params.id, req.body));
+    } catch (e) {
+      keyError(res, e);
+    }
+  });
+  r.get('/devices/:id/prekeys', async (req, res) => {
+    try {
+      res.json(await repo.prekeyState(req.userId, req.params.id));
+    } catch (e) {
+      keyError(res, e);
+    }
+  });
+  r.post('/devices/:id/prekeys', async (req, res) => {
+    try {
+      res.status(201).json(await repo.addOneTimePrekeys(req.userId, req.params.id, req.body?.oneTimePrekeys));
+    } catch (e) {
+      keyError(res, e);
+    }
+  });
+  r.delete('/devices/:id', async (req, res) => {
+    try {
+      await repo.removeDevice(req.userId, req.params.id);
+      res.json({ ok: true });
+    } catch (e) {
+      keyError(res, e);
+    }
+  });
+  const refuseKeys = async (req, res, ownerId) => {
+    if (ownerId === req.userId || !(await repo.eitherBlocked(req.userId, ownerId))) return false;
+    res.status(403).json({ error: (await repo.blockedBy(ownerId, req.userId)) ? BLOCKED_BY_PEER : BLOCKED });
+    return true;
+  };
+  // Someone's devices and who they say they are. Looking uses nothing up.
+  r.get('/users/:id/devices', async (req, res) => {
+    if (!isUuid(req.params.id)) return res.status(404).json({ error: 'User not found' });
+    if (await refuseKeys(req, res, req.params.id)) return;
+    res.json(await repo.listBundleDevices(req.params.id));
+  });
+  // A POST, because it takes one of the device's one-time keys.
+  r.post('/devices/:id/bundle', async (req, res) => {
+    const device = await repo.getBundleDevice(req.params.id);
+    if (!device) return res.status(404).json({ error: 'Device not found' });
+    if (await refuseKeys(req, res, device.user_id)) return;
+    if (!allow(bundlesPerUser, req.userId, res) || !allow(bundlesPerDevice, `${req.userId}:${device.id}`, res)) return;
+    const bundle = await repo.takeBundle(device.id);
+    if (!bundle) return res.status(404).json({ error: 'Device not found' });
+    res.json(bundle);
+  });
+
   r.post('/conversations/secret', async (req, res) => {
     if (isUuid(req.body?.userId) && (await repo.eitherBlocked(req.userId, req.body.userId)))
       return res.status(403).json({ error: (await repo.blockedBy(req.body.userId, req.userId)) ? BLOCKED_BY_PEER : BLOCKED });
@@ -801,9 +858,19 @@ export function createRouter(realtime) {
     res.json(await repo.listPinnedMessages(req.params.id, await repo.clearedAt(req.params.id, req.userId))),
   );
 
+  /** A v2 envelope between the two devices of this chat. Its form only: the server can't read more of it. */
+  const isEnvelopeV2 = ({ h, c }, secret) => {
+    const devices = [secret.secret_initiator_device, secret.secret_recipient_device];
+    return (
+      typeof c === 'string' && !!h && typeof h === 'object' && h.f !== h.t && devices.includes(h.f) && devices.includes(h.t) && typeof h.k === 'string' &&
+      [h.p, h.n].every((n) => Number.isInteger(n) && n >= 0) && (h.s === undefined || (!!h.s && typeof h.s === 'object'))
+    );
+  };
+
   /**
    * The text to store for a message in this conversation: plain text up to 4000 characters, or,
-   * in end-to-end encrypted chats, only a v1 ciphertext envelope once both devices are known.
+   * in end-to-end encrypted chats, only a ciphertext envelope once both devices are known: v1, or v2
+   * between two devices that both have a v2 identity.
    */
   async function messageText(conversationId, rawBody) {
     const body = String(rawBody ?? '').trim();
@@ -818,7 +885,11 @@ export function createRouter(realtime) {
       } catch {
         envelope = null;
       }
-      if (envelope?.v !== 1 || typeof envelope.n !== 'string' || typeof envelope.c !== 'string' || body.length > 16000)
+      const sealed =
+        envelope?.v === 2
+          ? isEnvelopeV2(envelope, secret) && (await repo.bothHaveIdentity(secret))
+          : envelope?.v === 1 && typeof envelope.n === 'string' && typeof envelope.c === 'string';
+      if (!sealed || body.length > 16000)
         return { error: { status: 400, message: 'Secret chats only accept encrypted messages' } };
     } else if (body.length > 4000) return { error: { status: 400, message: 'Message is too long' } };
     return { body };

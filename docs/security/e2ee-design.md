@@ -151,6 +151,14 @@ files.
 - Tables: keep `device_keys` for the identity key and device id; add `device_prekeys` for signed and
   one-time prekeys with their signatures and expiry. A v2 message body limit is checked on shape
   (`v: 2`) like v1 does.
+- **Step 2 as built** (`server/src/routes.js`, `server/test/devices.test.js`): `PUT /devices/:id/bundle` sets
+  the identity once and rotates the signed prekey (only the newest is kept); `GET` and `POST
+  /devices/:id/prekeys` count and add one-time prekeys; `GET /users/:id/devices` lists someone's devices and
+  identities; `POST /devices/:id/bundle` hands out a bundle and uses up one one-time prekey; `DELETE
+  /devices/:id` takes a device out of v2 (its v1 key stays while a secret chat is bound to it). At most 20 v2
+  devices per person and 200 waiting one-time prekeys per device. Handing out bundles has its own limits and
+  stops when either person blocked the other. A v2 envelope is taken only when it names the chat's two
+  devices and both have a v2 identity.
 - The server still cannot read secret chats, but it can drop, delay or reorder envelopes, and it
   sees the metadata listed in section 1. This must be stated in the UI and docs.
 
