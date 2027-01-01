@@ -328,12 +328,15 @@ async function loadConversations(meId, onlyId) {
       memberCount: members.length,
       description: c.description ?? '',
       // Secret chats: the two device keys messages are encrypted between (recipient set once accepted).
+      // v2 chats are on all devices of both people; the ids are there for older apps, which then say that
+      // the chat is on another device instead of offering to accept it.
       secret: c.secret
         ? {
+            version: c.secret_version,
             initiatorUserId: c.secret_initiator_user ?? c.created_by,
             initiatorDeviceId: c.secret_initiator_device,
             initiatorKey: c.secret_initiator_key,
-            recipientDeviceId: c.secret_recipient_device,
+            recipientDeviceId: c.secret_version === 2 ? c.id : c.secret_recipient_device,
             recipientKey: c.secret_recipient_key,
           }
         : null,
@@ -1128,9 +1131,15 @@ const ownsDevice = async (userId, deviceId) =>
 // Secret chats v2: each device's bundle, which others use to start a session with it. The server looks at
 // the keys' form and number only; whose they are and whether the signatures hold, the devices check.
 
-const MAX_BUNDLE_DEVICES = 20; // per person
+const MAX_BUNDLE_DEVICES = 20; // per person, signed in
 const MAX_ONE_TIME_PREKEYS = 200; // waiting, per device
 const keyError = (status, message) => Object.assign(new Error(message), { status });
+/**
+ * A v2 device others encrypt to: it has an identity, and the session it is used with is still signed in.
+ * So signing a device out (there, from another one, or with a new password) takes it out of secret chats.
+ */
+const IN_USE = `d.identity_key IS NOT NULL AND EXISTS (
+  SELECT 1 FROM sessions s WHERE s.token_hash = d.session_hash AND s.expires_at > extract(epoch FROM now()))`;
 /** An Ed25519 signature, base64 (64 bytes). */
 const isSignature = (s) => typeof s === 'string' && /^[A-Za-z0-9+/]{86}==$/.test(s);
 const isKeyId = (n) => Number.isInteger(n) && n >= 0 && n <= 0x7fffffff;
@@ -1162,7 +1171,7 @@ async function insertOneTimePrekeys(client, deviceId, list) {
 }
 
 /** Sets a device's identity (once) and its signed prekey (again each time it is rotated). */
-export async function saveDeviceBundle(userId, deviceId, bundle) {
+export async function saveDeviceBundle(userId, deviceId, bundle, sessionHash) {
   const identity = bundle?.identity;
   const signed = bundle?.signedPrekey;
   if (!isPublicKey(identity?.sign) || !isPublicKey(identity.agree) || !isSignature(identity.agreeSignature)) throw keyError(400, 'Invalid device identity');
@@ -1172,14 +1181,15 @@ export async function saveDeviceBundle(userId, deviceId, bundle) {
     // The person's row first: two devices registering together are counted one after the other.
     await client.query('SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE', [userId]);
     const device = await lockOwnDevice(client, userId, deviceId);
+    const { rows } = await client.query(`SELECT count(*) AS n FROM device_keys d WHERE user_id = $1 AND id <> $2 AND ${IN_USE}`, [userId, deviceId]);
+    if (rows[0].n >= MAX_BUNDLE_DEVICES) throw keyError(409, 'Too many devices: remove one first');
     if (!device.identity_key) {
-      const { rows } = await client.query('SELECT count(*) AS n FROM device_keys WHERE user_id = $1 AND identity_key IS NOT NULL', [userId]);
-      if (rows[0].n >= MAX_BUNDLE_DEVICES) throw keyError(409, 'Too many devices: remove one first');
       await client.query('UPDATE device_keys SET identity_key = $2, agree_key = $3, agree_signature = $4 WHERE id = $1', [deviceId, identity.sign, identity.agree, identity.agreeSignature]);
     } else if (device.identity_key !== identity.sign || device.agree_key !== identity.agree || device.agree_signature !== identity.agreeSignature) {
       // What people compared must not change under them: a new identity is a new device.
       throw keyError(409, 'This device already has another identity');
     }
+    await client.query('UPDATE device_keys SET session_hash = $2 WHERE id = $1', [deviceId, sessionHash]);
     await client.query("DELETE FROM device_prekeys WHERE device_id = $1 AND kind = 'signed'", [deviceId]);
     await client.query("INSERT INTO device_prekeys (device_id, kind, key_id, public_key, signature, created_at) VALUES ($1, 'signed', $2, $3, $4, $5)", [
       deviceId,
@@ -1200,6 +1210,16 @@ export async function addOneTimePrekeys(userId, deviceId, list) {
   });
 }
 
+/** This device is used with this session from now on. Says whether others see a change. */
+export async function useDeviceWith(userId, deviceId, sessionHash) {
+  if (!isUuid(deviceId)) throw keyError(404, 'Device not found');
+  const row = await one('SELECT session_hash FROM device_keys WHERE id = $1 AND user_id = $2 AND identity_key IS NOT NULL', [deviceId, userId]);
+  if (!row) throw keyError(404, 'Device not found');
+  if (row.session_hash === sessionHash) return false;
+  await query('UPDATE device_keys SET session_hash = $2 WHERE id = $1', [deviceId, sessionHash]);
+  return true;
+}
+
 /** What my device needs to know to keep its keys fresh: how many are left, and how old the signed one is. */
 export async function prekeyState(userId, deviceId) {
   if (!(await ownsDevice(userId, deviceId))) throw keyError(404, 'Device not found');
@@ -1215,12 +1235,12 @@ export async function prekeyState(userId, deviceId) {
 const publicIdentity = (d) => ({ sign: d.identity_key, agree: d.agree_key, agreeSignature: d.agree_signature });
 
 export async function listBundleDevices(userId) {
-  const rows = await query('SELECT * FROM device_keys WHERE user_id = $1 AND identity_key IS NOT NULL ORDER BY created_at', [userId]);
+  const rows = await query(`SELECT * FROM device_keys d WHERE user_id = $1 AND ${IN_USE} ORDER BY created_at`, [userId]);
   return rows.map((d) => ({ id: d.id, identity: publicIdentity(d), createdAt: d.created_at }));
 }
 
 export const getBundleDevice = async (deviceId) =>
-  isUuid(deviceId) ? one('SELECT * FROM device_keys WHERE id = $1 AND identity_key IS NOT NULL', [deviceId]) : null;
+  isUuid(deviceId) ? one(`SELECT * FROM device_keys d WHERE id = $1 AND ${IN_USE}`, [deviceId]) : null;
 
 /** A device's bundle with one of its one-time keys, which is gone from here on: no two people get the same. */
 export async function takeBundle(deviceId) {
@@ -1260,36 +1280,52 @@ export async function removeDevice(userId, deviceId) {
   });
 }
 
-export async function bothHaveIdentity(secret) {
-  const rows = await query('SELECT 1 FROM device_keys WHERE id = ANY($1::uuid[]) AND identity_key IS NOT NULL', [
-    [secret.secret_initiator_device, secret.secret_recipient_device].filter(Boolean),
-  ]);
-  return rows.length === 2;
-}
+/** The devices a v2 secret chat is on: every one its two people are signed in on. */
+export const secretDevices = (conversationId) =>
+  query(`SELECT d.id, d.user_id FROM device_keys d JOIN members m ON m.user_id = d.user_id WHERE m.conversation_id = $1 AND ${IN_USE}`, [conversationId]);
 
-/** Always a new conversation: several secret chats with the same person can exist (one per device pair). */
-export async function createSecretConversation(meId, otherId, deviceId) {
+/** Which of my sessions are on a device that reads my v2 secret chats. */
+export const secretSessions = async (userId) =>
+  new Set((await query(`SELECT session_hash FROM device_keys d WHERE user_id = $1 AND ${IN_USE}`, [userId])).map((r) => r.session_hash));
+
+/** Me, and everyone I share a v2 secret chat with: who must know that my devices changed. */
+export const secretContacts = async (userId) =>
+  (
+    await query(
+      `SELECT DISTINCT o.user_id FROM members m JOIN conversations c ON c.id = m.conversation_id AND c.secret AND c.secret_version = 2
+       JOIN members o ON o.conversation_id = c.id WHERE m.user_id = $1`,
+      [userId],
+    )
+  ).map((r) => r.user_id);
+
+/**
+ * v1: always a new conversation, as several with the same person can exist (one per device pair).
+ * v2: one per two people, on all their devices.
+ */
+export async function createSecretConversation(meId, otherId, deviceId, version = 1) {
   if (!isUuid(otherId) || otherId === meId || !(await getUserRow(otherId))) throw new Error('Pick someone to chat with');
   if (!(await ownsDevice(meId, deviceId))) throw new Error('Invalid device key');
+  if (version === 2 && (!(await listBundleDevices(otherId)).length || !(await listBundleDevices(meId)).some((d) => d.id === deviceId)))
+    throw keyError(409, 'This person has no device for the new secret chats yet');
   // One secret chat per pair of people on this device: starting it again opens the existing one
   // (mine from this device, or theirs that I accepted here) instead of piling up copies.
   const existing = await one(
     `SELECT c.id FROM conversations c
      JOIN members a ON a.conversation_id = c.id AND a.user_id = $1
      JOIN members b ON b.conversation_id = c.id AND b.user_id = $2
-     WHERE c.secret AND c.type = 'direct'
-       AND ((c.created_by = $1 AND c.secret_initiator_device = $3) OR (c.created_by = $2 AND c.secret_recipient_device = $3))
+     WHERE c.secret AND c.type = 'direct' AND c.secret_version = $4
+       AND ($4 = 2 OR (c.created_by = $1 AND c.secret_initiator_device = $3) OR (c.created_by = $2 AND c.secret_recipient_device = $3))
      ORDER BY c.created_at DESC LIMIT 1`,
-    [meId, otherId, deviceId],
+    [meId, otherId, deviceId, version],
   );
   if (existing) return existing.id;
   const id = newId();
   const t = now();
   await tx(async (client) => {
     await client.query(
-      `INSERT INTO conversations (id, type, name, description, created_by, created_at, secret, secret_initiator_device)
-       VALUES ($1, 'direct', NULL, '', $2, $3, TRUE, $4)`,
-      [id, meId, t, deviceId],
+      `INSERT INTO conversations (id, type, name, description, created_by, created_at, secret, secret_initiator_device, secret_version)
+       VALUES ($1, 'direct', NULL, '', $2, $3, TRUE, $4, $5)`,
+      [id, meId, t, deviceId, version],
     );
     for (const uid of [meId, otherId]) {
       await client.query("INSERT INTO members (conversation_id, user_id, joined_at, last_read_at, role) VALUES ($1, $2, $3, $3, 'member')", [id, uid, t]);
@@ -1300,13 +1336,15 @@ export async function createSecretConversation(meId, otherId, deviceId) {
 
 export const getSecretState = async (conversationId) =>
   isUuid(conversationId)
-    ? one('SELECT secret, created_by, secret_initiator_device, secret_recipient_device FROM conversations WHERE id = $1', [conversationId])
+    ? one('SELECT secret, secret_version, created_by, secret_initiator_device, secret_recipient_device FROM conversations WHERE id = $1', [conversationId])
     : null;
 
 /** The other person picks the device this secret chat lives on. Only once. */
 export async function acceptSecret(conversationId, meId, deviceId) {
   const state = await getSecretState(conversationId);
   if (!state?.secret || state.created_by === meId) throw new Error('Not a secret chat request');
+  // Only apps from before v2 ask to accept one.
+  if (state.secret_version === 2) throw new Error('Update Flock to open this secret chat');
   if (state.secret_recipient_device) throw new Error('This secret chat was accepted on another device');
   if (!(await ownsDevice(meId, deviceId))) throw new Error('Invalid device key');
   await query('UPDATE conversations SET secret_recipient_device = $2 WHERE id = $1 AND secret_recipient_device IS NULL', [conversationId, deviceId]);

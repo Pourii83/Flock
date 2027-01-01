@@ -121,7 +121,7 @@ app.use((req, res, next) => {
 app.use(cors({ origin: CORS_ORIGIN }));
 // Avatars arrive as base64 JSON; everything else stays small.
 app.use('/api/me/avatar', express.json({ limit: '7mb' }));
-app.use(express.json({ limit: '64kb' }));
+app.use(express.json({ limit: '128kb' }));
 // Public, immutable: file names are random and change on every upload.
 app.use('/api/avatars', express.static(AVATAR_DIR, { immutable: true, maxAge: '365d', index: false, fallthrough: false, setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff') }));
 

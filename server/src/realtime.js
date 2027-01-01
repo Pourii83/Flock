@@ -675,6 +675,10 @@ export function createRealtime(httpServer, corsOrigin) {
     notifyScheduled(userId, conversationId) {
       io.to(userRoom(userId)).emit('scheduled', { conversationId });
     },
+    /** I am signed in on another set of devices: who shares a secret chat with me must encrypt for those. */
+    async notifySecretDevices(userId) {
+      for (const id of new Set([userId, ...(await repo.secretContacts(userId))])) io.to(userRoom(id)).emit('secret:devices', { userId });
+    },
     /** My GIFs changed: my other devices read them again. */
     notifyGifs(userId) {
       io.to(userRoom(userId)).emit('gifs');

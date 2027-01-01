@@ -20,11 +20,6 @@ export const SECRET_FILE_MAX_MB = 50;
 
 /** Plain bytes per NaCl box: big enough for speed, small enough to keep the interface responsive. */
 const CHUNK_BYTES = 2 * 1024 * 1024;
-/**
- * Installed apps up to 2.0.1 open only one-box files, so new files are still sealed as one box while
- * every client learns to open chunks. Turn on once those apps are no longer in use.
- */
-const SEND_CHUNKED: boolean = false;
 const BOX_OVERHEAD = nacl.secretbox.overheadLength;
 const MAX_CHUNK_BYTES = 16 * 1024 * 1024;
 
@@ -101,20 +96,21 @@ async function openChunks(cipher: Uint8Array, key: Uint8Array, nonce: Uint8Array
 
 /**
  * Encrypts a picked/pasted file. Returns the ciphertext as an upload-ready asset and the metadata
- * that goes (encrypted) into the message text.
+ * that goes (encrypted) into the message text. `chunked` in v2 chats; in v1 ones an app up to 2.0.1 may
+ * be on the other side, and those open only files sealed as one box.
  */
-export async function sealFile(asset: DocumentPickerAsset, caption: string | undefined, waveform?: string | null, seconds?: number) {
+export async function sealFile(asset: DocumentPickerAsset, caption: string | undefined, waveform: string | null | undefined, seconds: number | undefined, chunked: boolean) {
   if ((asset.size ?? 0) > SECRET_FILE_MAX_MB * 1024 * 1024) throw new Error(t('Files in secret chats can be up to 50 MB'));
   const plain = await assetBytes(asset);
   const key = nacl.randomBytes(nacl.secretbox.keyLength);
   const nonce = nacl.randomBytes(nacl.secretbox.nonceLength);
   // One chunk is exactly the one-box format.
-  const cipher = await sealChunks(plain, key, nonce, SEND_CHUNKED ? CHUNK_BYTES : Math.max(1, plain.length));
+  const cipher = await sealChunks(plain, key, nonce, chunked ? CHUNK_BYTES : Math.max(1, plain.length));
   const meta: SealedFileMeta = {
     t: 'file',
     k: toBase64(key),
     n: toBase64(nonce),
-    ...(SEND_CHUNKED ? { c: CHUNK_BYTES } : {}),
+    ...(chunked ? { c: CHUNK_BYTES } : {}),
     name: asset.name || 'file',
     mime: asset.mimeType || 'application/octet-stream',
     size: plain.length,
@@ -129,7 +125,7 @@ export async function sealFile(asset: DocumentPickerAsset, caption: string | und
   } else {
     const out = new File(Paths.cache, `sealed-${Date.now()}.bin`);
     out.create({ overwrite: true });
-    out.write(cipher);
+    out.writeSync(cipher);
     upload = { uri: out.uri, name: 'sealed.bin', size: cipher.length, mimeType: 'application/octet-stream', lastModified: Date.now() } as DocumentPickerAsset;
   }
   return { upload, meta };
@@ -191,7 +187,7 @@ export function openSealed(messageId: string, url: string, key: SealedKey, name:
       const safe = name.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(-100) || 'file';
       const out = new File(Paths.cache, `${messageId.slice(0, 8)}-${safe}`);
       out.create({ overwrite: true });
-      out.write(plain);
+      out.writeSync(plain);
       return out.uri;
     })();
     opened.set(messageId, job);

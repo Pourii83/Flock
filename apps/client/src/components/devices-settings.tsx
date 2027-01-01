@@ -39,6 +39,14 @@ function DeviceRow({ session, busy, onEnd }: { session: DeviceSession; busy?: bo
             {t('IP address: {ip}', { ip: session.ip })}
           </T>
         )}
+        {!!session.secretChats && (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <Icon name="lock" size={12} color={colors.teal} />
+            <T variant="bodySm" color={colors.textMuted} numberOfLines={1}>
+              {t('Reads your secret chats')}
+            </T>
+          </View>
+        )}
       </View>
       {onEnd && (
         <Tooltip label={t('Sign out this device')} style={{ alignSelf: 'center' }}>

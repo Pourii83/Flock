@@ -227,10 +227,12 @@ export function createRouter(realtime) {
   r.get('/me/sessions', async (req, res) => {
     const current = tokenHash(req.token);
     const live = realtime.liveSessions(req.userId);
+    const secret = await repo.secretSessions(req.userId);
     const list = (await listSessions(req.userId, current)).map((row) => ({
       id: row.token_hash,
       current: row.token_hash === current,
       online: live.has(row.token_hash),
+      secretChats: secret.has(row.token_hash),
       ...describeAgent(row.user_agent),
       ip: row.ip,
       createdAt: Number(row.created_at),
@@ -587,7 +589,7 @@ export function createRouter(realtime) {
       // An empty caption falls back to the file name, as when it was sent without one.
       const caption = String(req.body?.body ?? '').trim().slice(0, 4000);
       body = caption || message.attachment_name || 'File';
-    } else ({ body, error } = await messageText(message.conversation_id, req.body?.body));
+    } else ({ body, error } = await messageText(message.conversation_id, req.body?.body, req.userId));
     if (error) return res.status(error.status).json({ error: error.message });
     const updated = await repo.updateMessageBody(message.id, body);
     if (!updated) return res.status(404).json({ error: 'Message not found' });
@@ -682,7 +684,18 @@ export function createRouter(realtime) {
   };
   r.put('/devices/:id/bundle', async (req, res) => {
     try {
-      res.json(await repo.saveDeviceBundle(req.userId, req.params.id, req.body));
+      const saved = await repo.saveDeviceBundle(req.userId, req.params.id, req.body, tokenHash(req.token));
+      await realtime.notifySecretDevices(req.userId);
+      res.json(saved);
+    } catch (e) {
+      keyError(res, e);
+    }
+  });
+  // Each time the app starts: this device is used with this session, and how are its keys?
+  r.put('/devices/:id/session', async (req, res) => {
+    try {
+      if (await repo.useDeviceWith(req.userId, req.params.id, tokenHash(req.token))) await realtime.notifySecretDevices(req.userId);
+      res.json(await repo.prekeyState(req.userId, req.params.id));
     } catch (e) {
       keyError(res, e);
     }
@@ -704,6 +717,7 @@ export function createRouter(realtime) {
   r.delete('/devices/:id', async (req, res) => {
     try {
       await repo.removeDevice(req.userId, req.params.id);
+      await realtime.notifySecretDevices(req.userId);
       res.json({ ok: true });
     } catch (e) {
       keyError(res, e);
@@ -735,11 +749,11 @@ export function createRouter(realtime) {
     if (isUuid(req.body?.userId) && (await repo.eitherBlocked(req.userId, req.body.userId)))
       return res.status(403).json({ error: (await repo.blockedBy(req.body.userId, req.userId)) ? BLOCKED_BY_PEER : BLOCKED });
     try {
-      const id = await repo.createSecretConversation(req.userId, req.body?.userId, req.body?.deviceId);
+      const id = await repo.createSecretConversation(req.userId, req.body?.userId, req.body?.deviceId, req.body?.version === 2 ? 2 : 1);
       await realtime.notifyConversation(id);
       res.status(201).json(await repo.getConversation(id, req.userId));
     } catch (e) {
-      res.status(400).json({ error: e.message });
+      res.status(e.status ?? 400).json({ error: e.message });
     }
   });
 
@@ -858,29 +872,48 @@ export function createRouter(realtime) {
     res.json(await repo.listPinnedMessages(req.params.id, await repo.clearedAt(req.params.id, req.userId))),
   );
 
-  /** 4000 characters of three bytes each, sealed and in base64, with a v2 header around them. */
+  /** 4000 characters of three bytes each, sealed and in base64. */
   const MAX_ENVELOPE = 20_000;
+  /** The same once, and its key sealed for each device of both people. */
+  const MAX_ENVELOPE_V2 = 60_000;
 
-  /** A v2 envelope between the two devices of this chat. Its form only: the server can't read more of it. */
-  const isEnvelopeV2 = ({ h, c }, secret) => {
-    const devices = [secret.secret_initiator_device, secret.secret_recipient_device];
+  /** One device's copy of the key. Its form only: the server can't read more of it. */
+  const isSealedKey = (e) => {
+    const h = e?.h;
     return (
-      typeof c === 'string' && !!h && typeof h === 'object' && h.f !== h.t && devices.includes(h.f) && devices.includes(h.t) && typeof h.k === 'string' &&
+      typeof e?.c === 'string' && !!h && typeof h === 'object' && [h.f, h.t, h.k].every((x) => typeof x === 'string') &&
       [h.p, h.n].every((n) => Number.isInteger(n) && n >= 0) && (h.s === undefined || (!!h.s && typeof h.s === 'object'))
     );
   };
 
   /**
-   * The text to store for a message in this conversation: plain text up to 4000 characters, or,
-   * in end-to-end encrypted chats, only a ciphertext envelope once both devices are known: v1, or v2
-   * between two devices that both have a v2 identity.
+   * A v2 message: one sealed text, and its key for every device the two people are signed in on, except
+   * the sending one. `devices` when the sender's list isn't (or no longer) that one: it must look again,
+   * so nobody's new device is left out and no signed-out one goes on reading.
    */
-  async function messageText(conversationId, rawBody) {
+  async function checkEnvelopeV2({ c, k }, conversationId, userId) {
+    if (typeof c !== 'string' || !Array.isArray(k) || !k.length || k.length > 100 || !k.every(isSealedKey)) return 'bad';
+    const from = k[0].h.f;
+    const devices = await repo.secretDevices(conversationId);
+    if (!k.every((e) => e.h.f === from)) return 'bad';
+    const mine = devices.find((d) => d.id === from);
+    const others = new Set(devices.filter((d) => d !== mine).map((d) => d.id));
+    const named = new Set(k.map((e) => e.h.t));
+    if (named.size !== k.length || (mine && mine.user_id !== userId)) return 'bad';
+    return mine && named.size === others.size && [...named].every((id) => others.has(id)) ? 'ok' : 'devices';
+  }
+
+  /**
+   * The text to store for a message in this conversation: plain text up to 4000 characters, or,
+   * in end-to-end encrypted chats, only a ciphertext envelope of the chat's own version.
+   */
+  async function messageText(conversationId, rawBody, userId) {
     const body = String(rawBody ?? '').trim();
     if (!body) return { error: { status: 400, message: 'Message is empty' } };
     const secret = await repo.getSecretState(conversationId);
     if (secret?.secret) {
-      if (!secret.secret_recipient_device)
+      const v2 = secret.secret_version === 2;
+      if (!v2 && !secret.secret_recipient_device)
         return { error: { status: 409, message: 'Waiting for the other person to accept the secret chat' } };
       let envelope = null;
       try {
@@ -888,11 +921,16 @@ export function createRouter(realtime) {
       } catch {
         envelope = null;
       }
-      const sealed =
-        envelope?.v === 2
-          ? isEnvelopeV2(envelope, secret) && (await repo.bothHaveIdentity(secret))
-          : envelope?.v === 1 && typeof envelope.n === 'string' && typeof envelope.c === 'string';
-      if (!sealed || body.length > MAX_ENVELOPE)
+      const checked =
+        envelope?.v !== (v2 ? 2 : 1) || body.length > (v2 ? MAX_ENVELOPE_V2 : MAX_ENVELOPE)
+          ? 'bad'
+          : v2
+            ? await checkEnvelopeV2(envelope, conversationId, userId)
+            : typeof envelope.n === 'string' && typeof envelope.c === 'string'
+              ? 'ok'
+              : 'bad';
+      if (checked === 'devices') return { error: { status: 409, message: 'The devices in this chat changed' } };
+      if (checked !== 'ok')
         return { error: { status: 400, message: 'Secret chats only accept encrypted messages' } };
     } else if (body.length > 4000) return { error: { status: 400, message: 'Message is too long' } };
     return { body };
@@ -929,7 +967,7 @@ export function createRouter(realtime) {
   r.post('/conversations/:id/messages', member, throttle(messagesPerUser), async (req, res) => {
     if (await postingBlocked(req.params.id, req.userId)) return res.status(403).json({ error: CHANNEL_READ_ONLY });
     if (await repo.directBlocked(req.params.id, req.userId)) return res.status(403).json({ error: await blockedError(req.params.id, req.userId) });
-    const { body, error } = await messageText(req.params.id, req.body?.body);
+    const { body, error } = await messageText(req.params.id, req.body?.body, req.userId);
     if (error) return res.status(error.status).json({ error: error.message });
     // A quoted part of the replied-to message (not in secret chats: there the server only sees ciphertext).
     const rawQuote = typeof req.body?.replyQuote === 'string' ? req.body.replyQuote.trim().slice(0, 1000) : '';
@@ -1017,7 +1055,7 @@ export function createRouter(realtime) {
         await cleanupUploaded();
         return res.status(413).json({ error: 'Files in secret chats can be up to 50 MB' });
       }
-      const checked = await messageText(req.params.id, req.body?.sealed);
+      const checked = await messageText(req.params.id, req.body?.sealed, req.userId);
       if (checked.error) {
         await cleanupUploaded();
         return res.status(checked.error.status).json({ error: checked.error.message });

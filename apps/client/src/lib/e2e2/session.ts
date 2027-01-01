@@ -1,6 +1,6 @@
 // Secret chats v2, step 1 of docs/security/e2ee-design.md: device keys, starting a session (X3DH) and its
-// messages (Double Ratchet). Nothing uses it yet, and nothing here talks to the server or to storage: the
-// caller keeps the secrets and the sessions, which are plain JSON.
+// messages (Double Ratchet). Nothing here talks to the server or to storage: the caller (secret.ts, through
+// chat.ts) keeps the secrets and the sessions, which are plain JSON.
 //
 // The app must set NaCl's random source first (lib/e2e.ts does); without one NaCl throws, it never guesses.
 import nacl from 'tweetnacl';

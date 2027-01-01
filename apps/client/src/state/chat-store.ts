@@ -7,6 +7,7 @@ import type { DocumentPickerAsset } from 'expo-document-picker';
 import { api, setGuestPass } from '@/lib/api';
 import { getApiUrl } from '@/lib/config';
 import { decryptText, encryptText, forgetLoadedDevice, keepSecret, loadDevice, onDeviceChange, secretStatus } from '@/lib/e2e';
+import { devicesChanged, checkDevices, confirmDevices, deviceSince, forgetChat, forgetMessage, forgetWords, onSecretChange, openedText, openMessages, recall, renewSecret, sendSealed, startSecret, stopSecret, type SealedItem } from '@/lib/e2e2/secret';
 import { callPreview, parseCallLog } from '@/lib/call-log';
 import { receiveDraft, stopDrafts, syncDrafts } from '@/lib/drafts';
 import { clearAllStaged } from '@/lib/staged-files';
@@ -59,6 +60,9 @@ const initialState = (): State => ({
 
 const sortConversations = (list: Conversation[]) => [...list].sort((a, b) => compareConversations(a, b));
 
+/** How far back a v2 secret chat is opened when this device was away: 40 pages of 50. */
+const CATCH_UP_PAGES = 40;
+
 /**
  * Single source of truth for chats: REST for history, Socket.IO for live updates.
  * Components read slices through `useChat(selector)`.
@@ -94,8 +98,10 @@ class ChatStore {
     this.stop();
     this.me = me;
     // Secret chats need this device's key; once it's loaded, decrypt what's already here.
-    this.stopDeviceWatch = onDeviceChange(() => this.revealAll());
+    const watches = [onDeviceChange(() => this.revealAll()), onSecretChange(() => this.revealAll())];
+    this.stopDeviceWatch = () => watches.forEach((stop) => stop());
     void loadDevice(me.id);
+    void startSecret(me.id);
     const socket = io(getApiUrl(), { auth: { token }, transports: ['websocket', 'polling'] });
     this.socket = socket;
     this.stopResumeWatch = watchResume(() => {
@@ -111,6 +117,7 @@ class ChatStore {
     let connectedBefore = false;
     socket.on('connect', () => {
       this.set({ connected: true });
+      void renewSecret(me.id);
       refreshScheduled();
       // Then the unsent texts: which chats they may be sent for is known only from the list.
       void this.refreshConversations().then(() => {
@@ -126,6 +133,7 @@ class ChatStore {
     });
     socket.on('mark', ({ key, value }: { key: string; value: number }) => this.set((s) => ({ marks: mergeMarks(s.marks, { [key]: value }) })));
     socket.on('draft', receiveDraft);
+    socket.on('secret:devices', ({ userId }: { userId: string }) => void devicesChanged(userId).then(() => this.reopen()));
     socket.on('gifs', () => void loadGifs().catch(() => {}));
     socket.on('scheduled', ({ conversationId }: { conversationId: string }) => scheduledChanged(conversationId));
     socket.on('disconnect', (reason) => {
@@ -135,10 +143,11 @@ class ChatStore {
       // device that changed the password itself has its fresh token by then.
       if (reason === 'io server disconnect') setTimeout(() => void api.me().catch(() => {}), 2000);
     });
-    socket.on('message:new', (m: Message) => this.receiveMessage(m));
-    socket.on('message:updated', (payload: { conversationId?: string; message?: Message } | Message) =>
-      this.updateMessage((payload as { message?: Message }).message ?? (payload as Message)),
-    );
+    socket.on('message:new', (m: Message) => this.whenOpen(m, () => this.receiveMessage(m)));
+    socket.on('message:updated', (payload: { conversationId?: string; message?: Message } | Message) => {
+      const m = (payload as { message?: Message }).message ?? (payload as Message);
+      this.whenOpen(m, () => this.updateMessage(m));
+    });
     socket.on('message:deleted', (payload: unknown) => this.removeMessage(payload));
     socket.on('message:pinned', (payload: unknown) => this.handlePinned(payload));
     socket.on('message:reactions', ({ conversationId, messageId, reactions }: { conversationId: string; messageId: string; reactions: Reaction[] }) =>
@@ -194,6 +203,83 @@ class ChatStore {
 
   // ---------- secret chats ----------
 
+  private isV2 = (c: Conversation | undefined) => c?.secret?.version === 2;
+
+  /** What can be opened in these messages of a v2 chat: their own texts and the ones they quote. */
+  private sealedIn(messages: Message[]): SealedItem[] {
+    const sealed = (kind: string | undefined) => !kind || kind === 'text' || kind === 'file';
+    return messages.flatMap((m) => [
+      ...(m.replyTo && !m.replyTo.deleted && sealed(m.replyTo.kind) ? [{ id: m.replyTo.id, senderId: m.replyTo.senderId, body: m.sealedReply ?? m.replyTo.body }] : []),
+      ...(sealed(m.kind) ? [{ id: m.id, senderId: m.senderId, body: m.sealedBody ?? m.body }] : []),
+    ]);
+  }
+
+  /** Opens what a v2 chat's messages (oldest first) hold, then all of them as they are shown. */
+  private async opened(conversationId: string, messages: Message[]): Promise<Message[]> {
+    const c = this.state.conversations.find((x) => x.id === conversationId);
+    if (this.isV2(c)) await openMessages(c!, this.sealedIn(messages)).catch(() => {});
+    return messages.map((m) => this.reveal(m));
+  }
+
+  private openings: Promise<unknown> = Promise.resolve();
+  /** A message of a v2 chat is opened before it is dealt with, one after another; any other goes on at once. */
+  private whenOpen(m: Message, then: () => void) {
+    const c = this.state.conversations.find((x) => x.id === m.conversationId);
+    if (!this.isV2(c)) return then();
+    const me = this.me;
+    this.openings = this.openings
+      .then(() => openMessages(c!, this.sealedIn([m])))
+      .catch(() => {})
+      .then(() => me === this.me && then());
+  }
+
+  /** Opens what was still closed in everything loaded, after new devices were confirmed. */
+  private async reopen() {
+    for (const c of this.state.conversations.filter((x) => this.isV2(x))) {
+      const closed = (this.state.messages[c.id] ?? []).filter((m) => m.secret === 'locked');
+      if (closed.length) await openMessages(c, this.sealedIn(closed)).catch(() => {});
+      void this.catchUp(c.id);
+    }
+  }
+
+  async confirmSecretDevices(c: Conversation) {
+    await confirmDevices(c);
+    await this.reopen();
+  }
+
+  private catchingUp = new Set<string>();
+  /**
+   * A v2 chat's messages open in order, and keys of passed-over ones are kept for a while only: what came
+   * while this device was away is opened from the oldest on, back to the last one it opened.
+   */
+  private async catchUp(id: string) {
+    const c = this.state.conversations.find((x) => x.id === id);
+    if (!c?.lastMessage || !this.isV2(c) || c.lastMessage.secret !== 'locked' || this.catchingUp.has(id)) return;
+    this.catchingUp.add(id);
+    try {
+      let all: Message[] = [];
+      for (let page = 0; page < CATCH_UP_PAGES; page++) {
+        const list = await api.messages(id, all[0]?.createdAt);
+        all = [...list, ...all];
+        if (list.length < 50 || (await recall(c, this.sealedIn(list))) || list[0]!.createdAt < deviceSince()) break;
+      }
+      await openMessages(c, this.sealedIn(all));
+      this.revealAll();
+    } catch {
+      // Not connected: the next connection tries again.
+    } finally {
+      this.catchingUp.delete(id);
+    }
+  }
+
+  /** Seals a text the way this secret chat does and hands it to `send`. */
+  private async sendSecret<T>(c: Conversation, text: string, send: (wire: string) => Promise<T>): Promise<T> {
+    if (this.isV2(c)) return sendSealed(c, text, send);
+    const status = secretStatus(c, this.me?.id);
+    if (status?.state !== 'ready' || !('peerKey' in status)) throw new Error(t('This secret chat can’t be used on this device now'));
+    return send(encryptText(text, status.peerKey));
+  }
+
   /** Decrypts a secret-chat message for display (and its quoted reply); other messages pass through. */
   private reveal(m: Message, conversation?: Conversation): Message {
     // Call log entries are plaintext metadata: parse once, and give list previews a readable one-liner.
@@ -205,17 +291,23 @@ class ChatStore {
     const c = conversation ?? this.state.conversations.find((x) => x.id === m.conversationId);
     if (!c?.secret || (m.kind !== 'text' && m.kind !== 'file') || m.secret === 'ok') return m;
     const status = secretStatus(c, this.me?.id);
-    const open = (body: string) => (status?.state === 'ready' ? decryptText(body, status.peerKey) : null);
-    const body = open(m.body);
+    const v2 = this.isV2(c);
+    const open = (body: string, id: string, senderId: string) =>
+      v2 ? openedText(c.id, { id, senderId, body }) : status?.state === 'ready' && 'peerKey' in status ? decryptText(body, status.peerKey) : null;
+    // v2 ones can open later (a device gets confirmed), so what came stays with them.
+    const sealed: Pick<Message, 'sealedBody' | 'sealedReply'> = v2 ? { sealedBody: m.sealedBody ?? m.body, ...(m.replyTo ? { sealedReply: m.sealedReply ?? m.replyTo.body } : {}) } : {};
+    const locked = v2 ? t('Encrypted message that can’t be read on this device') : t('Encrypted message — readable only on the device this secret chat lives on');
+    const body = open(sealed.sealedBody ?? m.body, m.id, m.senderId);
     // A quoted call log or group note is plaintext, not ciphertext.
     const plainQuote = m.replyTo?.kind === 'call' || m.replyTo?.kind === 'system' || m.replyTo?.deleted;
-    const reply = m.replyTo ? (plainQuote ? m.replyTo.body : open(m.replyTo.body)) : null;
+    const reply = m.replyTo ? (plainQuote ? m.replyTo.body : open(sealed.sealedReply ?? m.replyTo.body, m.replyTo.id, m.replyTo.senderId)) : null;
     // An encrypted file: its real name, type, size, caption and key are inside the text.
     if (m.kind === 'file') {
       const meta = body ? parseSealedMeta(body) : null;
       return {
         ...m,
-        body: meta ? (meta.caption || meta.name) : t('Encrypted message — readable only on the device this secret chat lives on'),
+        ...sealed,
+        body: meta ? (meta.caption || meta.name) : locked,
         secret: meta ? 'ok' : 'locked',
         attachment:
           meta && m.attachment
@@ -226,7 +318,8 @@ class ChatStore {
     }
     return {
       ...m,
-      body: body ?? t('Encrypted message — readable only on the device this secret chat lives on'),
+      ...sealed,
+      body: body ?? locked,
       secret: body === null ? 'locked' : 'ok',
       replyTo: m.replyTo ? { ...m.replyTo, body: reply ?? t('Encrypted message') } : null,
     };
@@ -264,6 +357,7 @@ class ChatStore {
     clearScheduled();
     clearGifs();
     forgetLoadedDevice();
+    stopSecret();
     this.socket?.removeAllListeners();
     this.socket?.disconnect();
     this.socket = null;
@@ -287,6 +381,10 @@ class ChatStore {
         activeCalls: Object.fromEntries(calls.map((c) => [c.conversationId, c])),
         loaded: true,
       });
+      for (const c of list) {
+        void this.catchUp(c.id);
+        if (c.id === this.openConversationId) void checkDevices(c);
+      }
     } catch {
       this.set({ loaded: true });
     }
@@ -294,6 +392,7 @@ class ChatStore {
 
   /** Removed from a group (or left): forget it locally. */
   dropConversation(id: string) {
+    void forgetChat(id);
     this.set((s) => {
       const messages = { ...s.messages };
       delete messages[id];
@@ -308,6 +407,8 @@ class ChatStore {
     }));
     // A secret chat was just accepted: messages that were sealed for it can be opened now.
     if (c.secret && before?.secret?.recipientKey !== c.secret.recipientKey) this.revealAll();
+    void this.catchUp(c.id);
+    if (c.id === this.openConversationId) void checkDevices(c);
   }
 
   private patchConversation(id: string, fn: (c: Conversation) => Partial<Conversation>) {
@@ -393,6 +494,8 @@ class ChatStore {
     this.openConversationId = id;
     if (!this.state.messages[id]) await this.loadMessages(id);
     if (!this.state.pinnedLoaded[id]) void this.loadPinned(id);
+    const c = this.state.conversations.find((x) => x.id === id);
+    if (c) void checkDevices(c);
     this.markRead(id);
   }
 
@@ -429,7 +532,7 @@ class ChatStore {
   private olderInFlight = new Map<string, Promise<void>>();
 
   async loadMessages(id: string) {
-    const list = (await api.messages(id)).map((m) => this.reveal(m));
+    const list = await this.opened(id, await api.messages(id));
     this.set((s) => ({
       messages: { ...s.messages, [id]: list },
       hasMore: { ...s.hasMore, [id]: list.length >= 50 },
@@ -457,7 +560,7 @@ class ChatStore {
         const known = new Set(this.state.messages[id]?.map((m) => m.id));
         let latest: Message[];
         try {
-          latest = (await api.messages(id)).map((m) => this.reveal(m));
+          latest = await this.opened(id, await api.messages(id));
         } catch {
           return;
         }
@@ -479,7 +582,7 @@ class ChatStore {
     const current = this.state.messages[id];
     if (!current?.length || !this.state.hasMore[id]) return;
     const job = (async () => {
-      const older = (await api.messages(id, current[0]!.createdAt)).map((m) => this.reveal(m));
+      const older = await this.opened(id, await api.messages(id, current[0]!.createdAt));
       this.set((s) => {
         const list = s.messages[id] ?? [];
         const seen = new Set(list.map((m) => m.id));
@@ -500,7 +603,7 @@ class ChatStore {
   async loadPinned(conversationId: string, force = false) {
     if (this.state.pinnedLoaded[conversationId] && !force) return;
     try {
-      const list = (await api.pinnedMessages(conversationId)).map((m) => this.reveal(m));
+      const list = await this.opened(conversationId, await api.pinnedMessages(conversationId));
       // Server sends chat order (oldest first); the banner shows the newest pin first.
       const ordered = [...list].sort((a, b) => a.createdAt - b.createdAt);
       const latest = ordered[ordered.length - 1];
@@ -560,8 +663,11 @@ class ChatStore {
     const m = this.reveal(incoming);
     const editedAt = m.editedAt;
     const pinnedAt = m.pinnedAt;
+    const before = this.messageById(m.conversationId, m.id)?.sealedBody;
+    if (before && m.sealedBody && before !== m.sealedBody) void forgetWords(m.conversationId, before);
     this.patchMessage(m.conversationId, m.id, () => ({
       body: m.body,
+      ...(m.sealedBody ? { secret: m.secret, sealedBody: m.sealedBody } : {}),
       ...(m.reactions ? { reactions: m.reactions } : {}),
       ...(editedAt != null ? { editedAt } : {}),
       ...(pinnedAt != null ? { pinnedAt } : {}),
@@ -592,6 +698,7 @@ class ChatStore {
     const messageId = data.messageId ?? data.id;
     if (!messageId) return;
     this.deletedIds.add(messageId);
+    if (data.conversationId) void forgetMessage(data.conversationId, messageId);
     // Was it the pinned message on the banner? Then the next pin (if any) takes its place.
     const bannerConversation = Object.keys(this.state.pinned).find((id) => this.state.pinned[id]?.id === messageId);
     this.set((s) => {
@@ -660,13 +767,13 @@ class ChatStore {
     // A photo/file may lose its caption; the server shows the file name instead.
     if (!trimmed && message.kind !== 'file') throw new Error(t('Message is empty'));
     const conversation = this.state.conversations.find((c) => c.id === message.conversationId);
-    const status = conversation ? secretStatus(conversation, this.me?.id) : null;
-    if (conversation?.secret && status?.state !== 'ready') throw new Error(t('This secret chat can’t be used on this device now'));
-    const wire = status?.state === 'ready' ? encryptText(trimmed, status.peerKey) : trimmed;
-    const updated = await api.editMessage(message.id, wire);
+    const save = (wire: string) => api.editMessage(message.id, wire);
+    const updated = conversation?.secret ? await this.sendSecret(conversation, trimmed, save) : await save(trimmed);
+    const before = this.messageById(message.conversationId, message.id)?.sealedBody;
+    if (before && before !== updated.body) void forgetWords(message.conversationId, before);
     const editedAt = updated.editedAt ?? Date.now();
     const shown = message.kind === 'file' ? updated.body : trimmed;
-    this.patchMessage(message.conversationId, message.id, () => ({ body: shown, editedAt }));
+    this.patchMessage(message.conversationId, message.id, () => ({ body: shown, editedAt, ...(this.isV2(conversation) ? { sealedBody: updated.body } : {}) }));
     const known = this.messageById(message.conversationId, message.id);
     if (known && this.state.conversations.find((c) => c.id === message.conversationId)?.lastMessage?.id === message.id) {
       this.patchConversation(message.conversationId, () => ({ lastMessage: { ...known, body: trimmed } }));
@@ -687,8 +794,7 @@ class ChatStore {
   }
 
   async searchMessages(conversationId: string, query: string) {
-    const list = await api.searchMessages(conversationId, query);
-    return list.map((m) => this.reveal(m));
+    return this.opened(conversationId, await api.searchMessages(conversationId, query));
   }
 
   /** Makes sure a message is loaded (bounded paging) so the thread can scroll to it. */
@@ -807,11 +913,9 @@ class ChatStore {
     try {
       // Secret chats: only ciphertext leaves this device; the plaintext stays in memory here.
       const conversation = this.state.conversations.find((c) => c.id === conversationId);
-      const status = conversation ? secretStatus(conversation, me.id) : null;
-      if (conversation?.secret && status?.state !== 'ready') throw new Error('secret chat not ready');
-      const wire = status?.state === 'ready' ? encryptText(body, status.peerKey) : body;
-      const sent = await api.sendMessage(conversationId, wire, replyTo?.id, conversation?.secret ? undefined : quote);
-      const saved = status?.state === 'ready' ? { ...sent, body, secret: 'ok' as const, replyTo: optimistic.replyTo && sent.replyTo ? { ...sent.replyTo, body: optimistic.replyTo.body } : sent.replyTo } : sent;
+      const post = (wire: string) => api.sendMessage(conversationId, wire, replyTo?.id, conversation?.secret ? undefined : quote);
+      const sent = conversation?.secret ? await this.sendSecret(conversation, body, post) : await post(body);
+      const saved = conversation?.secret ? { ...sent, body, secret: 'ok' as const, ...(this.isV2(conversation) ? { sealedBody: sent.body, ...(sent.replyTo ? { sealedReply: sent.replyTo.body } : {}) } : {}), replyTo: optimistic.replyTo && sent.replyTo ? { ...sent.replyTo, body: optimistic.replyTo.body } : sent.replyTo } : sent;
       // The socket echo may already have delivered it.
       replace((list) =>
         list.some((x) => x.id === saved.id) ? list.filter((x) => x.id !== tempId) : list.map((x) => (x.id === tempId ? saved : x)),
@@ -838,11 +942,11 @@ class ChatStore {
     const conversation = this.state.conversations.find((c) => c.id === conversationId);
     const status = conversation ? secretStatus(conversation, this.me?.id) : null;
     if (conversation?.secret) {
-      if (status?.state !== 'ready') throw new Error(t('Waiting for the other person to accept the secret chat'));
-      const { upload, meta } = await sealFile(asset, trimmed, waveform, seconds);
-      const sealed = encryptText(JSON.stringify(meta), status.peerKey);
-      const saved = await api.sendFile(conversationId, upload, replyTo?.id, undefined, onProgress, sealed, undefined, undefined, signal);
-      this.receiveMessage(saved);
+      const v2 = this.isV2(conversation);
+      if (status?.state !== 'ready') throw new Error(v2 ? t('This secret chat can’t be used on this device now') : t('Waiting for the other person to accept the secret chat'));
+      const { upload, meta } = await sealFile(asset, trimmed, waveform, seconds, v2);
+      const saved = await this.sendSecret(conversation, JSON.stringify(meta), (sealed) => api.sendFile(conversationId, upload, replyTo?.id, undefined, onProgress, sealed, undefined, undefined, signal));
+      this.whenOpen(saved, () => this.receiveMessage(saved));
       return saved;
     }
     const saved = await api.sendFile(conversationId, asset, replyTo?.id, trimmed || undefined, onProgress, undefined, waveform, seconds ? seconds * 1000 : undefined, signal);

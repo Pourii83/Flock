@@ -358,6 +358,13 @@ const DEVICE_BUNDLES = `
   );
 `;
 
+// A v2 device counts as in use while the session it was last used with is signed in. A v2 secret chat belongs
+// to two people and all their v2 devices, a v1 one to one device each.
+const SECRET_V2 = `
+  ALTER TABLE device_keys ADD COLUMN IF NOT EXISTS session_hash TEXT;
+  ALTER TABLE conversations ADD COLUMN IF NOT EXISTS secret_version SMALLINT NOT NULL DEFAULT 1;
+`;
+
 const MIGRATIONS = [
   { version: 1, name: 'base schema', sql: BASE_SCHEMA },
   { version: 2, name: 'data cleanups', sql: BACKFILLS },
@@ -369,6 +376,7 @@ const MIGRATIONS = [
   { version: 8, name: 'gifs', sql: GIFS },
   { version: 9, name: 'session cutoff in milliseconds', sql: SESSION_CUTOFF_MS },
   { version: 10, name: 'device bundles', sql: DEVICE_BUNDLES },
+  { version: 11, name: 'secret chats on all devices', sql: SECRET_V2 },
 ];
 
 export async function migrate() {

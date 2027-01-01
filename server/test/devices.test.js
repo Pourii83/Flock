@@ -16,7 +16,7 @@ test('device bundles', { skip: !url && 'TEST_DATABASE_URL is not set' }, async (
   await db.migrate();
 
   // Nobody is connected in this test: what the router tells the sockets goes nowhere.
-  const realtime = new Proxy({}, { get: () => async () => {} });
+  const realtime = new Proxy({ liveSessions: () => new Set() }, { get: (o, name) => o[name] ?? (async () => {}) });
   const app = express().use(express.json()).use('/api', createRouter(realtime));
   const server = app.listen(0, '127.0.0.1');
   await new Promise((done) => server.once('listening', done));
@@ -34,6 +34,9 @@ test('device bundles', { skip: !url && 'TEST_DATABASE_URL is not set' }, async (
     const name = `t${id.slice(0, 12).replace('-', '')}`;
     await db.query("INSERT INTO users (id, username, display_name, password_hash, avatar_color, created_at) VALUES ($1, $2, $2, 'x', '#fff', $3)", [id, name, db.now()]);
     people.push(id);
+    return signIn(id);
+  };
+  const signIn = (id) => {
     const token = signToken(id);
     const call = async (method, path, body) => {
       const res = await fetch(`http://127.0.0.1:${server.address().port}/api${path}`, {
@@ -121,27 +124,79 @@ test('device bundles', { skip: !url && 'TEST_DATABASE_URL is not set' }, async (
     assert.equal((await cat.call('POST', `/devices/${id}/bundle`)).status, 403);
   });
 
-  await t.test('v2 messages need two v2 devices and name them', async () => {
-    const his = await device(ben);
-    const chat = (await ann.call('POST', '/conversations/secret', { userId: ben.id, deviceId: id })).body.id;
-    assert.equal((await ben.call('POST', `/conversations/${chat}/secret/accept`, { deviceId: his })).status, 200);
-    const send = async (envelope) => (await ann.call('POST', `/conversations/${chat}/messages`, { body: JSON.stringify(envelope) })).status;
-    const v2 = { v: 2, h: { f: id, t: his, k: bytes(32), p: 0, n: 0 }, c: bytes(40) };
-    assert.equal(await send(v2), 400); // Ben's device is still a v1 one
-    assert.equal((await ben.call('PUT', `/devices/${his}/bundle`, { identity: identity(), signedPrekey: signedPrekey(1) })).status, 200);
-    assert.equal(await send(v2), 201);
-    assert.equal(await send({ v: 1, n: bytes(24), c: bytes(40) }), 201); // v1 goes on
-    const s = { identity: identity(), ephemeral: bytes(32), signedPrekeyId: 1, oneTimePrekeyId: 1 };
-    assert.equal(await send({ ...v2, h: { ...v2.h, s }, c: bytes(4000 * 3 + 16) }), 201); // the longest text there is
-    assert.equal(await send({ ...v2, c: bytes(16_000) }), 400);
-    for (const h of [null, { ...v2.h, t: db.newId() }, { ...v2.h, t: id }, { ...v2.h, n: -1 }, { ...v2.h, s: 'x' }]) assert.equal(await send({ ...v2, h }), 400);
+  const join = async (who) => {
+    const d = await device(who);
+    assert.equal((await who.call('PUT', `/devices/${d}/bundle`, { identity: identity(), signedPrekey: signedPrekey(1) })).status, 200);
+    return d;
+  };
+  /** The same person signed in once more, on another device. */
+  const again = (who) => signIn(who.id);
 
-    // Removed while a chat is bound to it: gone for v2, still there for the v1 messages.
-    assert.equal((await ben.call('DELETE', `/devices/${id}`)).status, 404);
-    assert.equal((await ann.call('DELETE', `/devices/${id}`)).status, 200);
-    assert.deepEqual((await ben.call('GET', `/users/${ann.id}/devices`)).body, []);
-    assert.equal(await send(v2), 400);
-    assert.equal(await send({ v: 1, n: bytes(24), c: bytes(40) }), 201);
+  await t.test('a v2 message is for every device of both people', async () => {
+    const start = (version) => ann.call('POST', '/conversations/secret', { userId: ben.id, deviceId: id, version });
+    assert.equal((await start(2)).status, 409); // Ben's devices are all v1 ones
+    const his = await join(ben);
+    assert.equal((await ann.call('POST', '/conversations/secret', { userId: ben.id, deviceId: db.newId(), version: 2 })).status, 400);
+    const made = await start(2);
+    assert.equal(made.status, 201);
+    assert.equal(made.body.secret.version, 2);
+    const chat = made.body.id;
+    assert.equal((await start(2)).body.id, chat);
+    assert.equal((await ben.call('POST', '/conversations/secret', { userId: ann.id, deviceId: his, version: 2 })).body.id, chat); // one for the two of them
+    assert.equal((await ben.call('POST', `/conversations/${chat}/secret/accept`, { deviceId: his })).status, 400);
+
+    const key = (f, t, more) => ({ v: 2, h: { f, t, k: bytes(32), p: 0, n: 0, ...more }, c: bytes(140) });
+    const send = async (k, c = bytes(40), who = ann) => (await who.call('POST', `/conversations/${chat}/messages`, { body: JSON.stringify({ v: 2, c, k }) })).status;
+    assert.equal(await send([key(id, his)]), 201);
+    const s = { identity: identity(), ephemeral: bytes(32), signedPrekeyId: 1, oneTimePrekeyId: 1 };
+    assert.equal(await send([key(id, his, { s })], bytes(4000 * 3 + 16)), 201); // the longest text there is
+    assert.equal(await send([key(id, his)], bytes(50_000)), 400);
+    for (const k of [[], [null], 'x', [key(id, his, { n: -1 })], [key(id, his, { s: 'x' })], [key(id, his), key(id, his)]]) assert.equal(await send(k), 400);
+    assert.equal(await send([key(his, id)]), 400); // in Ben's name
+    assert.equal(await send([key(id, db.newId())]), 409);
+    assert.equal((await ann.call('POST', `/conversations/${chat}/messages`, { body: JSON.stringify({ v: 1, n: bytes(24), c: bytes(40) }) })).status, 400);
+
+    // Both sign in on one more device: a message that leaves one out is refused, edits too.
+    const ben2 = again(ben);
+    const his2 = await join(ben2);
+    const mine2 = await join(again(ann));
+    assert.equal(await send([key(id, his)]), 409);
+    assert.equal(await send([key(id, his), key(id, his2)]), 409);
+    const all = [key(id, his), key(id, his2), key(id, mine2)];
+    assert.equal(await send(all), 201);
+    const [last] = (await ben2.call('GET', `/conversations/${chat}/messages`)).body.slice(-1);
+    assert.equal(JSON.parse(last.body).k.length, 3);
+    const edit = async (k) => (await ann.call('PATCH', `/messages/${last.id}`, { body: JSON.stringify({ v: 2, c: bytes(40), k }) })).status;
+    assert.equal(await edit([key(id, his)]), 409);
+    assert.equal(await edit(all), 200);
+
+    // The Devices list says which ones read secret chats; signing one out takes it out of them.
+    const sessions = (await ben.call('GET', '/me/sessions')).body;
+    assert.ok(sessions.every((x) => x.secretChats));
+    await ben.call('DELETE', `/me/sessions/${sessions.find((x) => !x.current).id}`);
+    assert.deepEqual((await ann.call('GET', `/users/${ben.id}/devices`)).body.map((d) => d.id), [his]);
+    assert.equal((await ann.call('POST', `/devices/${his2}/bundle`)).status, 404);
+    assert.equal(await send(all), 409);
+    assert.equal(await send([key(id, his), key(id, mine2)]), 201);
+
+    // Signed in again on the same device: back with the same identity, once the app says so.
+    const ben3 = again(ben);
+    assert.equal((await ben3.call('PUT', `/devices/${his2}/session`)).status, 200);
+    assert.equal((await ann.call('PUT', `/devices/${his2}/session`)).status, 404);
+    assert.deepEqual((await ann.call('GET', `/users/${ben.id}/devices`)).body.map((d) => d.id).sort(), [his, his2].sort());
+    assert.equal(await send(all), 201);
+  });
+
+  await t.test('v1 secret chats go on as before', async () => {
+    const [mine, his] = [await device(ann), await device(ben)];
+    const made = (await ann.call('POST', '/conversations/secret', { userId: ben.id, deviceId: mine })).body;
+    assert.equal(made.secret.version, 1);
+    const send = async (body) => (await ann.call('POST', `/conversations/${made.id}/messages`, { body: JSON.stringify(body) })).status;
+    const v1 = { v: 1, n: bytes(24), c: bytes(40) };
+    assert.equal(await send(v1), 409);
+    assert.equal((await ben.call('POST', `/conversations/${made.id}/secret/accept`, { deviceId: his })).status, 200);
+    assert.equal(await send(v1), 201);
+    assert.equal(await send({ v: 2, c: bytes(40), k: [] }), 400);
   });
 
   await t.test('a device no chat uses is deleted, and a person has at most 20', async () => {

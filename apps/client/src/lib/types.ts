@@ -104,6 +104,9 @@ export type Message = {
   failed?: boolean;
   /** Secret chats: 'ok' once decrypted on this device, 'locked' when this device can't read it. */
   secret?: 'ok' | 'locked';
+  /** Client-only, secret chats v2: the body as it came, and the quoted message's. */
+  sealedBody?: string;
+  sealedReply?: string;
 };
 
 export type Reaction = { emoji: string; userIds: string[] };
@@ -153,7 +156,14 @@ export type Conversation = {
   secret: SecretInfo | null;
 };
 
+/** A device that reads someone's v2 secret chats, and who it says it is. */
+export type SecretDevice = { id: string; identity: { sign: string; agree: string; agreeSignature: string } };
+
 export type SecretInfo = {
+  /** 2: on all devices of both people (older servers send none: one device each). */
+  version?: 1 | 2;
+  /** Client-only: this device knows the chat as a v2 one, and the server now says something else. */
+  broken?: boolean;
   initiatorUserId: string;
   initiatorDeviceId: string | null;
   initiatorKey: string | null;

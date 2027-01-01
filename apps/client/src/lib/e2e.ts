@@ -4,6 +4,9 @@
 // the secret half stays in this device's storage (OS keystore on phones, browser storage on the web).
 // A secret chat is bound to one device on each side, and messages are sealed with
 // XSalsa20-Poly1305 between those two keys, so the server only ever stores ciphertext.
+//
+// That is v1, here for the chats that began with it and for people whose apps know no other. New secret
+// chats are v2 (e2e2/secret.ts); what the screens ask below answers for both.
 import * as ExpoCrypto from 'expo-crypto';
 import { useSyncExternalStore } from 'react';
 import nacl from 'tweetnacl';
@@ -11,6 +14,7 @@ import nacl from 'tweetnacl';
 import { api } from './api';
 import { fromBase64, toBase64, utf8 } from './base64';
 import { getApiUrl } from './config';
+import { deviceSince, keepV2, onSecretChange, safetyBytes, statusV2, useSecretChanges, v2DeviceFor, type V2Status } from './e2e2/secret';
 import { getItem, setItem } from './storage';
 import type { Conversation } from './types';
 
@@ -73,6 +77,8 @@ function pin(conversationId: string, key: string) {
 
 /** A chat this device knows as secret stays secret, whatever the server now says it is. */
 export function keepSecret(c: Conversation): Conversation {
+  const kept = keepV2(c);
+  if (kept !== c) return kept;
   if (c.secret || !pins[c.id]) return c;
   return { ...c, secret: { initiatorUserId: '', initiatorDeviceId: null, initiatorKey: null, recipientDeviceId: null, recipientKey: null } };
 }
@@ -124,9 +130,10 @@ export async function ensureDevice(userId: string) {
  * - elsewhere: it belongs to another of my devices (or this device lost its keys)
  * - changed: the other side's key is not the one this chat started with; nothing is sent or opened
  */
-export type SecretStatus = { state: 'ready'; peerKey: string } | { state: 'waiting' | 'invite' | 'elsewhere' | 'changed' };
+export type SecretStatus = V2Status | { state: 'ready'; v?: 1; peerKey: string } | { state: 'waiting' | 'invite' | 'elsewhere' | 'changed' };
 
 export function secretStatus(c: Conversation, meId: string | undefined): SecretStatus | null {
+  if (c.secret?.version === 2) return statusV2(c);
   const status = reportedStatus(c, meId);
   const pinned = device ? pins[c.id] : undefined;
   if (pinned) return status?.state === 'ready' && pinOf(status.peerKey) === pinned ? status : { state: 'changed' };
@@ -135,7 +142,7 @@ export function secretStatus(c: Conversation, meId: string | undefined): SecretS
 }
 
 /** Where the chat stands according to the server alone. */
-function reportedStatus(c: Conversation, meId: string | undefined): SecretStatus | null {
+function reportedStatus(c: Conversation, meId: string | undefined): Exclude<SecretStatus, V2Status> | { state: 'elsewhere' | 'changed' } | null {
   const s = c.secret;
   if (!s) return null;
   const mine = device;
@@ -152,7 +159,9 @@ export function useDevice() {
 
 /** secretStatus() that updates when the device key arrives. */
 export function useSecretStatus(c: Conversation | undefined, meId: string | undefined) {
+  'use no memo'; // the answer also depends on what these two watch, which React's compiler can't see
   useDevice();
+  useSecretChanges();
   return c ? secretStatus(c, meId) : null;
 }
 
@@ -205,8 +214,28 @@ const SAFETY_EMOJIS = [
  */
 export function safetyEmojis(keyA: string, keyB: string) {
   const [first, second] = [keyA, keyB].sort();
-  const digest = nacl.hash(utf8.encode(`${first}|${second}`));
+  return emojisOf(nacl.hash(utf8.encode(`${first}|${second}`)));
+}
+
+/** The emojis of a secret chat on this device; null while they can't be told. */
+export function chatEmojis(c: Conversation, status: SecretStatus): string[] | null {
+  if (c.secret?.version === 2) {
+    const bytes = safetyBytes(c);
+    return bytes && emojisOf(bytes);
+  }
+  return device && status.state === 'ready' && 'peerKey' in status ? safetyEmojis(device.publicKey, status.peerKey) : null;
+}
+
+function emojisOf(digest: Uint8Array) {
   const out: string[] = [];
   for (let i = 0; i < 10; i++) out.push(SAFETY_EMOJIS[digest[i]! % SAFETY_EMOJIS.length]!);
   return out;
 }
+
+/** Starts a secret chat: on all devices of both when the other person has one that knows v2, else v1. */
+export async function startSecretChat(meId: string, userId: string) {
+  const mine = await v2DeviceFor(userId);
+  return mine ? api.createSecretConversation(userId, mine, 2) : api.createSecretConversation(userId, (await ensureDevice(meId)).id);
+}
+
+export { deviceSince, onSecretChange };

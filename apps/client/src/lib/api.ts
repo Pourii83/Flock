@@ -2,9 +2,10 @@ import type { DocumentPickerAsset } from 'expo-document-picker';
 
 import { getApiUrl } from './config';
 import type { ServerDraft } from './drafts';
+import type { Bundle } from './e2e2/session';
 import type { GifList } from './gifs';
 import type { ScheduledMessage } from './scheduled';
-import type { ActiveCall, CallLog, Conversation, Message, PublicRoom, Reaction, Room, User } from './types';
+import type { ActiveCall, CallLog, Conversation, Message, PublicRoom, Reaction, Room, SecretDevice, User } from './types';
 import { t } from '@/lib/i18n';
 
 export class ApiError extends Error {
@@ -181,6 +182,8 @@ export type DeviceSession = {
   ip: string | null;
   createdAt: number;
   lastSeenAt: number;
+  /** It reads my (v2) secret chats. */
+  secretChats?: boolean;
 };
 
 /** Server-wide settings the admin changes in App settings. */
@@ -296,7 +299,15 @@ export const api = {
   conversations: () => request<Conversation[]>('GET', '/conversations'),
   conversation: (id: string) => request<Conversation>('GET', `/conversations/${id}`),
   registerDevice: (publicKey: string) => request<{ id: string }>('POST', '/devices', { publicKey }),
-  createSecretConversation: (userId: string, deviceId: string) => request<Conversation>('POST', '/conversations/secret', { userId, deviceId }),
+  // Secret chats v2: the devices' public keys.
+  userDevices: (userId: string) => request<SecretDevice[]>('GET', `/users/${userId}/devices`),
+  /** This device is used with this session. 404 when the server has no keys of it. */
+  useDevice: (id: string) => request<{ oneTimePrekeys: number; signedPrekey: { id: number } | null }>('PUT', `/devices/${id}/session`),
+  putDeviceBundle: (id: string, bundle: Omit<Bundle, 'oneTimePrekey'> & { oneTimePrekeys: { id: number; publicKey: string }[] }) => request<unknown>('PUT', `/devices/${id}/bundle`, bundle),
+  addPrekeys: (id: string, oneTimePrekeys: { id: number; publicKey: string }[]) => request<unknown>('POST', `/devices/${id}/prekeys`, { oneTimePrekeys }),
+  /** What a session with this device starts from; uses up one of its one-time keys. */
+  takeBundle: (id: string) => request<Bundle & { deviceId: string; userId: string }>('POST', `/devices/${id}/bundle`),
+  createSecretConversation: (userId: string, deviceId: string, version: 1 | 2 = 1) => request<Conversation>('POST', '/conversations/secret', { userId, deviceId, version }),
   acceptSecret: (id: string, deviceId: string) => request<Conversation>('POST', `/conversations/${id}/secret/accept`, { deviceId }),
   createGroup: (userIds: string[], name: string, description: string, channel = false) =>
     request<Conversation>('POST', '/conversations', { userIds, name, description, ...(channel ? { channel: true } : {}) }),

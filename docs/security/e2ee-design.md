@@ -1,7 +1,8 @@
 # Secret chats: design for a stronger end-to-end encryption (v2)
 
-Status: steps 1 and 2 of section 10 are built: the crypto module in `apps/client/src/lib/e2e2/` and the
-server's side (section 9). Nothing uses them yet. The rest is the plan for the next PRs.
+Status: built, and used for every new secret chat when both people have a device that knows v2. What is
+left is removing the creation of v1 chats, one release after this one, and the web's stronger key storage
+(section 3). Where the build differs from the first plan, the section says so.
 
 ## 1. Where we are now (v1)
 
@@ -116,30 +117,42 @@ the client replenishes prekeys early.
 
 A fresh random secretbox key per file as in v1, chunked encryption (2 MB chunks, distinct
 nonce per chunk), and the key plus metadata inside the encrypted message text. In v2 the file key
-is wrapped in the ratchet message, and the message id and chunk count are added as associated data.
+is wrapped in the ratchet message. The message id isn't known before the upload, so it can't be bound to
+the file; the key is used for that file only, and the sealed metadata holds its size, which fixes the number
+of chunks. A device also remembers which message a text came with, so the server can't show it as another.
 The 50 MB cap stays. Encryption in a Web Worker can come later if the UI still freezes on large
 files.
 
 ## 7. Multiple devices
 
-- Each device registers its own bundle. A v2 message is encrypted once per recipient device: one
-  session per device pair, fan-out on the sender's client. The server sees the ciphertext
-  envelopes and, from the device ids in their plaintext headers, which device each one is for: it needs
-  that to deliver them.
-- The sender's other devices are included in the fan-out, so the account's linked devices can read
-  the conversation. The device list is visible in settings; removing a device deletes its bundle
-  on the server, and contacts stop encrypting to it.
+- Each device registers its own bundle and has one session per chat with each other device of both people,
+  the sender's own included. There is one v2 chat per two people, on all their devices; nobody has to accept it.
+- **Envelope of a v2 message:** `{"v":2,"c":...,"k":[...]}`. The text is sealed once with a fresh random key
+  (`c`); `k` holds one ratchet message (section 5) per device with that key and the SHA-256 of `c`. Without
+  the hash, one receiving device (it has the key too) could hand the others another text in the sender's name.
+  So the message stays one text for the server, and everything that works on messages goes on working.
+- The server takes a message only when `k` names exactly the devices both people are signed in on. Otherwise
+  it answers 409 and the sender looks at the devices again: no device is left out, no signed-out one reads on.
+- **A device is in use while its session is signed in.** Signing it out (there, from the Devices list, or with
+  a new password) takes it out of every secret chat; signing in again on it brings it back with the same identity.
+  The Devices list says which devices read secret chats.
+- A message opens once, so a device keeps the opened texts itself, the sender's own words too: in IndexedDB in
+  browsers and the desktop app, in files sealed with a key from the keystore on phones. Deleting a message or
+  the chat deletes them there. A new device can't read what was sent before it joined.
+- When both sides write first at the same time, two sessions exist for a while; each side writes in the one
+  used last, as Signal does.
 - Groups and channels are not part of this step. They need sender keys (one chain per sender per
   group, distributed pairwise), which is a separate design.
 
 ## 8. Verification and key changes
 
 - **Safety number:** SHA-256 over the protocol version and the sorted tuples
-  `(user id, device id, identity key)` of both sides, shown as a number and as emoji. It is bound to
-  the accounts and devices, not only to two keys.
-- **Key change:** if a known device shows a different identity key, the chat enters the `changed`
-  state (as today): nothing is sent or opened until the user compares the new safety number and
-  confirms. The pin is stored per conversation and peer device, on the device only.
+  `(user id, device id, identity key)` of all devices of both sides, shown as ten emojis (emojis only, as
+  the users asked). It is bound to the accounts and devices, not only to two keys.
+- **New device or key change:** the devices first seen are taken as theirs. A device that shows up later, or a
+  known one with another identity, on either side, stops the chat: nothing is sent, and nothing of that device
+  is opened, until the user confirms it, with the emojis to compare first. Confirmed identities are stored on
+  the device only, per person, so one answer holds for all chats with them.
 - Existing v1 pins stay valid for v1 chats. A future key transparency log is out of scope.
 
 ## 9. Server and storage
@@ -160,8 +173,11 @@ files.
   identities; `POST /devices/:id/bundle` hands out a bundle and uses up one one-time prekey; `DELETE
   /devices/:id` takes a device out of v2 (its v1 key stays while a secret chat is bound to it). At most 20 v2
   devices per person and 200 waiting one-time prekeys per device. Handing out bundles has its own limits and
-  stops when either person blocked the other. A v2 envelope is taken only when it names the chat's two
-  devices and both have a v2 identity.
+  stops when either person blocked the other.
+- **Steps 3 to 5 as built:** `PUT /devices/:id/session` at every start ties a device to its signed-in session
+  and answers how its keys are; the socket event `secret:devices` tells both sides of a v2 chat that someone's
+  devices changed; `POST /conversations/secret` with `version: 2` makes (or finds) the v2 chat of two people.
+  `conversations.secret_version` keeps the two kinds apart, and each takes its own envelopes only.
 - The server still cannot read secret chats, but it can drop, delay or reorder envelopes, and it
   sees the metadata listed in section 1. This must be stated in the UI and docs.
 
@@ -176,7 +192,10 @@ files.
    conversation and peer device is saved on the device.
 4. **Files v2, multi-device fan-out and device management UI**, safety number screen and the
    mandatory key-change warning.
-5. **Default on.** v1 chats stay readable and v1 creation is removed after one release.
+5. **Default on.** v1 chats stay readable and v1 creation is removed after one release. Until then a secret
+   chat with someone who has only older apps starts as v1; an older app shows a v2 chat as being on another device.
+
+Steps 1 to 5 are done except for that removal.
 
 Each step keeps v1 chats readable and can be reverted on its own.
 

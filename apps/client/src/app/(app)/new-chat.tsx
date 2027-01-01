@@ -11,7 +11,7 @@ import { useIsWide } from '@/hooks/use-layout';
 import { api } from '@/lib/api';
 import { t } from '@/lib/i18n';
 import type { User } from '@/lib/types';
-import { ensureDevice } from '@/lib/e2e';
+import { startSecretChat } from '@/lib/e2e';
 import { useAuth } from '@/state/auth';
 import { chatStore } from '@/state/chat-store';
 import { colors, hoverFill, material, radius } from '@/theme';
@@ -34,8 +34,7 @@ export default function NewChatScreen() {
     setBusy(user.id);
     setError(null);
     try {
-      // Secret chats are bound to this device's key, made on first use.
-      const c = mode === 'secret' && me ? await api.createSecretConversation(user.id, (await ensureDevice(me.id)).id) : await api.createConversation([user.id]);
+      const c = mode === 'secret' && me ? await startSecretChat(me.id, user.id) : await api.createConversation([user.id]);
       chatStore.upsertConversation(c);
       if (router.canGoBack()) router.back();
       if (wide) router.navigate({ pathname: '/', params: { c: c.id } });
@@ -65,7 +64,7 @@ export default function NewChatScreen() {
             title={t('Secret chat')}
             pros={[t('End-to-end encrypted: the server only sees scrambled text'), t('Safety emojis to verify')]}
             cons={[
-              t('Only on this device and one of theirs'),
+              t('Read only on devices signed in when a message is sent'),
               t('Lost if you clear this browser or reinstall'),
               t('Files up to 50 MB, no forwarding or saving'),
               t('Videos play only after the whole file has downloaded'),

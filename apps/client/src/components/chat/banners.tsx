@@ -6,7 +6,7 @@ import { Pressable } from '@/components/pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { api } from '@/lib/api';
-import { ensureDevice, safetyEmojis, useDevice, useSecretStatus } from '@/lib/e2e';
+import { chatEmojis, ensureDevice, useSecretStatus } from '@/lib/e2e';
 import { replyText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
@@ -180,19 +180,18 @@ export function PinnedBanner({
 export function SecretBanner({ conversation, desktop }: { conversation: Conversation; desktop?: boolean }) {
   const { user } = useAuth();
   const status = useSecretStatus(conversation, user?.id);
-  const device = useDevice();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [codeOpen, setCodeOpen] = useState(false);
   const name = conversation.members.find((m) => m.id !== user?.id)?.displayName ?? t('Someone');
-  if (!status || !user) return null;
+  if (!status || !user || status.state === 'loading') return null;
+  const v2 = conversation.secret?.version === 2;
 
-  const accept = async () => {
+  const run = async (work: () => Promise<unknown>) => {
     setBusy(true);
     setError('');
     try {
-      const mine = await ensureDevice(user.id);
-      chatStore.upsertConversation(await api.acceptSecret(conversation.id, mine.id));
+      await work();
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -200,8 +199,23 @@ export function SecretBanner({ conversation, desktop }: { conversation: Conversa
     }
   };
 
+  const accept = () => run(async () => chatStore.upsertConversation(await api.acceptSecret(conversation.id, (await ensureDevice(user.id)).id)));
+  const confirmNew = () => run(() => chatStore.confirmSecretDevices(conversation));
+
   const text =
-    status.state === 'ready'
+    status.state === 'newDevice'
+      ? [
+          ...(status.of.includes('peer') ? [t('{name} signed in on a new device.', { name })] : []),
+          ...(status.of.includes('me') ? [t('Your account was signed in on a new device. If that wasn’t you, sign it out in Settings → Devices.')] : []),
+          t('Nothing is sent here until you confirm it. Compare the emojis with {name} first: if they differ, someone may be in the middle.', { name }),
+        ].join(' ')
+      : status.state === 'away'
+      ? t('{name} isn’t signed in on a device that can read secret chats. You can write once they are.', { name })
+      : v2 && status.state === 'ready'
+      ? t('End-to-end encrypted. Only your devices and {name}’s devices can read these messages.', { name })
+      : v2 && status.state === 'elsewhere'
+      ? t('This secret chat can’t be used on this device now')
+      : status.state === 'ready'
       ? t('End-to-end encrypted. Only this device and {name}’s device can read these messages.', { name })
       : status.state === 'waiting'
         ? t('Waiting for {name} to accept on one of their devices. You can write once they do.', { name })
@@ -211,7 +225,16 @@ export function SecretBanner({ conversation, desktop }: { conversation: Conversa
             ? t('The encryption key of {name} in this chat has changed, so someone may be trying to read it. Nothing is sent here any more. Delete this chat, start a new secret chat and compare the emojis.', { name })
             : t('This secret chat lives on another device. Open it there to read and write.');
 
-  const changed = status.state === 'changed';
+  const asks = status.state === 'newDevice';
+  const changed = status.state === 'changed' || asks;
+  const emojis = codeOpen ? chatEmojis(conversation, status) : null;
+  const compare = (
+    <Pressable onPress={() => setCodeOpen((v) => !v)} hitSlop={6}>
+      <T variant="label" color={changed ? colors.danger : colors.teal}>
+        {codeOpen ? t('Hide emojis') : t('Compare emojis')}
+      </T>
+    </Pressable>
+  );
   const floating = floatsPanes();
   const box = (
     <View
@@ -238,16 +261,17 @@ export function SecretBanner({ conversation, desktop }: { conversation: Conversa
         <T variant="bodySm" color={changed ? colors.danger : undefined} style={{ flex: 1 }}>
           {text}
         </T>
-        {status.state === 'ready' && (
-          <Pressable onPress={() => setCodeOpen((v) => !v)} hitSlop={6}>
-            <T variant="label" color={colors.teal}>
-              {codeOpen ? t('Hide emojis') : t('Compare emojis')}
-            </T>
-          </Pressable>
-        )}
+        {status.state === 'ready' && compare}
         {status.state === 'invite' && <Button title={t('Accept on this device')} icon="check" size="sm" loading={busy} onPress={() => void accept()} />}
       </View>
-      {codeOpen && status.state === 'ready' && device && (
+      {/* Under the warning: beside it, two buttons left its words a narrow column. */}
+      {asks && (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, paddingStart: 26 }}>
+          <Button title={t('Confirm device')} icon="check" size="sm" variant="ghost" loading={busy} onPress={() => void confirmNew()} />
+          {compare}
+        </View>
+      )}
+      {!!emojis && (
         <View style={{ gap: 6 }}>
           {/* One row of ten on a wide screen, two rows of five on a phone; always in the same order (left
               to right, also in Persian) so both devices read them alike. */}
@@ -265,7 +289,7 @@ export function SecretBanner({ conversation, desktop }: { conversation: Conversa
             }}>
             {(desktop ? [0] : [0, 5]).map((start) => (
               <View key={start} style={{ flexDirection: 'row', gap: 10 }}>
-                {safetyEmojis(device.publicKey, status.peerKey)
+                {emojis
                   .slice(start, start + (desktop ? 10 : 5))
                   .map((emoji, i) => (
                     <T key={i} style={{ fontSize: 24, lineHeight: 32 }}>
