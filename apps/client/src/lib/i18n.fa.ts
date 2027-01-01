@@ -1078,6 +1078,12 @@ export const fa: Record<string, string> = {
   Seen: 'دیده شد',
   'Pinned message {n} of {total}': 'پیام سنجاق‌شده {n} از {total}',
   'Draft:': 'پیش‌نویس:',
+  'Show folder: {name}': 'نمایش پوشهٔ {name}',
+  'Turn off this folder': 'خاموش کردن این پوشه',
+  'Turn off “{name}”?': 'پوشهٔ «{name}» خاموش شود؟',
+  'The folder leaves the row above your chats; the chats themselves stay. Hold or right-click “All” to bring it back, or use Settings.':
+    'پوشه از ردیف بالای گفتگوها برداشته می‌شود؛ خود گفتگوها سر جایشان می‌مانند. برای برگرداندنش روی «همه» نگه دارید یا راست‌کلیک کنید، یا به تنظیمات بروید.',
+  'Turn off': 'خاموش کردن',
   'Support the project': 'حمایت از پروژه',
   'If Flock is useful to you, you can support its development with these wallets. Send each coin only on the network named above it.':
     'اگر فلاک برایتان مفید است، می‌توانید با این کیف‌پول‌ها از توسعه‌اش حمایت کنید. هر ارز را فقط روی شبکه‌ای که بالای آن نوشته شده بفرستید.',

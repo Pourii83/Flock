@@ -1,4 +1,4 @@
-import { FOLDER_LABEL, getSwipeLoop, useChatFolders, type ChatFolder } from '@/lib/chat-prefs';
+import { CHAT_FOLDERS, FOLDER_LABEL, getSwipeLoop, setFolderShown, useChatFolders, type ChatFolder } from '@/lib/chat-prefs';
 import { deleteChat } from '@/lib/delete-chat';
 import { DESK_SLIDE, markPaging, SLIDE_DISTANCE, SLIDE_SPRING, slideIn, slideOpacity, slideSide } from '@/lib/page-slide';
 import { compareConversations } from '@/lib/conversation-order';
@@ -12,6 +12,7 @@ import { Pressable } from '@/components/pressable';
 import { ContextMenu, type ContextMenuItem } from '@/components/context-menu';
 import { ChangelogModal, UpdateBanner } from '@/components/update-banner';
 import { attachmentSource } from '@/lib/attachments';
+import { confirm } from '@/lib/confirm';
 import { useDraft, useDraftTimes } from '@/lib/drafts';
 import { useStaged, type StagedItem } from '@/lib/staged-files';
 import { shortTime } from '@/lib/format';
@@ -1220,6 +1221,16 @@ export function ChatList({
   };
 
   const openFolderMenu = (folder: Filter, event: unknown) => setFolderMenu({ folder, ...pressPoint(event) });
+  const turnOffFolder = async (folder: Filter) => {
+    const ok = await confirm(
+      t('Turn off “{name}”?', { name: t(FOLDER_LABEL[folder]) }),
+      t('The folder leaves the row above your chats; the chats themselves stay. Hold or right-click “All” to bring it back, or use Settings.'),
+      t('Turn off'),
+      t('Cancel'),
+      'primary',
+    );
+    if (ok) void setFolderShown(folder, false);
+  };
   const folderItems = (folder: Filter): ContextMenuItem[] => {
     const chats = all.filter((c) => inFolder(c, folder));
     const unread = chats.filter((c) => c.unreadCount > 0);
@@ -1242,6 +1253,10 @@ export function ChatList({
           ]),
       { icon: 'bell-off', label: t('Mute all'), disabled: !loud.some((c) => !c.muted), onPress: () => void chatStore.setMutedAll(loud.map((c) => c.id), true) },
       { icon: 'bell', label: t('Unmute all'), disabled: !loud.some((c) => c.muted), onPress: () => void chatStore.setMutedAll(loud.map((c) => c.id), false) },
+      // "All" is always there: its menu brings back the ones turned off (Flock Issues).
+      ...(folder === 'all'
+        ? CHAT_FOLDERS.filter((f) => !shown.includes(f)).map((f) => ({ icon: 'eye' as const, label: t('Show folder: {name}', { name: t(FOLDER_LABEL[f]) }), onPress: () => void setFolderShown(f, true) }))
+        : [{ icon: 'eye-off' as const, label: t('Turn off this folder'), onPress: () => void turnOffFolder(folder) }]),
     ];
   };
   // A folder showing only its unread chats counts those, with a dot beside the number.
