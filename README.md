@@ -44,10 +44,13 @@ More screenshots, phones included, are in the [documentation](https://docs.flock
 - 🗓️ **Scheduled messages and drafts**: hold or right-click Send to pick a time; unfinished messages follow you to every device
 - 🔔 **Notifications**: on Android (through Google or straight from your server) and through Web Push in browsers and the installed web app (PWA), even when Flock is closed
 - 🔗 **Invite links**: anyone can join a group or channel with one tap; the owner can revoke the link
-- 🔒 **Secret chats**: optional end-to-end encryption; the server only stores ciphertext
-- 📞 **Voice & video calls**: one-to-one or in groups, full-screen video, screen sharing and noise cancellation
+- 🔒 **Secret chats**: optional end-to-end encryption on all your devices, with keys that change with every message; the server only stores ciphertext
+- 📞 **Voice & video calls**: one-to-one or in groups, full-screen video, screen sharing, noise cancellation and raise hand; on Android they ring like a phone call
+- 🍿 **Watch together**: a YouTube, Aparat, video or audio link plays in sync for everyone in the call
 - 🎟️ **Meeting links**: guests join a call from their browser, no account needed
 - 🛡️ **Admin settings**: create accounts, sign-up, guest access, upload, GIF, call-size and password limits, and file retention, right inside the app
+- 🔑 **Signed-in devices**: see where your account is open and sign out any device
+- 🧰 **Server menu**: `flockctl` updates, backs up and manages the server, also where the internet is limited
 - ☁️ **One-click cloud**: deploy the whole app on Railway or Render, no terminal needed
 - 🎨 **Themes**: Flock, Telegram and Liquid Glass, each light or dark, with any accent color
 - 📱 **Every device**: installable web app (PWA), Android and Windows
