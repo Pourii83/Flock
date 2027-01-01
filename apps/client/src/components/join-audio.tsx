@@ -9,13 +9,15 @@ import { Platform, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 
 import { t } from '@/lib/i18n';
-import { callAudio, ROUTE_PREFIX, type AudioDeviceChoice } from '@/lib/native-media';
+import { callAudio, outputInUse, ROUTE_PREFIX, type AudioDeviceChoice } from '@/lib/native-media';
 import { playTestTone } from '@/lib/test-tone';
 import {
   savedDevice,
   savedStartMuted,
   savedStartSpeakerMuted,
   saveDevice,
+  saveRoute,
+  savedRoute,
   saveStartMuted,
   saveStartSpeakerMuted,
 } from '@/state/calls';
@@ -78,7 +80,7 @@ function RoundToggle({
 /** `joining`: the call is opening its own microphone, so the previews let go of theirs. */
 export function JoinAudio({ joining }: { joining: boolean }) {
   const [devices, setDevices] = useState<AudioDeviceChoice[]>([]);
-  const [inputId, setInputId] = useState(() => savedDevice('input'));
+  const [inputId, setInputId] = useState(() => savedRoute() ?? savedDevice('input'));
   const [outputId, setOutputId] = useState(() => savedDevice('output'));
   const [open, setOpen] = useState<Kind | null>(null);
   const [error, setError] = useState('');
@@ -104,7 +106,11 @@ export function JoinAudio({ joining }: { joining: boolean }) {
   const refresh = useCallback(
     () =>
       callAudio.devices().then(
-        (status) => setDevices(status.devices),
+        (status) => {
+          setDevices(status.devices);
+          // On a phone only a route picked for this call counts (see saveRoute).
+          if (status.devices.some((device) => device.kind === 'input' && device.route)) setInputId(savedRoute() ?? 'default');
+        },
         () => {},
       ),
     [],
@@ -187,7 +193,9 @@ export function JoinAudio({ joining }: { joining: boolean }) {
       setInputId('default');
       saveDevice('input', 'default');
     }
-    const others = ids.filter((id) => id !== 'default');
+    // Phones switch the sound's route with every microphone that opens: only the chosen one there.
+    const phone = status.devices.some((device) => device.kind === 'input' && device.route);
+    const others = ids.filter((id) => id !== 'default' && (!phone || id === inputId));
     // The chosen one always gets a bar, however long the list is.
     const wanted = [...others.filter((id) => id === inputId), ...others.filter((id) => id !== inputId)];
     await Promise.all(wanted.slice(0, MAX_OPEN - 1).map((id) => listen(id, turn, false)));
@@ -210,25 +218,29 @@ export function JoinAudio({ joining }: { joining: boolean }) {
 
   // Phones list call routes instead of speakers, and a route is switched by the microphone it pairs
   // with (see lib/native-media.ts). Left alone, a call starts on a headset, else on the loudspeaker.
-  const routes = devices.filter((device) => device.kind === 'output' && device.id.startsWith(ROUTE_PREFIX));
-  const route =
-    routes.find((device) => device.id === ROUTE_PREFIX + inputId) ??
-    routes.find((device) => device.route === 'headset') ??
-    routes.find((device) => device.route === 'speaker');
+  const output = outputInUse(devices, inputId, outputId);
+  const inputs = devices.filter((device) => device.kind === 'input');
+  // A remembered microphone that isn't here now: the call falls back to the default, so that one is ticked.
+  const input = inputs.length && !inputs.some((device) => device.id === inputId) ? 'default' : inputId;
 
-  const chosen = (kind: Kind) => (kind === 'input' ? inputId : (route?.id ?? outputId));
+  const chosen = (kind: Kind) => (kind === 'input' ? input : output);
   const label = (kind: Kind) =>
     devices.find((device) => device.kind === kind && device.id === chosen(kind))?.label ?? t('System default');
 
   const pick = (kind: Kind, id: string) => {
     if (kind === 'output' && id.startsWith(ROUTE_PREFIX)) {
       const mic = id.slice(ROUTE_PREFIX.length);
-      saveDevice('input', mic);
+      saveRoute(mic);
       setInputId(mic);
       setOpen(null);
       return;
     }
-    saveDevice(kind, id);
+    // A phone's route is for this call only: kept, it would win over a headset the next time.
+    if (kind === 'input' && devices.some((device) => device.id === id && device.route)) saveRoute(id);
+    else {
+      if (kind === 'input') saveRoute(null);
+      saveDevice(kind, id);
+    }
     if (kind === 'input') {
       setInputId(id);
       // The list stays open: the level bar shows what this microphone picks up.

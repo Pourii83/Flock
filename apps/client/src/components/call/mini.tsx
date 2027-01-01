@@ -22,7 +22,7 @@ export function PipCall() {
   return (
     <View style={[StyleSheet.absoluteFill, { zIndex: 100, backgroundColor: '#000', alignItems: 'center', justifyContent: 'center' }]}>
       {stream ? (
-        <VideoView key={`pip-${call.mediaVersion}-${stream.id}`} stream={stream} mirror={!remote && call.frontCamera} contain={!!remote?.screen} />
+        <VideoView key={`pip-${stream.id}`} stream={stream} version={call.mediaVersion} mirror={!remote && call.frontCamera} contain={!!remote?.screen} />
       ) : (
         <Avatar user={person} size={64} showPresence={false} />
       )}
@@ -134,7 +134,7 @@ export function MiniCall() {
         <Pressable onPress={() => !drag.justDragged() && setMinimized(false)} accessibilityLabel={t('Return to call')}>
           {preview && withVideo ? (
             <View style={{ height: wide ? 130 : 110, backgroundColor: colors.rail }}>
-              <VideoView key={`mini-${withVideo.userId}-${call.mediaVersion}`} stream={withVideo.stream} contain={withVideo.screen} overlay />
+              <VideoView key={`mini-${withVideo.userId}`} stream={withVideo.stream} version={call.mediaVersion} contain={withVideo.screen} overlay />
             </View>
           ) : null}
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, paddingBottom: 6 }}>

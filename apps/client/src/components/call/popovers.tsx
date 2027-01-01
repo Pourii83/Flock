@@ -3,7 +3,7 @@ import { Platform, ScrollView, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 
 import { api } from '@/lib/api';
-import { ROUTE_PREFIX } from '@/lib/native-media';
+import { outputInUse, type AudioDeviceChoice } from '@/lib/native-media';
 import { getNoisePreference, strongNoiseSupported } from '@/lib/noise';
 import { setCallChatSounds, setReactionSounds, useCallSoundSettings } from '@/lib/call-sounds';
 import { STREAM_PRESETS, useCalls, type StreamFps, type StreamQuality, type VoiceBitrate } from '@/state/calls';
@@ -147,7 +147,10 @@ export function CameraPanel({ onClose, bottom, anchorX, stageWidth }: { onClose:
  * feeds the existing LevelMeter analyser. All tracks stop when the panel closes; a device that can't
  * be opened just has no bars.
  */
-export function useInputDeviceMeters(devices: { id: string }[]) {
+export function useInputDeviceMeters(all: AudioDeviceChoice[], selected: string) {
+  // On a phone, opening a microphone moves the whole call's sound to its route: listening to all of them in turn
+  // took the sound off the headset (Flock Issues). Only the one in use is metered there.
+  const devices = all.some((device) => device.route) ? all.filter((device) => device.id === selected) : all;
   const [meters, setMeters] = useState<Record<string, MediaStream | null>>({});
   const key = devices.map((device) => device.id).join('|');
   useEffect(() => {
@@ -176,6 +179,7 @@ export function useInputDeviceMeters(devices: { id: string }[]) {
     return () => {
       cancelled = true;
       opened.forEach((stream) => stream.getTracks().forEach((track) => track.stop()));
+      setMeters({});
     };
     // The device id list is the identity of this effect.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -190,7 +194,7 @@ export function MicPanel({ onClose, bottom, anchorX, stageWidth }: { onClose: ()
     void refreshAudioDevices();
   }, [refreshAudioDevices]);
   const inputs = call.audioDevices.filter((device) => device.kind === 'input');
-  const meters = useInputDeviceMeters(inputs);
+  const meters = useInputDeviceMeters(inputs, call.audioInputId);
   const on = call.noiseMode !== 'off';
   const strong = strongNoiseSupported();
   const toggleNoise = (next: boolean) => {
@@ -524,8 +528,7 @@ export function AudioDevicePanel({ onClose, bottom, anchorX, stageWidth }: { onC
   useEffect(() => { void refreshAudioDevices(); }, [refreshAudioDevices]);
   const outputs = call.audioDevices.filter((device) => device.kind === 'output');
   // On a phone browser the outputs are call routes, ticked by the mic route in use.
-  const routeId = ROUTE_PREFIX + call.audioInputId;
-  const selectedOutput = outputs.some((device) => device.id === routeId) ? routeId : call.audioOutputId;
+  const selectedOutput = Platform.OS === 'web' ? outputInUse(call.audioDevices, call.audioInputId, call.audioOutputId) : call.audioOutputId;
   const testSound = async () => {
     setTone('playing');
     const ok = await playTestTone(call.audioOutputId);

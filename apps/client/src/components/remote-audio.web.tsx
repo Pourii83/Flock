@@ -29,6 +29,21 @@ export function RemoteAudio({ stream, version, outputDeviceId = 'default', volum
     if (tracks.length && el.paused) el.play().then(() => setBlocked(false), () => setBlocked(true));
   }, [stream, version]);
 
+  // Taking a headset off (or another app's sound) makes phones pause everything that plays: a call goes on.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const resume = () => void setTimeout(() => {
+      if (el.paused && el.srcObject) el.play().then(() => setBlocked(false), () => {});
+    }, 300);
+    el.addEventListener('pause', resume);
+    document.addEventListener('visibilitychange', resume);
+    return () => {
+      el.removeEventListener('pause', resume);
+      document.removeEventListener('visibilitychange', resume);
+    };
+  }, []);
+
   useEffect(() => {
     const el = ref.current as (HTMLAudioElement & { setSinkId?: (id: string) => Promise<void> }) | null;
     // '' is the system default in every browser ('default' is a Chrome-only id).

@@ -57,9 +57,17 @@ export async function processMic(raw: MediaStreamTrack, mode: NoiseMode) {
     await ctx.resume().catch(() => {});
     const track = out.stream.getAudioTracks()[0]!;
     const context = ctx;
+    // A phone call or another app suspends it, and a suspended filter sends silence: wake it again.
+    const wake = () => {
+      if (context.state !== 'running' && context.state !== 'closed' && document.visibilityState === 'visible') void context.resume().catch(() => {});
+    };
+    context.addEventListener('statechange', wake);
+    document.addEventListener('visibilitychange', wake);
     return {
       track,
       dispose: () => {
+        context.removeEventListener('statechange', wake);
+        document.removeEventListener('visibilitychange', wake);
         rnnoise.destroy();
         source.disconnect();
         track.stop();

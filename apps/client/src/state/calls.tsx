@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { AppState, Dimensions, PixelRatio, Platform } from 'react-native';
 
-import { callAudio, listCameras, ROUTE_PREFIX, switchCamera } from '@/lib/native-media';
+import { autoRoute, callAudio, listCameras, ROUTE_PREFIX, switchCamera, type AudioDeviceChoice } from '@/lib/native-media';
 import { api } from '@/lib/api';
 import { playParticipantSound, playCallChatSound, playRaiseHandSound, playReactionSound } from '@/lib/call-sounds';
 import { notifyCallChat, onPhoneDecline, ringOnPhone, stopPhoneRing, takeAnsweredCall } from '@/lib/notifications';
@@ -99,6 +99,42 @@ export function saveDevice(kind: keyof typeof DEVICE_KEYS, id: string) {
   } catch {}
 }
 
+/**
+ * The phone route (loudspeaker, earpiece, headset) picked by hand, for the call that runs or is about to. Not
+ * kept after it: a loudspeaker remembered from one call kept the next one off the headset (Flock Issues).
+ */
+let routePick: string | null = null;
+export const savedRoute = () => routePick;
+export const saveRoute = (id: string | null) => {
+  routePick = id;
+};
+
+/** A phone's browser: one camera at a time, and a picture encoded anew for everyone in the call. */
+const PHONE_WEB = Platform.OS === 'web' && (isIos() || (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)));
+
+/**
+ * Calls `lost` when a camera or microphone stops giving anything: taken by another app, or its headset gone.
+ * Phones only mute it, often without ever giving it back; on computers that can be the device's own switch.
+ */
+function watchTrack(track: MediaStreamTrack, lost: () => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const muted = () => {
+    clearTimeout(timer);
+    if (PHONE_WEB) timer = setTimeout(() => track.muted && track.readyState === 'live' && document.visibilityState === 'visible' && lost(), 2500);
+  };
+  const unmuted = () => clearTimeout(timer);
+  track.addEventListener('ended', lost);
+  track.addEventListener('mute', muted);
+  track.addEventListener('unmute', unmuted);
+  if (track.muted) muted();
+  return () => {
+    clearTimeout(timer);
+    track.removeEventListener('ended', lost);
+    track.removeEventListener('mute', muted);
+    track.removeEventListener('unmute', unmuted);
+  };
+}
+
 type Peer = {
   pc: RTCPeerConnection;
   pending: RTCIceCandidateInit[];
@@ -117,7 +153,7 @@ const RETRY_MS = [5000, 7000, 10_000, 15_000];
  * up until the line is full: on mobile data the sound and the connection itself then got stuck behind
  * the picture, and video calls kept dropping (Flock Issues).
  */
-const CAMERA_BITRATE = Platform.OS !== 'web' || isIos() || (typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent)) ? 900_000 : 1_800_000;
+const CAMERA_BITRATE = Platform.OS !== 'web' || PHONE_WEB ? 900_000 : 1_800_000;
 const CAMERA_BITRATE_MIN = 200_000;
 
 const CallContext = createContext<CallApi | null>(null);
@@ -178,7 +214,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
     return report;
   }, []);
   /** replaceMicrophone, for code defined above it (the device watcher). */
-  const replaceMicRef = useRef<((mode: NoiseMode, deviceId?: string) => Promise<void>) | null>(null);
+  const replaceMicRef = useRef<((mode: NoiseMode, deviceId?: string, quiet?: boolean) => Promise<void>) | null>(null);
+  /** The microphone's own track, before the noise filter: the filter's output never ends by itself. */
+  const rawMic = useRef<MediaStreamTrack | null>(null);
+  /** One change of route at a time, each from what the one before it left. */
+  const routing = useRef<Promise<void>>(Promise.resolve());
   // Signaling from each participant is handled strictly in order (offer before its candidates).
   const queues = useRef(new Map<string, Promise<void>>());
   const iceConfig = useRef<RTCConfiguration | null>(null);
@@ -329,7 +369,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
               } else {
                 encoding.maxBitrate = Math.max(CAMERA_BITRATE_MIN, Math.round(CAMERA_BITRATE / peers.current.size));
                 encoding.maxFramerate = 30;
-                delete encoding.scaleResolutionDownBy;
+                // A phone can't encode several full pictures at once: its own video and theirs froze.
+                if (PHONE_WEB && peers.current.size > 1) encoding.scaleResolutionDownBy = peers.current.size > 2 ? 2 : 1.5;
+                else delete encoding.scaleResolutionDownBy;
               }
             }
           }
@@ -352,11 +394,34 @@ export function CallProvider({ children }: { children: ReactNode }) {
     mix.ctx.close().catch(() => {});
   }, [setSenders]);
 
+  /** Phone browsers: puts the call's sound (and microphone) on the picked route, or the one a phone would use. */
+  const settleRoute = useCallback((devices: AudioDeviceChoice[]) => {
+    const turn = routing.current.then(async () => {
+      const c = callRef.current;
+      if (!c.localStream || c.phase === 'idle') return;
+      const picked = devices.find((d) => d.kind === 'input' && d.route && d.id === routePick);
+      if (!picked) routePick = null;
+      const route = picked ?? autoRoute(devices);
+      // One kept by an older version, which would win over a headset.
+      if (route) saveDevice('input', 'default');
+      if (route && route.id !== c.audioInputId) await replaceMicRef.current?.(c.noiseMode, route.id, true);
+    });
+    routing.current = turn.catch(() => {});
+    return routing.current;
+  }, []);
+
   const refreshAudioDevices = useCallback(async () => {
     const status = await callAudio.devices();
     const c = callRef.current;
+    const routed = Platform.OS === 'web' && status.devices.some((d) => d.kind === 'input' && d.route);
+    if (routed) {
+      // A headset that just arrived takes the call, as on a phone call, whatever was picked before it.
+      const before = c.audioDevices.filter((d) => d.kind === 'input');
+      if (before.length && status.devices.some((d) => d.kind === 'input' && d.route === 'headset' && !before.some((b) => b.id === d.id))) routePick = null;
+      await settleRoute(status.devices);
+    }
     const unplugged =
-      Platform.OS === 'web' && c.audioInputId !== 'default' && status.devices.length > 0 && !status.devices.some((d) => d.kind === 'input' && d.id === c.audioInputId);
+      !routed && Platform.OS === 'web' && c.audioInputId !== 'default' && status.devices.length > 0 && !status.devices.some((d) => d.kind === 'input' && d.id === c.audioInputId);
     if (unplugged) await replaceMicRef.current?.(c.noiseMode, 'default');
     setCall((current) => {
       const inputs = status.devices.filter((device) => device.kind === 'input');
@@ -371,7 +436,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         speakerOn: (Platform.OS === 'web' && keepOutput ? current.audioOutputId : status.selectedOutputId) === 'SPEAKER_PHONE',
       };
     });
-  }, [setCall]);
+  }, [setCall, settleRoute]);
 
   /** Re-reads the camera list: browsers hide names and ids until the camera has been allowed once. */
   const refreshVideoDevices = useCallback(async () => {
@@ -396,6 +461,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     cameraTrack.current?.stop();
     micDispose.current?.();
     micDispose.current = null;
+    rawMic.current = null;
+    routePick = null;
     callSession.current++;
     ringingHere.current = null;
     openedTracks.current.forEach((track) => track.stop());
@@ -445,22 +512,6 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, [setSenders, outgoingVideo, applySenderQuality, announceMedia]);
 
   /** Opens mic (and camera for video calls) once per call; false when media is unavailable. */
-  /**
-   * Phone browsers (Chrome on Android) start a call on the earpiece. When the browser lists call
-   * routes and no headset is connected, the mic is reopened on the loudspeaker route, which moves
-   * the call's sound there too. A mic the user picked themselves is left alone.
-   */
-  const preferLoudspeaker = useCallback(async () => {
-    if (callRef.current.audioInputId !== 'default') return;
-    const status = await callAudio.devices();
-    const inputs = status.devices.filter((d) => d.kind === 'input');
-    const speaker = inputs.find((d) => d.route === 'speaker');
-    if (!speaker || inputs.some((d) => d.route === 'headset')) return;
-    if (callRef.current.phase === 'idle' || callRef.current.audioInputId !== 'default') return;
-    await replaceMicRef.current?.(callRef.current.noiseMode, speaker.id);
-    await refreshAudioDevices();
-  }, [refreshAudioDevices]);
-
   const prepareMedia = useCallback(
     async (video: boolean) => {
       if (!rtcSupported()) {
@@ -495,16 +546,17 @@ export function CallProvider({ children }: { children: ReactNode }) {
       }
       const { stream } = opening;
       // Run the mic through the preferred noise cancellation before it is sent.
-      const rawMic = stream.getAudioTracks()[0];
+      const mic = stream.getAudioTracks()[0];
       let noiseMode = getNoisePreference();
-      if (rawMic) {
-        const chain = await processMic(rawMic, noiseMode);
+      if (mic) {
+        rawMic.current = mic;
+        const chain = await processMic(mic, noiseMode);
         if (!keep()) {
           chain.dispose();
           return false;
         }
-        if (chain.track !== rawMic) {
-          stream.removeTrack(rawMic);
+        if (chain.track !== mic) {
+          stream.removeTrack(mic);
           stream.addTrack(chain.track);
         } else if (noiseMode === 'strong') noiseMode = 'standard';
         micDispose.current = chain.dispose;
@@ -516,10 +568,11 @@ export function CallProvider({ children }: { children: ReactNode }) {
       // Muted before the mic was ready: it must never be live, not even until the join answers.
       stream.getAudioTracks().forEach((track) => (track.enabled = !callRef.current.micMuted));
       patch({ localStream: stream, cameraOff: !cam, noiseMode });
-      if (Platform.OS === 'web') void preferLoudspeaker();
+      // Phone browsers: from here the call is on the headset, or the loudspeaker when there is none.
+      if (Platform.OS === 'web') void refreshAudioDevices();
       return true;
     },
-    [patch, mediaKeeper, refreshVideoDevices, preferLoudspeaker],
+    [patch, mediaKeeper, refreshVideoDevices, refreshAudioDevices],
   );
 
   /** A connection to one participant. The newcomer of the pair is the offerer. */
@@ -1168,7 +1221,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
   }, [cleanup]);
 
   const replaceMicrophone = useCallback(
-    async (mode: NoiseMode, deviceId = callRef.current.audioInputId) => {
+    async (mode: NoiseMode, deviceId = callRef.current.audioInputId, quiet = false) => {
       const c = callRef.current;
       if (mode === 'strong' && !strongNoiseSupported()) mode = 'standard';
       if (!c.localStream) return;
@@ -1179,7 +1232,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         const constraints = Platform.OS === 'web' && deviceId && deviceId !== 'default' ? { ...base, deviceId: { exact: deviceId } } : base;
         raw = (await navigator.mediaDevices.getUserMedia({ audio: constraints })).getAudioTracks()[0]!;
       } catch (error) {
-        if (keep()) patch({ notice: mediaErrorMessage(error, 'microphone') });
+        if (keep() && !quiet) patch({ notice: mediaErrorMessage(error, 'microphone') });
         return;
       }
       if (!keep(raw)) return;
@@ -1211,6 +1264,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       c.localStream.addTrack(chain.track);
       micDispose.current?.();
       micDispose.current = chain.dispose;
+      rawMic.current = raw;
       setCall((s) => ({ ...s, noiseMode: applied, audioInputId: deviceId || 'default', notice: null, mediaVersion: s.mediaVersion + 1 }));
     },
     [patch, mediaKeeper, setCall, setSenders],
@@ -1225,6 +1279,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
   const selectAudioInput = useCallback(
     async (deviceId: string) => {
       if (Platform.OS === 'web') {
+        const route = callRef.current.audioDevices.some((d) => d.kind === 'input' && d.route);
+        if (route) {
+          routePick = deviceId === 'default' ? null : deviceId;
+          await refreshAudioDevices();
+          return;
+        }
         if (deviceId === callRef.current.audioInputId) return;
         await replaceMicrophone(callRef.current.noiseMode, deviceId);
         if (callRef.current.audioInputId === deviceId) saveDevice('input', deviceId);
@@ -1242,8 +1302,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (Platform.OS === 'web') {
         // A phone call route (loudspeaker / earpiece / headset) is switched through the mic it pairs with.
         if (deviceId.startsWith(ROUTE_PREFIX)) {
-          const inputId = deviceId.slice(ROUTE_PREFIX.length);
-          if (inputId !== callRef.current.audioInputId) await replaceMicrophone(callRef.current.noiseMode, inputId);
+          routePick = deviceId.slice(ROUTE_PREFIX.length);
           await refreshAudioDevices();
           return;
         }
@@ -1254,7 +1313,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       await callAudio.selectRoute(deviceId);
       await refreshAudioDevices();
     },
-    [patch, refreshAudioDevices, replaceMicrophone],
+    [patch, refreshAudioDevices],
   );
 
   /** Sets my microphone and the call's sound together, and lets the others show it on my tile. */
@@ -1308,6 +1367,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
     }
   }, [patch, mediaKeeper, setCall, syncVideoSender, refreshVideoDevices]);
 
+  /** Opens the camera again when it ended by itself (or, `silent`, when it only stopped giving pictures). */
+  const reopenCameraRef = useRef<((silent?: boolean) => Promise<void>) | null>(null);
+
   /** Swaps the local camera for another one without dropping the call. */
   const selectVideoDevice = useCallback(
     async (deviceId: string) => {
@@ -1321,6 +1383,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
       try {
         let track: MediaStreamTrack;
         try {
+          // Phones open one camera at a time (see flipWebCamera).
+          if (PHONE_WEB) cameraTrack.current?.stop();
           track = await getCameraTrack(deviceId);
         } catch (first) {
           // Phones open one camera at a time: release the current one and try again.
@@ -1342,6 +1406,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         void refreshVideoDevices();
       } catch (e: any) {
         if (keep()) patch({ notice: e.message });
+        void reopenCameraRef.current?.();
       }
     },
     [patch, mediaKeeper, setCall, syncVideoSender, refreshVideoDevices],
@@ -1497,9 +1562,12 @@ export function CallProvider({ children }: { children: ReactNode }) {
    * on phones holds several back lenses), and closes the current camera first when the phone can't
    * keep two open; if the other side won't open, the camera we had comes back.
    */
+  const flipping = useRef(false);
   const flipWebCamera = useCallback(async () => {
     const c = callRef.current;
-    if (!c.localStream || c.cameraOff) return;
+    // A second tap while the first is still opening a camera would fight over it.
+    if (!c.localStream || c.cameraOff || flipping.current) return;
+    flipping.current = true;
     const old = cameraTrack.current;
     const facing = (old?.getSettings?.().facingMode as string | undefined) ?? (c.frontCamera ? 'user' : 'environment');
     const target: 'user' | 'environment' = facing === 'environment' ? 'user' : 'environment';
@@ -1515,6 +1583,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
     try {
       let track: MediaStreamTrack;
       try {
+        // Phones open one camera at a time. Some do hand out a second one, but it or the first stands still.
+        if (PHONE_WEB) old?.stop();
         track = await getFacingCameraTrack(target);
       } catch {
         if (!keep()) return;
@@ -1532,6 +1602,8 @@ export function CallProvider({ children }: { children: ReactNode }) {
           await put(await getFacingCameraTrack(target === 'user' ? 'environment' : 'user'), target !== 'user');
         } catch {}
       }
+    } finally {
+      flipping.current = false;
     }
   }, [patch, mediaKeeper, setCall, syncVideoSender]);
 
@@ -1552,11 +1624,16 @@ export function CallProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!inCall || Platform.OS !== 'web' || typeof document === 'undefined') return;
     let opening = false;
-    const reopenCamera = async () => {
+    let last = 0;
+    const reopenCamera = async (silent = false) => {
       const c = callRef.current;
       const old = cameraTrack.current;
-      if (opening || c.cameraOff || !c.localStream || old?.readyState !== 'ended') return;
+      if (opening || flipping.current || c.cameraOff || !c.localStream || !old || (!silent && old.readyState !== 'ended')) return;
+      // One another app holds on to would be asked for over and over.
+      if (silent && Date.now() - last < 10_000) return;
+      last = Date.now();
       opening = true;
+      if (PHONE_WEB) old.stop();
       const keep = mediaKeeper();
       try {
         const cam = c.frontCamera ? await getCameraTrack(c.videoDeviceId) : await getFacingCameraTrack('environment');
@@ -1573,6 +1650,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
         opening = false;
       }
     };
+    reopenCameraRef.current = reopenCamera;
     const back = () => {
       if (document.visibilityState !== 'visible') return;
       for (const { pc, restart } of peers.current.values()) if (['disconnected', 'failed'].includes(pc.iceConnectionState)) restart();
@@ -1585,6 +1663,31 @@ export function CallProvider({ children }: { children: ReactNode }) {
       window.removeEventListener('online', back);
     };
   }, [inCall, mediaKeeper, setCall, syncVideoSender]);
+
+  // The camera or microphone in use can stop by itself with the page in front: a headset taken off, another
+  // app, the phone's own idea. The others then saw a still picture or heard nothing until something was switched.
+  const reopenedMic = useRef(0);
+  useEffect(() => {
+    if (!inCall || Platform.OS !== 'web') return;
+    const camera = cameraTrack.current;
+    const mic = rawMic.current;
+    const off = [
+      camera && watchTrack(camera, () => cameraTrack.current === camera && void reopenCameraRef.current?.(true)),
+      mic &&
+        watchTrack(mic, () => {
+          if (rawMic.current !== mic || Date.now() - reopenedMic.current < 10_000) return;
+          reopenedMic.current = Date.now();
+          const c = callRef.current;
+          const gone = mic.readyState === 'ended';
+          routing.current = routing.current
+            .then(() => (rawMic.current === mic ? replaceMicRef.current?.(c.noiseMode, gone ? 'default' : c.audioInputId, true) : undefined))
+            .catch(() => {});
+          void routing.current.then(() => refreshAudioDevices());
+        }),
+    ];
+    return () => off.forEach((stop) => stop?.());
+    // A new track always comes with a new mediaVersion or stream.
+  }, [inCall, call.mediaVersion, call.localStream, refreshAudioDevices]);
 
   const setMinimized = useCallback((minimized: boolean) => patch({ minimized }), [patch]);
   const setMiniPreview = useCallback((miniPreview: boolean) => patch({ miniPreview }), [patch]);

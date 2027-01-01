@@ -42,6 +42,29 @@ const phoneRoute = (label: string): { route: PhoneRoute; label: string } | null 
   return null;
 };
 
+/**
+ * The phone route a call uses when nobody picked one: a headset when there is one, else the loudspeaker
+ * (a phone browser's own start can be the earpiece).
+ */
+export const autoRoute = (devices: AudioDeviceChoice[]) => {
+  const routes = devices.filter((d) => d.kind === 'input' && d.route);
+  return routes.find((d) => d.route === 'headset') ?? routes.find((d) => d.route === 'speaker') ?? routes[0] ?? null;
+};
+
+/** The output row to tick: on phones the route of the microphone in use, never none of them. */
+export function outputInUse(devices: AudioDeviceChoice[], inputId: string, outputId: string) {
+  const outputs = devices.filter((d) => d.kind === 'output');
+  if (outputs.some((d) => d.id.startsWith(ROUTE_PREFIX))) {
+    const mine = outputs.find((d) => d.id === ROUTE_PREFIX + inputId);
+    if (mine) return mine.id;
+    const auto = autoRoute(devices);
+    if (auto) return ROUTE_PREFIX + auto.id;
+  }
+  return outputs.some((d) => d.id === outputId) ? outputId : 'default';
+}
+
+const ANDROID = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent);
+
 const browserAudioDevices = async (): Promise<AudioDeviceStatus> => {
   const media = (globalThis as any).navigator?.mediaDevices;
   if (!media?.enumerateDevices) return { devices: [], selectedInputId: 'default', selectedOutputId: 'default' };
@@ -120,7 +143,21 @@ export const callAudio = {
   watchDevices(refresh: () => void) {
     const media = (globalThis as any).navigator?.mediaDevices;
     media?.addEventListener?.('devicechange', refresh);
-    return () => media?.removeEventListener?.('devicechange', refresh);
+    // Not every Chrome on Android says when a headset comes or goes: look every few seconds too.
+    let known: string | null = null;
+    const look = async () => {
+      const listed = (await media.enumerateDevices().catch(() => null)) as MediaDeviceInfo[] | null;
+      if (!listed) return;
+      const now = listed.map((d) => `${d.kind} ${d.deviceId} ${d.label}`).join('|');
+      if (known !== null && known !== now) refresh();
+      known = now;
+    };
+    if (ANDROID && media?.enumerateDevices) void look();
+    const timer = ANDROID && media?.enumerateDevices ? setInterval(() => void look(), 3000) : null;
+    return () => {
+      media?.removeEventListener?.('devicechange', refresh);
+      if (timer) clearInterval(timer);
+    };
   },
   async selectRoute(_id: string) {},
   startRingtone,

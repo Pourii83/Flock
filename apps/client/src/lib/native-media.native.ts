@@ -7,6 +7,9 @@ import { t } from './i18n';
 export type PhoneRoute = 'speaker' | 'earpiece' | 'headset';
 export type AudioDeviceChoice = { id: string; label: string; kind: 'input' | 'output'; route?: PhoneRoute };
 export const ROUTE_PREFIX = 'route:';
+/** Web only: the phone's own routing chooses here (see native-media.ts). */
+export const autoRoute = (_devices: AudioDeviceChoice[]): AudioDeviceChoice | null => null;
+export const outputInUse = (_devices: AudioDeviceChoice[], _inputId: string, outputId: string) => outputId;
 export type AudioDeviceStatus = { devices: AudioDeviceChoice[]; selectedInputId: string; selectedOutputId: string };
 export type VideoDeviceChoice = { id: string; label: string };
 

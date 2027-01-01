@@ -19,6 +19,8 @@ export function VideoView({
   overlay,
 }: {
   stream: MediaStream | null;
+  /** Goes up when the stream's tracks may have changed (drawn again, so `track` below is read again). */
+  version?: number;
   mirror?: boolean;
   muted?: boolean;
   contain?: boolean;
@@ -27,5 +29,7 @@ export function VideoView({
 }) {
   const url = (stream as (MediaStream & { toURL?: () => string }) | null)?.toURL?.();
   if (!RTCView || !url) return <View style={{ flex: 1 }} />;
-  return <RTCView streamURL={url} mirror={mirror} objectFit={contain ? 'contain' : 'cover'} zOrder={overlay ? 1 : 0} style={{ flex: 1 }} />;
+  // A new view only for a new picture: one per change in the call made every video start over.
+  const track = stream?.getVideoTracks()[0]?.id ?? '';
+  return <RTCView key={`${url}-${track}`} streamURL={url} mirror={mirror} objectFit={contain ? 'contain' : 'cover'} zOrder={overlay ? 1 : 0} style={{ flex: 1 }} />;
 }

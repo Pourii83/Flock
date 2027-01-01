@@ -172,6 +172,7 @@ export const SCREEN_PREVIEW_MS = 5000;
  */
 export function ScreenPreview({ stream, version }: { stream: MediaStream; version: number }) {
   const [frame, setFrame] = useState<string | null>(null);
+  const trackId = stream.getVideoTracks()[0]?.id;
   useEffect(() => {
     if (Platform.OS !== 'web' || typeof document === 'undefined') return;
     const video = document.createElement('video');
@@ -200,14 +201,14 @@ export function ScreenPreview({ stream, version }: { stream: MediaStream; versio
       video.pause();
       video.srcObject = null;
     };
-  }, [stream, version]);
+  }, [stream, trackId]);
   return (
     <View style={{ flex: 1, backgroundColor: '#05070A' }}>
       {Platform.OS === 'web' ? (
         frame && <Image source={{ uri: frame }} resizeMode="contain" style={{ flex: 1, opacity: 0.4 }} />
       ) : (
         <View style={{ flex: 1, opacity: 0.4 }}>
-          <VideoView key={`preview-${version}`} stream={stream} contain />
+          <VideoView stream={stream} version={version} contain />
         </View>
       )}
     </View>
@@ -262,7 +263,7 @@ export function Tile({
       ) : p.screen && p.screenStream && onOpenScreen && !watching ? (
         <ScreenPreview stream={p.screenStream} version={version} />
       ) : p.video && p.stream ? (
-        <VideoView key={`tile-${p.id}-${version}`} stream={p.stream} mirror={p.mirror} muted={p.self} />
+        <VideoView key={`tile-${p.id}`} stream={p.stream} version={version} mirror={p.mirror} muted={p.self} />
       ) : (
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center' }}>
           <Avatar user={p.user} size={avatar} showPresence={false} />
@@ -560,7 +561,7 @@ export function ScreenStage({
           borderWidth: fullWidth ? 0 : 2,
           borderColor: ownerSpeaking ? colors.amber : colors.hairline,
         }}>
-        {!!stream && <VideoView key={`focused-screen-${ownerName}-${version}-${returnedAt}`} stream={stream} contain />}
+        {!!stream && <VideoView key={`focused-screen-${ownerName}-${returnedAt}`} stream={stream} version={version} contain />}
         <View style={[styles.glass, { position: 'absolute', start: 12, bottom: 12, paddingHorizontal: 12, paddingVertical: 6, maxWidth: '70%' }]}>
           <T variant="label" numberOfLines={1}>
             {t('{name} is sharing', { name: ownerName })}

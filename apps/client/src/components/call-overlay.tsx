@@ -316,7 +316,7 @@ function ActiveCall() {
           />
         ) : fullBleed && single ? (
           <View style={{ flex: 1, borderWidth: 2, borderColor: single.speaking ? colors.amber : 'transparent' }}>
-            <VideoView key={`remote-${single.userId}-${call.mediaVersion}`} stream={single.stream} />
+            <VideoView key={`remote-${single.userId}`} stream={single.stream} version={call.mediaVersion} />
             <Animated.View style={[styles.glass, { position: 'absolute', start: 16, bottom: padBottom, paddingHorizontal: 12, paddingVertical: 5, flexDirection: 'row', gap: 6, alignItems: 'center' }, webTransition('bottom') as object]}>
               <T variant="label">{callName(call, single.user)}</T>
               {single.muted && <Icon name="mic-off" size={14} color={colors.danger} />}
@@ -597,7 +597,7 @@ function ActiveCall() {
           bottomReserve={padBottomNow + 4}
           speaking={!!call.localSpeaking}
           onPress={() => {}}>
-          <VideoView key={`local-cam-${call.mediaVersion}-${single?.stream?.id ?? ''}`} stream={call.localStream} mirror={call.frontCamera} muted overlay />
+          <VideoView stream={call.localStream} version={call.mediaVersion} mirror={call.frontCamera} muted overlay />
           <T variant="label" style={{ position: 'absolute', start: 10, bottom: 8 }}>
             {t('You')}
           </T>
