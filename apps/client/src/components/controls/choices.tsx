@@ -212,6 +212,68 @@ export function OptionList<V extends string>({
   );
 }
 
+// ---------- check list ----------
+
+/** The round mark of a row that can be picked along with others (people, calls, caches). */
+export function CheckMark({ checked, size = 24 }: { checked: boolean; size?: number }) {
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        borderWidth: 2,
+        borderColor: checked ? colors.amber : colors.surfaceHighest,
+        backgroundColor: checked ? colors.amber : 'transparent',
+        alignItems: 'center',
+        justifyContent: 'center',
+        ...ease,
+      }}>
+      {checked && <Icon name="check" size={14} color={colors.onAmber} />}
+    </View>
+  );
+}
+
+export type CheckOption<V extends string> = { value: V; label: string; icon: IconName; detail?: string; checked: boolean };
+
+/** A boxed list to pick any number from: each row with its icon, a quiet detail and a round mark. */
+export function CheckList<V extends string>({ options, onToggle, label }: { options: CheckOption<V>[]; onToggle: (value: V) => void; label?: string }) {
+  return (
+    <View accessibilityLabel={label} style={{ borderRadius: radius.lg, overflow: 'hidden', backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.surfaceHigh }}>
+      {options.map((o, i) => (
+        <Pressable
+          key={o.value}
+          accessibilityRole="checkbox"
+          aria-checked={o.checked}
+          accessibilityLabel={o.detail ? `${o.label}, ${o.detail}` : o.label}
+          onPress={() => onToggle(o.value)}
+          style={({ hovered }: any) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 12,
+            paddingHorizontal: 14,
+            paddingVertical: 12,
+            borderTopWidth: i ? 1 : 0,
+            borderTopColor: colors.surfaceHigh,
+            backgroundColor: hovered ? colors.surfaceHigh : 'transparent',
+            ...ease,
+          })}>
+          <Icon name={o.icon} size={18} color={colors.textMuted} />
+          <T variant="labelLg" numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
+            {o.label}
+          </T>
+          {!!o.detail && (
+            <T variant="bodySm" color={colors.textMuted} style={{ fontVariant: ['tabular-nums'] }}>
+              {o.detail}
+            </T>
+          )}
+          <CheckMark checked={o.checked} />
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
 // ---------- cards ----------
 
 /**

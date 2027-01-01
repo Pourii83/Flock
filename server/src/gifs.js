@@ -1,5 +1,6 @@
 // Each person's own GIFs for the emoji panel (Flock Issues): starts empty, filled by them, and held to a
 // total size. Sending one copies the file, so a sent GIF and the kept one live and expire apart.
+// A short MP4 counts as one too, without its sound.
 import crypto from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
@@ -7,6 +8,7 @@ import path from 'node:path';
 
 import { isUuid, newId, now, one, query, tx } from './db.js';
 import { copyStoredFile, deleteStoredFile, storedFilePath } from './files.js';
+import { silenceMp4 } from './mp4.js';
 import { getSettings } from './settings.js';
 
 /** All of one person's GIFs together; the admin sets it. */
@@ -15,7 +17,11 @@ export const gifsMaxBytes = () => getSettings().gifStorageMb * 1024 * 1024;
 const maxCount = () => Math.max(300, getSettings().gifStorageMb * 15);
 const FULL = { error: 'Your GIFs are full. Delete some first.' };
 
-const view = (row) => ({ id: row.id, url: `/api/me/gifs/${row.id}/file`, size: Number(row.size), width: row.width, height: row.height });
+/** What a kept file is shows in its name on disk, which addGif sets by what is in it. */
+const isVideo = (row) => path.extname(row.path) === '.mp4';
+export const gifMime = (row) => (isVideo(row) ? 'video/mp4' : 'image/gif');
+
+const view = (row) => ({ id: row.id, url: `/api/me/gifs/${row.id}/file`, size: Number(row.size), width: row.width, height: row.height, ...(isVideo(row) ? { video: true } : {}) });
 
 export async function listGifs(userId) {
   const rows = await query('SELECT * FROM gifs WHERE user_id = $1 ORDER BY created_at DESC, id', [userId]);
@@ -32,7 +38,7 @@ function gifSize(data) {
   return width && height ? { width, height } : null;
 }
 
-/** Its size, dimensions and hash, without holding a big file in memory; null when it isn't a GIF. */
+/** Its size, dimensions and hash, without holding a big file in memory; null when it is neither kind. An MP4 loses its sound here. */
 async function inspect(file) {
   const handle = await fs.open(file);
   let size;
@@ -44,10 +50,12 @@ async function inspect(file) {
   } finally {
     await handle.close();
   }
+  const ext = size ? '.gif' : '.mp4';
+  size ??= await silenceMp4(file);
   if (!size) return null;
   const hash = crypto.createHash('sha256');
   for await (const chunk of createReadStream(file)) hash.update(chunk);
-  return { ...size, bytes, hash: hash.digest('hex') };
+  return { ...size, ext, bytes, hash: hash.digest('hex') };
 }
 
 /** Keeps a stored file as one of this person's GIFs. The file is theirs from here on, or deleted. */
@@ -55,7 +63,12 @@ export async function addGif(userId, file) {
   let kept = false;
   try {
     const gif = await inspect(storedFilePath(file));
-    if (!gif) return { error: 'Only GIF files can be added' };
+    if (!gif) return { error: 'Only GIF and MP4 files can be added' };
+    if (path.extname(file) !== gif.ext) {
+      const named = `${crypto.randomUUID()}${gif.ext}`;
+      await fs.rename(storedFilePath(file), storedFilePath(named));
+      file = named;
+    }
     const result = await tx(async (client) => {
       // One at a time per person, so two uploads at once can't both slip under the limit.
       await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);

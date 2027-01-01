@@ -11,7 +11,7 @@ import { callPreview, parseCallLog } from '@/lib/call-log';
 import { receiveDraft, stopDrafts, syncDrafts } from '@/lib/drafts';
 import { clearAllStaged } from '@/lib/staged-files';
 import { downloadAsset } from '@/lib/attachments';
-import { clearGifs, loadGifs, type Gif } from '@/lib/gifs';
+import { clearGifs, gifFile, loadGifs, type Gif } from '@/lib/gifs';
 import { clearScheduled, refreshScheduled, scheduledChanged } from '@/lib/scheduled';
 import type { Conversation, Message, Reaction, User, ActiveCall } from '@/lib/types';
 import { t } from '@/lib/i18n';
@@ -854,7 +854,8 @@ class ChatStore {
   /** Sends one of my GIFs; a secret chat gets it encrypted on this device, like any other file. */
   async sendGif(conversationId: string, gif: Gif, replyTo?: Message | null) {
     if (this.state.conversations.find((c) => c.id === conversationId)?.secret) {
-      return this.sendFile(conversationId, await downloadAsset(gif.url, 'animation.gif', 'image/gif'), replyTo);
+      const { name, mimeType } = gifFile(gif);
+      return this.sendFile(conversationId, await downloadAsset(gif.url, name, mimeType), replyTo);
     }
     const saved = await api.sendGif(conversationId, gif.id, replyTo?.id);
     this.receiveMessage(saved);

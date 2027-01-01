@@ -59,7 +59,7 @@ export async function openAttachment(url: string, name: string, mimeType: string
 
 
 /** Web: the attachment as a blob URL this tab can show or open (the server needs the auth header). */
-async function attachmentBlob(url: string) {
+export async function attachmentBlob(url: string) {
   const response = await fetch(isLocal(url) ? url : absoluteUrl(url), isLocal(url) ? undefined : { headers: getAuthHeaders() });
   if (!response.ok) throw new Error(response.status === 410 ? t('File expired') : t('Could not download file'));
   return response.blob();

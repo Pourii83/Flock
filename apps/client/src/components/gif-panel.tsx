@@ -10,6 +10,7 @@ import { addGif, removeGif, useGifs, type Gif } from '@/lib/gifs';
 import { num, t } from '@/lib/i18n';
 import { colors, hoverFill, radius } from '@/theme';
 import { ContextMenu } from './context-menu';
+import { GifTile } from './gif-video';
 import { Button, Icon, T } from './ui';
 
 const GAP = 6;
@@ -29,7 +30,7 @@ export function GifPanel({ height, width, onPick }: { height: number; width: num
   const add = async () => {
     setError('');
     try {
-      const picked = await DocumentPicker.getDocumentAsync({ type: 'image/gif', copyToCacheDirectory: true, multiple: true, base64: false });
+      const picked = await DocumentPicker.getDocumentAsync({ type: ['image/gif', 'video/mp4'], copyToCacheDirectory: true, multiple: true, base64: false });
       if (picked.canceled) return;
       setAdding(true);
       // One after the other: each is checked against what the ones before it left.
@@ -104,7 +105,7 @@ export function GifPanel({ height, width, onPick }: { height: number; width: num
               accessibilityRole="button"
               accessibilityLabel={t('Send GIF')}
               style={({ hovered, pressed }: any) => ({ width: cell, height: cell, borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.well, opacity: pressed ? 0.7 : hovered ? 0.88 : 1 })}>
-              <Image source={attachmentSource(item.url)} style={{ width: '100%', height: '100%' }} contentFit="cover" recyclingKey={item.id} />
+              {item.video ? <GifTile url={item.url} /> : <Image source={attachmentSource(item.url)} style={{ width: '100%', height: '100%' }} contentFit="cover" recyclingKey={item.id} />}
             </Pressable>
           )
         }

@@ -13,7 +13,7 @@ import { ColorPicker, ColorWheel } from '@/components/color-picker';
 import { LanguagePicker } from '@/components/language-picker';
 import { NoisePicker } from '@/components/noise-picker';
 import { StylePicker } from '@/components/style-picker';
-import { ChoiceChip, RadioList, SwitchRow } from '@/components/controls';
+import { CheckList, ChoiceChip, RadioList, SwitchRow } from '@/components/controls';
 import { ThemePicker } from '@/components/theme-picker';
 import { MobileHeader } from '@/components/shell';
 import { SidebarPane } from '@/components/sidebar-pane';
@@ -585,16 +585,22 @@ const CACHE_CATEGORIES: { key: keyof CacheSelection; label: string; icon: IconNa
 ];
 
 function CacheSettings() {
-  const [selected, setSelected] = useState<CacheSelection>({ images: true, videos: true, voice: true, files: true });
+  const [selected, setSelected] = useState<CacheSelection>({ images: false, videos: false, voice: false, files: false });
   const [clearing, setClearing] = useState(false);
   const [done, setDone] = useState(false);
-  const anySelected = selected.images || selected.videos || selected.voice || selected.files;
+  const anySelected = CACHE_CATEGORIES.some((c) => selected[c.key]);
+  const allSelected = CACHE_CATEGORIES.every((c) => selected[c.key]);
   // How much each kind takes now (Flock Issues), measured again after clearing.
   const [sizes, setSizes] = useState(() => mediaCacheSizes());
 
   const toggle = (key: keyof CacheSelection) => {
     setDone(false);
     setSelected((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const toggleAll = () => {
+    setDone(false);
+    setSelected({ images: !allSelected, videos: !allSelected, voice: !allSelected, files: !allSelected });
   };
 
   const clear = async () => {
@@ -618,18 +624,25 @@ function CacheSettings() {
           {t('Choose which cached media types to remove from this device.')}
         </T>
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
-        {CACHE_CATEGORIES.map((cat) => (
-          <ChoiceChip key={cat.key} kind="checkbox" icon={cat.icon} label={`${t(cat.label)} · ${bytesLabel(sizes[cat.key])}`} selected={selected[cat.key]} onPress={() => toggle(cat.key)} />
-        ))}
-      </View>
+      <CheckList
+        label={t('Clear media cache')}
+        options={CACHE_CATEGORIES.map((cat) => ({ value: cat.key, label: t(cat.label), icon: cat.icon, detail: bytesLabel(sizes[cat.key]), checked: selected[cat.key] }))}
+        onToggle={toggle}
+      />
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-        <Button title={t('Clear selected cache')} icon="trash-2" variant="danger" size="sm" loading={clearing} disabled={!anySelected} onPress={() => void clear()} />
+        <Pressable
+          accessibilityRole="button"
+          onPress={toggleAll}
+          style={({ hovered }: any) => ({ paddingHorizontal: 6, paddingVertical: 4, borderRadius: radius.md, backgroundColor: hovered ? colors.surfaceHigh : 'transparent' })}>
+          <T variant="label" color={colors.amberText}>{allSelected ? t('Clear selection') : t('Select all')}</T>
+        </Pressable>
+        <View style={{ flex: 1 }} />
         {done && (
           <T variant="bodySm" color={colors.teal}>
             {t('Cache cleared')}
           </T>
         )}
+        <Button title={t('Clear selected cache')} icon="trash-2" variant="danger" size="sm" loading={clearing} disabled={!anySelected} onPress={() => void clear()} />
       </View>
     </View>
   );

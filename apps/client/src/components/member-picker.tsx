@@ -7,6 +7,7 @@ import { t } from '@/lib/i18n';
 import type { User } from '@/lib/types';
 import { colors, radius } from '@/theme';
 import { Avatar } from './avatar';
+import { CheckMark } from './controls';
 import { Icon, SearchBar, T } from './ui';
 import { FlockLoader } from './loader';
 
@@ -82,21 +83,7 @@ export function PersonRow({
           {user.title ? ` · ${user.title}` : ''}
         </T>
       </View>
-      {selected !== undefined && (
-        <View
-          style={{
-            width: 24,
-            height: 24,
-            borderRadius: 12,
-            borderWidth: 2,
-            borderColor: selected ? colors.amber : colors.surfaceHighest,
-            backgroundColor: selected ? colors.amber : 'transparent',
-            alignItems: 'center',
-            justifyContent: 'center',
-          }}>
-          {selected && <Icon name="check" size={14} color={colors.onAmber} />}
-        </View>
-      )}
+      {selected !== undefined && <CheckMark checked={selected} />}
       {trailing}
     </Pressable>
   );

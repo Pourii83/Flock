@@ -78,7 +78,7 @@ function RoundToggle({
 }
 
 /** `joining`: the call is opening its own microphone, so the previews let go of theirs. */
-export function JoinAudio({ joining }: { joining: boolean }) {
+export function JoinAudio({ joining, micAllowed = false }: { joining: boolean; /** The page asked for the microphone and was let. */ micAllowed?: boolean }) {
   const [devices, setDevices] = useState<AudioDeviceChoice[]>([]);
   const [inputId, setInputId] = useState(() => savedRoute() ?? savedDevice('input'));
   const [outputId, setOutputId] = useState(() => savedDevice('output'));
@@ -128,6 +128,34 @@ export function JoinAudio({ joining }: { joining: boolean }) {
     streamsRef.current.clear();
   }, []);
 
+  // With the list closed the chosen microphone keeps its level bar beside its name (Flock Issues), but only
+  // where it was already allowed: this never asks for the microphone (the page does, once).
+  const [allowed, setAllowed] = useState(micAllowed);
+  const [focused, setFocused] = useState(false);
+  const [chosenStream, setChosenStream] = useState<MediaStream | null>(null);
+  useEffect(() => {
+    let status: PermissionStatus | undefined;
+    let cancelled = false;
+    // Some browsers answer "prompt" even after a yes, so only a clear answer changes what the page knows.
+    const read = () => {
+      if (status?.state !== 'prompt') setAllowed(status?.state === 'granted');
+    };
+    navigator.permissions
+      ?.query({ name: 'microphone' as PermissionName })
+      .then((found) => {
+        if (cancelled) return;
+        status = found;
+        read();
+        status.addEventListener('change', read);
+      })
+      // A browser that can't tell shows the bar once the list has opened the microphone.
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+      status?.removeEventListener('change', read);
+    };
+  }, []);
+
   const stopListening = useCallback(() => {
     releaseMics();
     setStreams({});
@@ -142,9 +170,13 @@ export function JoinAudio({ joining }: { joining: boolean }) {
   // The sign-in page opens over this one, which stays mounted: out of sight, no microphone stays on.
   useFocusEffect(
     useCallback(
-      () => () => {
-        stopListening();
-        setOpen(null);
+      () => {
+        setFocused(true);
+        return () => {
+          setFocused(false);
+          stopListening();
+          setOpen(null);
+        };
       },
       [stopListening],
     ),
@@ -170,6 +202,7 @@ export function JoinAudio({ joining }: { joining: boolean }) {
       streamsRef.current.set(id, stream);
       setStreams(Object.fromEntries(streamsRef.current));
       if (report) setError('');
+      setAllowed(true);
       return true;
     } catch (e: any) {
       if (report && turn === session.current) micError(e);
@@ -260,6 +293,27 @@ export function JoinAudio({ joining }: { joining: boolean }) {
   // The same rule as in the call: with the sound off the microphone is off too, and opening the
   // microphone brings the sound back.
   const micOff = muted || speakerMuted;
+  // Muted, joining or out of sight, it is let go; the open list has its own (see openMics).
+  const listening = allowed && focused && !joining && !micOff && open !== 'input';
+  useEffect(() => {
+    if (!listening) return;
+    let stream: MediaStream | null = null;
+    let cancelled = false;
+    openMic(input).then(
+      (opened) => {
+        if (cancelled) return stopStream(opened);
+        stream = opened;
+        setChosenStream(opened);
+      },
+      () => {},
+    );
+    return () => {
+      cancelled = true;
+      if (stream) stopStream(stream);
+      setChosenStream(null);
+    };
+  }, [listening, input]);
+
   const chooseMute = () => {
     const next = !micOff;
     setMuted(next);
@@ -311,6 +365,7 @@ export function JoinAudio({ joining }: { joining: boolean }) {
                 {label(kind)}
               </T>
             </View>
+            {kind === 'input' && allowed && <LevelMeter stream={isOpen ? streams[input] : chosenStream} silent={micOff} height={28} width={4} />}
             <Icon name={isOpen ? 'chevron-up' : 'chevron-down'} size={16} color={colors.textMuted} />
           </Pressable>
           {kind === 'input' ? (

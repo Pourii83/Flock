@@ -158,7 +158,7 @@ async function uploadFiles(
 
 async function uploadGif(asset: DocumentPickerAsset): Promise<GifList> {
   const form = new FormData();
-  form.append('file', asset.file ?? ({ uri: asset.uri, name: asset.name, type: 'image/gif' } as any));
+  form.append('file', asset.file ?? ({ uri: asset.uri, name: asset.name, type: asset.mimeType || 'image/gif' } as any));
   let res: Response;
   try {
     res = await fetch(`${getApiUrl()}/api/me/gifs`, { method: 'POST', headers: getAuthHeaders(), body: form });

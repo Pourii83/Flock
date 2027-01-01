@@ -256,7 +256,7 @@ export default function MeetScreen() {
                   autoFocus
                 />
               )}
-              {guestMode && !joined && joinAudioSupported && <JoinAudio key={mediaAllowed} joining={busy} />}
+              {guestMode && !joined && joinAudioSupported && <JoinAudio key={mediaAllowed} joining={busy} micAllowed={mediaAllowed > 0} />}
               {!!error && (
                 <T variant="body" color={colors.danger}>
                   {error}

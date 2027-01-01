@@ -12,8 +12,10 @@ import { Pressable } from '@/components/pressable';
 
 import { clock } from '@/lib/format';
 import { attachmentSource, openAttachment } from '@/lib/attachments';
+import { GifVideo } from '../gif-video';
 import { VideoThumb } from '../video-thumb';
 import { VoicePlayer } from '../voice-player';
+import { isGifVideo } from '@/lib/gifs';
 import { getQuickReaction, useAutoDownloadPhotos, useAutoDownloadVideos } from '@/lib/chat-prefs';
 import { useSealedUrl } from '@/lib/sealed-files';
 import { api } from '@/lib/api';
@@ -390,7 +392,7 @@ export function Bubble({
   const longPress = selectionMode && canAct ? toggleSelection : !web || !desktop ? (m.failed ? openAtTouch : canAct ? toggleSelection : undefined) : undefined;
   // Time, pin, edited mark and ticks. Flock draws them under the bubble; a theme can put them inside
   // it, on the bubble's bottom end (Telegram), where its own text and tick colors are readable.
-  const photoTime = framedMedia && m.attachment?.mimeType.startsWith('image/') && (!m.body.trim() || m.body.trim() === m.attachment.name.trim()) && !m.reactions?.some((r) => r.userIds.length) && !m.failed;
+  const photoTime = framedMedia && !!m.attachment && (m.attachment.mimeType.startsWith('image/') || isGifVideo(m.attachment)) && (!m.body.trim() || m.body.trim() === m.attachment.name.trim()) && !m.reactions?.some((r) => r.userIds.length) && !m.failed;
   const metaPill = !!big && skin.metaInBubble; // on the wallpaper itself: its own dark pill, as on photos
   const metaColor = photoTime || metaPill ? '#fff' : skin.metaInBubble ? (mine ? colors.amberSoftMuted : colors.textMuted) : colors.textMuted;
   const meta = (
@@ -841,6 +843,10 @@ export function AttachmentCard({
                   contentFit="cover"
                   onLoad={(e) => noteRatio(e.source.width, e.source.height, setImageRatio)}
                 />
+              ) : isGifVideo(attachment) ? (
+                <View style={{ width: '100%', aspectRatio: videoRatio, backgroundColor: colors.surface, overflow: 'hidden' }}>
+                  <GifVideo url={attachment.url} onSize={(w, h) => noteRatio(w, h, setVideoRatio)} />
+                </View>
               ) : (
                 <View style={{ width: '100%', aspectRatio: videoRatio, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, overflow: 'hidden' }}>
                   <VideoThumb

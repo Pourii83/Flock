@@ -1,7 +1,7 @@
 // Info panel tabs (Stitch "Chat Details"): the photos/videos, files, links and audio shared in a
 // conversation. Read-only views of messages that already exist; nothing here sends or changes data.
 import { Image } from 'expo-image';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ComponentRef } from 'react';
 import { Linking, Platform, View } from 'react-native';
 import { Pressable } from '@/components/pressable';
 
@@ -60,6 +60,12 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
   const [expanded, setExpanded] = useState(false);
   const [viewing, setViewing] = useState<{ media: ViewerMedia; gallery?: ViewerMedia[] } | null>(null);
   const wide = useIsWide();
+  const top = useRef<ComponentRef<typeof View>>(null);
+  const collapse = () => {
+    setExpanded(false);
+    // The rest went from above the tapped tile: back to the grid, not to whatever moved up there.
+    if (Platform.OS === 'web') requestAnimationFrame(() => (top.current as unknown as HTMLElement | null)?.scrollIntoView({ block: 'nearest' }));
+  };
   // Desktop: the chat sits beside the panel and scrolls at once. Phones: the info page closes first.
   const showInChat = (messageId: string) => {
     setViewing(null);
@@ -110,7 +116,7 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
   const tiles = tab !== 'media' ? [] : list.flatMap((m) => (m.attachments?.length ? m.attachments : m.attachment ? [m.attachment] : []).map((a, i) => ({ m, a, key: `${m.id}:${i}` })));
 
   return (
-    <View style={{ gap: 14 }}>
+    <View ref={top} style={{ gap: 14 }}>
       <View accessibilityRole="tablist" style={{ flexDirection: 'row', flexWrap: 'wrap', columnGap: 4, borderBottomWidth: 1, borderBottomColor: colors.border }}>
         {TABS.map((x) => (
           <TabItem
@@ -200,6 +206,25 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
               </Pressable>
             );
           })}
+          {/* The last tile closes the grid again, where "+N" opened it (Flock Issues). */}
+          {!!tile && expanded && tiles.length > PREVIEW && (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t('Show less')}
+              onPress={collapse}
+              style={({ hovered }: any) => ({
+                width: tile,
+                height: tile,
+                borderRadius: radius.md + 2,
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 4,
+                backgroundColor: hovered ? colors.surfaceHighest : colors.surfaceHigh,
+              })}>
+              <Icon name="chevron-up" size={22} color={colors.text} />
+              <T variant="label" color={colors.textMuted}>{t('Show less')}</T>
+            </Pressable>
+          )}
         </View>
       ) : tab === 'links' ? (
         <View style={{ gap: 6 }}>

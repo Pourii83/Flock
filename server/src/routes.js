@@ -10,7 +10,7 @@ import { serverUsage } from './usage.js';
 import { installedVersion, releaseNotes, releaseNotesFa } from './version.js';
 import { serverUpdateInfo, startSelfUpdate } from './releases.js';
 import { databaseAnswers, isUuid } from './db.js';
-import { addGif, addGifFrom, getGif, gifName, gifsMaxBytes, listGifs, removeGif } from './gifs.js';
+import { addGif, addGifFrom, getGif, gifMime, gifName, gifsMaxBytes, listGifs, removeGif } from './gifs.js';
 import { passwordProblem } from './password.js';
 import * as repo from './repo.js';
 import * as push from './push.js';
@@ -1022,7 +1022,7 @@ export function createRouter(realtime) {
   });
   r.get('/me/gifs/:gifId/file', async (req, res) => {
     const gif = await getGif(req.userId, req.params.gifId);
-    await sendAttachment(res, gif && { attachment_path: gif.path, attachment_mime: 'image/gif', attachment_name: gifName(gif), attachment_expires_at: null });
+    await sendAttachment(res, gif && { attachment_path: gif.path, attachment_mime: gifMime(gif), attachment_name: gifName(gif), attachment_expires_at: null });
   });
   // Sends one of mine. Secret chats don't come here: their device encrypts the file and uploads it as usual.
   r.post('/conversations/:id/gif', member, throttle(messagesPerUser), throttle(uploadsPerUser), async (req, res) => {
@@ -1039,7 +1039,7 @@ export function createRouter(realtime) {
         kind: 'file',
         body: name,
         replyToId: req.body?.replyToId,
-        attachment: { name, mimeType: 'image/gif', size: Number(gif.size), path: copy, expiresAt: retention > 0 ? Date.now() + retention * 86_400_000 : null },
+        attachment: { name, mimeType: gifMime(gif), size: Number(gif.size), path: copy, expiresAt: retention > 0 ? Date.now() + retention * 86_400_000 : null },
       });
       await realtime.notifyMessage(message);
       res.status(201).json(message);
