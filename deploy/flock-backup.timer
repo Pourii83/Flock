@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily Flock backup
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=15m
+# Run once soon after boot when the server was off at the scheduled time.
+Persistent=true
+Unit=flock-backup.service
+
+[Install]
+WantedBy=timers.target

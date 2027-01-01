@@ -1,0 +1,16 @@
+[Unit]
+Description=Flock backup (PostgreSQL database and uploaded files)
+After=network-online.target postgresql.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# Runs as root because it reads /etc/flock/flock.env. The backups contain all messages, files and secrets.
+ExecStart=/opt/flock/backup.sh
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+ProtectHome=true
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
