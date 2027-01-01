@@ -10,7 +10,7 @@ import { serverUsage } from './usage.js';
 import { installedVersion, releaseNotes, releaseNotesFa } from './version.js';
 import { serverUpdateInfo, startSelfUpdate } from './releases.js';
 import { databaseAnswers, isUuid } from './db.js';
-import { addGif, addGifFrom, getGif, gifName, GIFS_MAX_BYTES, listGifs, removeGif } from './gifs.js';
+import { addGif, addGifFrom, getGif, gifName, gifsMaxBytes, listGifs, removeGif } from './gifs.js';
 import * as repo from './repo.js';
 import * as push from './push.js';
 import { addScheduled, cleanSendAt, listScheduled, moveScheduled, removeScheduled, sendScheduled } from './scheduled.js';
@@ -1003,7 +1003,7 @@ export function createRouter(realtime) {
     res.status(201).json(list);
   };
   r.get('/me/gifs', async (req, res) => res.json(await listGifs(req.userId)));
-  r.post('/me/gifs', throttle(uploadsPerUser), receiveGif(GIFS_MAX_BYTES), async (req, res) => {
+  r.post('/me/gifs', throttle(uploadsPerUser), receiveGif(gifsMaxBytes), async (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'Choose a file to upload' });
     await sendGifs(req, res, await addGif(req.userId, req.file.filename));
   });

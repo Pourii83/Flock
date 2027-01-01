@@ -1,22 +1,25 @@
 // Each person's own GIFs for the emoji panel (Flock Issues): starts empty, filled by them, and held to a
 // total size. Sending one copies the file, so a sent GIF and the kept one live and expire apart.
 import crypto from 'node:crypto';
+import { createReadStream } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
 import { isUuid, newId, now, one, query, tx } from './db.js';
 import { copyStoredFile, deleteStoredFile, storedFilePath } from './files.js';
+import { getSettings } from './settings.js';
 
-/** All of one person's GIFs together. */
-export const GIFS_MAX_BYTES = 20 * 1024 * 1024;
-/** A stored GIF nobody could fit in has no use here; this also keeps the panel quick. */
-const MAX_COUNT = 300;
+/** All of one person's GIFs together; the admin sets it. */
+export const gifsMaxBytes = () => getSettings().gifStorageMb * 1024 * 1024;
+/** Tiny files are held to a number too, which grows with the room; this keeps the panel quick. */
+const maxCount = () => Math.max(300, getSettings().gifStorageMb * 15);
+const FULL = { error: 'Your GIFs are full. Delete some first.' };
 
 const view = (row) => ({ id: row.id, url: `/api/me/gifs/${row.id}/file`, size: Number(row.size), width: row.width, height: row.height });
 
 export async function listGifs(userId) {
   const rows = await query('SELECT * FROM gifs WHERE user_id = $1 ORDER BY created_at DESC, id', [userId]);
-  return { items: rows.map(view), used: rows.reduce((sum, r) => sum + Number(r.size), 0), limit: GIFS_MAX_BYTES };
+  return { items: rows.map(view), used: rows.reduce((sum, r) => sum + Number(r.size), 0), limit: gifsMaxBytes() };
 }
 
 export const getGif = (userId, id) => (isUuid(id) ? one('SELECT * FROM gifs WHERE id = $1 AND user_id = $2', [id, userId]) : null);
@@ -29,24 +32,40 @@ function gifSize(data) {
   return width && height ? { width, height } : null;
 }
 
+/** Its size, dimensions and hash, without holding a big file in memory; null when it isn't a GIF. */
+async function inspect(file) {
+  const handle = await fs.open(file);
+  let size;
+  let bytes;
+  try {
+    const { buffer, bytesRead } = await handle.read(Buffer.alloc(14), 0, 14, 0);
+    size = gifSize(buffer.subarray(0, bytesRead));
+    bytes = (await handle.stat()).size;
+  } finally {
+    await handle.close();
+  }
+  if (!size) return null;
+  const hash = crypto.createHash('sha256');
+  for await (const chunk of createReadStream(file)) hash.update(chunk);
+  return { ...size, bytes, hash: hash.digest('hex') };
+}
+
 /** Keeps a stored file as one of this person's GIFs. The file is theirs from here on, or deleted. */
 export async function addGif(userId, file) {
   let kept = false;
   try {
-    const data = await fs.readFile(storedFilePath(file));
-    const size = gifSize(data);
-    if (!size) return { error: 'Only GIF files can be added' };
-    const hash = crypto.createHash('sha256').update(data).digest('hex');
+    const gif = await inspect(storedFilePath(file));
+    if (!gif) return { error: 'Only GIF files can be added' };
     const result = await tx(async (client) => {
       // One at a time per person, so two uploads at once can't both slip under the limit.
       await client.query('SELECT id FROM users WHERE id = $1 FOR UPDATE', [userId]);
-      const { rows: same } = await client.query('UPDATE gifs SET created_at = $3 WHERE user_id = $1 AND hash = $2 RETURNING *', [userId, hash, now()]);
+      const { rows: same } = await client.query('UPDATE gifs SET created_at = $3 WHERE user_id = $1 AND hash = $2 RETURNING *', [userId, gif.hash, now()]);
       if (same[0]) return { gif: view(same[0]) };
       const { rows } = await client.query('SELECT COALESCE(SUM(size), 0) AS used, COUNT(*) AS n FROM gifs WHERE user_id = $1', [userId]);
-      if (Number(rows[0].used) + data.length > GIFS_MAX_BYTES || Number(rows[0].n) >= MAX_COUNT) return { error: 'Your GIFs are full (20 MB). Delete some first.' };
+      if (Number(rows[0].used) + gif.bytes > gifsMaxBytes() || Number(rows[0].n) >= maxCount()) return FULL;
       const { rows: added } = await client.query(
         'INSERT INTO gifs (id, user_id, path, size, width, height, hash, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *',
-        [newId(), userId, file, data.length, size.width, size.height, hash, now()],
+        [newId(), userId, file, gif.bytes, gif.width, gif.height, gif.hash, now()],
       );
       return { gif: view(added[0]), added: true };
     });
@@ -59,7 +78,7 @@ export async function addGif(userId, file) {
 
 /** The same from a file someone sent: its own copy. */
 export async function addGifFrom(userId, attachmentPath, size) {
-  if (Number(size) > GIFS_MAX_BYTES) return { error: 'Your GIFs are full (20 MB). Delete some first.' };
+  if (Number(size) > gifsMaxBytes()) return FULL;
   const copy = await copyStoredFile(attachmentPath);
   return copy ? addGif(userId, copy) : { error: 'File expired' };
 }

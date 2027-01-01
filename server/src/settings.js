@@ -24,6 +24,8 @@ const FIELDS = {
   maxUploadMb: [envInt('MAX_UPLOAD_MB', 100), (v) => (Number.isInteger(v) && v >= 1 && v <= 4096 ? v : undefined)],
   // Photos and videos sent together as one message (an album); each one still counts toward the upload rate.
   maxUploadFiles: [Math.min(100, Math.max(1, envInt('MAX_UPLOAD_FILES', 10))), (v) => (Number.isInteger(v) && v >= 1 && v <= 100 ? v : undefined)],
+  // All of one person's own GIFs together (the emoji panel's GIF tab). Lowering it deletes nothing.
+  gifStorageMb: [Math.min(1000, Math.max(1, envInt('GIF_STORAGE_MB', 20))), (v) => (Number.isInteger(v) && v >= 1 && v <= 1000 ? v : undefined)],
   // 0 = never delete: files sent while it is 0 stay on the server until their message is deleted.
   fileRetentionDays: [envInt('FILE_RETENTION_DAYS', 7), (v) => (Number.isInteger(v) && v >= 0 && v <= 365 ? v : undefined)],
   // Branding: the app's name. The project link is fixed (MAIN_REPO_URL).

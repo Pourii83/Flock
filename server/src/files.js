@@ -64,9 +64,9 @@ export function receiveFile(req, res, next) {
   });
 }
 
-/** One GIF for the person's own collection: `limit` bytes at most, whatever the admin allows for messages. */
+/** One GIF for the person's own collection: `limit()` bytes at most, whatever the admin allows for messages. */
 export const receiveGif = (limit) => (req, res, next) =>
-  multer({ storage, limits: { fileSize: limit, files: 1, fields: 2, parts: 4 } }).single('file')(req, res, (error) => {
+  multer({ storage, limits: { fileSize: limit(), files: 1, fields: 2, parts: 4 } }).single('file')(req, res, (error) => {
     if (!error) return next();
     const tooLarge = error.code === 'LIMIT_FILE_SIZE';
     res.status(tooLarge ? 413 : 400).json({ error: tooLarge ? 'File is too large' : 'File upload failed' });

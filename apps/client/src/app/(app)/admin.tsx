@@ -335,6 +335,7 @@ function SettingsForm() {
   const [upload, setUpload] = useState('');
   const [retention, setRetention] = useState('');
   const [maxFiles, setMaxFiles] = useState('');
+  const [gifs, setGifs] = useState('');
   const [appName, setAppName] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
@@ -347,6 +348,7 @@ function SettingsForm() {
         setUpload(String(s.maxUploadMb));
         setRetention(String(s.fileRetentionDays));
         setMaxFiles(String(s.maxUploadFiles));
+        setGifs(String(s.gifStorageMb ?? ''));
         setAppName(s.appName);
       },
       (e) => setMessage({ text: e instanceof Error ? e.message : String(e), ok: false }),
@@ -358,6 +360,10 @@ function SettingsForm() {
   const retentionDays = Number(retention);
   const filesPerMessage = Number(maxFiles);
   const filesValid = maxFiles !== '' && Number.isInteger(filesPerMessage) && filesPerMessage >= 1 && filesPerMessage <= 100;
+  // An older server has no such setting: the field is hidden and nothing is sent.
+  const hasGifs = saved.gifStorageMb !== undefined;
+  const gifMb = hasGifs ? Number(gifs) : undefined;
+  const gifsValid = gifMb === undefined || (Number.isInteger(gifMb) && gifMb >= 1 && gifMb <= 1000);
   const name = appName.trim();
   const nameValid = name.length >= 1 && name.length <= 40;
   const valid =
@@ -369,6 +375,7 @@ function SettingsForm() {
     retentionDays >= 0 &&
     retentionDays <= 365 &&
     filesValid &&
+    gifsValid &&
     nameValid;
   const dirty =
     draft.allowRegistration !== saved.allowRegistration ||
@@ -376,6 +383,7 @@ function SettingsForm() {
     uploadMb !== saved.maxUploadMb ||
     retentionDays !== saved.fileRetentionDays ||
     filesPerMessage !== saved.maxUploadFiles ||
+    gifMb !== saved.gifStorageMb ||
     name !== saved.appName;
 
   const save = async () => {
@@ -387,11 +395,13 @@ function SettingsForm() {
         maxUploadMb: uploadMb,
         fileRetentionDays: retentionDays,
         maxUploadFiles: filesPerMessage,
+        gifStorageMb: gifMb,
         appName: name,
       });
       setSaved(next);
       setDraft(next);
       setMaxFiles(String(next.maxUploadFiles));
+      setGifs(String(next.gifStorageMb ?? ''));
       setAppName(next.appName);
       setMessage({ text: t('Settings saved — they apply right away'), ok: true });
       // The brand store feeds the app name/link everywhere: refresh it after a save.
@@ -448,6 +458,23 @@ function SettingsForm() {
           {t('How many photos, videos or files one message can carry. The size limit above applies to each file.')}
         </T>
       </View>
+
+      {hasGifs && (
+        <View style={{ gap: 8 }}>
+          <Field
+            label={t('GIF storage for each person (MB)')}
+            icon="smile"
+            keyboardType="number-pad"
+            value={gifs}
+            onChangeText={(v) => setGifs(v.replace(/[^0-9]/g, ''))}
+            maxLength={4}
+            error={gifsValid ? null : t('1 to 1000')}
+          />
+          <T variant="bodySm" color={colors.textMuted}>
+            {t("All the GIFs one person keeps in the emoji panel, together. Lowering it deletes nothing; they only can't add more.")}
+          </T>
+        </View>
+      )}
 
       <View style={{ gap: 8 }}>
         <Field

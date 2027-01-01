@@ -194,6 +194,8 @@ export type AppSettings = {
   /** Photos and videos one message can carry (an album), 1–100. */
   maxUploadFiles: number;
   fileRetentionDays: number;
+  /** All of one person's own GIFs together, 1–1000 MB; missing on an older server. */
+  gifStorageMb?: number;
   /** The app's name, shown everywhere instead of "Flock" (1–40 characters). */
   appName: string;
 };
