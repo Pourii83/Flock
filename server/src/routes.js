@@ -12,6 +12,7 @@ import { serverUpdateInfo, startSelfUpdate } from './releases.js';
 import { databaseAnswers, isUuid } from './db.js';
 import * as repo from './repo.js';
 import * as push from './push.js';
+import { addScheduled, cleanSendAt, listScheduled, moveScheduled, removeScheduled, sendScheduled } from './scheduled.js';
 
 const USERNAME_RE = /^[a-zA-Z0-9_.]{3,24}$/;
 
@@ -853,6 +854,47 @@ export function createRouter(realtime) {
     const message = await repo.addMessage(req.params.id, req.userId, { body, replyToId: req.body?.replyToId, replyQuote });
     await realtime.notifyMessage(message);
     res.status(201).json(message);
+  });
+
+  // ---------- messages to be sent later ----------
+
+  const BAD_TIME = 'Pick a time between now and a year from now';
+  r.get('/conversations/:id/scheduled', member, async (req, res) => res.json(await listScheduled(req.userId, req.params.id)));
+  r.post('/conversations/:id/scheduled', member, throttle(messagesPerUser), async (req, res) => {
+    if ((await repo.getConversationRow(req.params.id))?.secret) return res.status(400).json({ error: 'Messages in secret chats can’t be scheduled' });
+    if (await postingBlocked(req.params.id, req.userId)) return res.status(403).json({ error: CHANNEL_READ_ONLY });
+    if (await repo.directBlocked(req.params.id, req.userId)) return res.status(403).json({ error: await blockedError(req.params.id, req.userId) });
+    const sendAt = cleanSendAt(req.body?.sendAt);
+    if (!sendAt) return res.status(400).json({ error: BAD_TIME });
+    const { body, error } = await messageText(req.params.id, req.body?.body);
+    if (error) return res.status(error.status).json({ error: error.message });
+    const replyQuote = typeof req.body?.replyQuote === 'string' ? req.body.replyQuote.trim().slice(0, 1000) : '';
+    // PostgreSQL text can't hold a NUL.
+    const scheduled = await addScheduled(req.userId, req.params.id, { body: body.replaceAll('\0', ''), replyToId: req.body?.replyToId, replyQuote: replyQuote || null, sendAt });
+    if (!scheduled) return res.status(400).json({ error: 'Too many scheduled messages in this chat' });
+    realtime.notifyScheduled(req.userId, req.params.id);
+    res.status(201).json(scheduled);
+  });
+  const scheduledId = (req, res, next) => (isUuid(req.params.scheduledId) ? next() : res.status(404).json({ error: 'Message not found' }));
+  r.patch('/scheduled/:scheduledId', scheduledId, async (req, res) => {
+    const sendAt = cleanSendAt(req.body?.sendAt);
+    if (!sendAt) return res.status(400).json({ error: BAD_TIME });
+    const moved = await moveScheduled(req.userId, req.params.scheduledId, sendAt);
+    if (!moved) return res.status(404).json({ error: 'Message not found' });
+    realtime.notifyScheduled(req.userId, moved.conversationId);
+    res.json(moved);
+  });
+  r.delete('/scheduled/:scheduledId', scheduledId, async (req, res) => {
+    const gone = await removeScheduled(req.userId, req.params.scheduledId);
+    if (!gone) return res.status(404).json({ error: 'Message not found' });
+    realtime.notifyScheduled(req.userId, gone.conversationId);
+    res.json({ ok: true });
+  });
+  r.post('/scheduled/:scheduledId/send', scheduledId, throttle(messagesPerUser), async (req, res) => {
+    const sent = await sendScheduled(realtime, { id: req.params.scheduledId, userId: req.userId });
+    if (!sent) return res.status(404).json({ error: 'Message not found' });
+    if (!sent.message) return res.status(403).json({ error: 'This message can’t be sent here any more' });
+    res.status(201).json(sent.message);
   });
 
   r.post('/conversations/:id/files', member, throttle(messagesPerUser), throttle(uploadsPerUser), receiveFile, async (req, res) => {

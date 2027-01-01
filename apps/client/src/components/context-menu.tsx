@@ -54,6 +54,8 @@ export function ContextMenu({
   const full = liquid && liquidFull();
   // Telegram on the web: it grows softly out of that point and fades away on closing (Flock Issues).
   const soft = Platform.OS === 'web' && isTelegram();
+  /** A finger came down on the space around the menu since it opened. */
+  const touched = useRef(false);
   const rowY = useRef<number[]>([]);
   const [hover, setHover] = useState(false);
   const [lensY, setLensY] = useState(0);
@@ -117,7 +119,19 @@ export function ContextMenu({
   return (
     <Modal transparent animationType={liquid || soft ? 'none' : 'fade'} visible onRequestClose={onClose}>
       <View style={{ flex: 1 }}>
-        <Pressable style={{ flex: 1 }} onPress={onClose} accessibilityLabel={t('Close')} />
+        <Pressable
+          style={{ flex: 1 }}
+          onTouchStart={() => {
+            touched.current = true;
+          }}
+          onPress={(e: any) => {
+            // Opened by holding something: the finger that lets go clicks what is under it by now, which is this.
+            const own = touched.current || e?.nativeEvent?.pointerType !== 'touch';
+            touched.current = false;
+            if (own) onClose();
+          }}
+          accessibilityLabel={t('Close')}
+        />
         <View
           ref={(node) => {
             panel.current = node;

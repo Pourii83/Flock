@@ -10,6 +10,7 @@ import { decryptText, encryptText, forgetLoadedDevice, keepSecret, loadDevice, o
 import { callPreview, parseCallLog } from '@/lib/call-log';
 import { receiveDraft, stopDrafts, syncDrafts } from '@/lib/drafts';
 import { clearAllStaged } from '@/lib/staged-files';
+import { clearScheduled, refreshScheduled, scheduledChanged } from '@/lib/scheduled';
 import type { Conversation, Message, Reaction, User, ActiveCall } from '@/lib/types';
 import { t } from '@/lib/i18n';
 import { notifyMessage } from '@/lib/notifications';
@@ -100,6 +101,7 @@ class ChatStore {
       if (socket.connected) {
         void this.resyncLoaded();
         void syncDrafts(this.draftGoes);
+        refreshScheduled();
       }
       else socket.connect();
     });
@@ -107,6 +109,7 @@ class ChatStore {
     let connectedBefore = false;
     socket.on('connect', () => {
       this.set({ connected: true });
+      refreshScheduled();
       // Then the unsent texts: which chats they may be sent for is known only from the list.
       void this.refreshConversations().then(() => {
         if (socket === this.socket) void syncDrafts(this.draftGoes);
@@ -121,6 +124,7 @@ class ChatStore {
     });
     socket.on('mark', ({ key, value }: { key: string; value: number }) => this.set((s) => ({ marks: mergeMarks(s.marks, { [key]: value }) })));
     socket.on('draft', receiveDraft);
+    socket.on('scheduled', ({ conversationId }: { conversationId: string }) => scheduledChanged(conversationId));
     socket.on('disconnect', (reason) => {
       this.set({ connected: false });
       // The server cut this session (its password was changed elsewhere): the socket won't come back
@@ -254,6 +258,7 @@ class ChatStore {
     this.stopResumeWatch = null;
     stopDrafts();
     clearAllStaged();
+    clearScheduled();
     forgetLoadedDevice();
     this.socket?.removeAllListeners();
     this.socket?.disconnect();

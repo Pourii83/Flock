@@ -300,6 +300,24 @@ const DRAFTS = `
   CREATE INDEX IF NOT EXISTS drafts_conversation ON drafts (conversation_id);
 `;
 
+// Messages to be sent later. Secret chats' texts never come here either.
+const SCHEDULED = `
+  CREATE TABLE IF NOT EXISTS scheduled_messages (
+    id UUID PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    conversation_id UUID NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    body TEXT NOT NULL,
+    reply_to_id UUID,
+    reply_quote TEXT,
+    send_at BIGINT NOT NULL,
+    created_at BIGINT NOT NULL,
+    failed BOOLEAN NOT NULL DEFAULT FALSE
+  );
+  CREATE INDEX IF NOT EXISTS scheduled_messages_due ON scheduled_messages (send_at) WHERE NOT failed;
+  CREATE INDEX IF NOT EXISTS scheduled_messages_mine ON scheduled_messages (user_id, conversation_id);
+  CREATE INDEX IF NOT EXISTS scheduled_messages_conversation ON scheduled_messages (conversation_id);
+`;
+
 const MIGRATIONS = [
   { version: 1, name: 'base schema', sql: BASE_SCHEMA },
   { version: 2, name: 'data cleanups', sql: BACKFILLS },
@@ -307,6 +325,7 @@ const MIGRATIONS = [
   { version: 4, name: 'signed-in devices', sql: SESSIONS },
   { version: 5, name: 'replies to deleted messages', sql: REPLIES_OUTLIVE },
   { version: 6, name: 'drafts', sql: DRAFTS },
+  { version: 7, name: 'scheduled messages', sql: SCHEDULED },
 ];
 
 export async function migrate() {

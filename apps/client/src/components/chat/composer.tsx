@@ -22,6 +22,8 @@ import { canRecordVoice, microphoneAllowed, useVoiceRecorder, type VoiceClip } f
 import { SECRET_FILE_MAX_MB } from '@/lib/sealed-files';
 import { setDraft, useDraft } from '@/lib/drafts';
 import { getStaged, setStaged, setStagedUpload, useStaged, useStagedUpload } from '@/lib/staged-files';
+import { api } from '@/lib/api';
+import { loadScheduled, useScheduled } from '@/lib/scheduled';
 import { useSecretStatus } from '@/lib/e2e';
 import { toggleMarker } from '@/lib/rich-text';
 import { replyText } from '@/lib/system-message';
@@ -32,6 +34,7 @@ import { appear, chatColumn, chatSkin, clear, colors, controlRadius, floatSurfac
 import { Avatar } from '../avatar';
 import { ContextMenu } from '../context-menu';
 import { EmojiPicker } from '../emoji-picker';
+import { ScheduledList, ScheduleDialog } from './schedule';
 import { Icon, IconButton, Tooltip, noOutline, persianFont, T, type IconName } from '../ui';
 import { t, num, isRTL } from '@/lib/i18n';
 import { ANDROID_BROWSER, COMPOSER_INNER_RADIUS, COMPOSER_PAD, MENTION_AT_CARET, ReplyThumb, bytesLabel, editableText, emptyInputDirection, lineBox, serverUploadLimits, touchKeyboard, uploadLimitMb } from './shared';
@@ -842,6 +845,45 @@ export function Composer({
     if (desktop || !emojiOpen) inputRef.current?.focus();
   };
 
+  // ---------- sending later: hold (or right-click) the send button, like Telegram (Flock Issues) ----------
+  const scheduled = useScheduled(conversation.id, !conversation.secret);
+  const [scheduledOpen, setScheduledOpen] = useState(false);
+  const [scheduling, setScheduling] = useState(false);
+  const sendRef = useRef<ComponentRef<typeof View>>(null);
+  const [sendMenu, setSendMenu] = useState<{ x: number; y: number; bottom: number } | null>(null);
+  // Texts only: a file would have to be uploaded and kept until then. Never a secret chat's words.
+  const canSchedule = !editing && !hasStaged && !conversation.secret && !voice.recording && !voiceClip && canSend;
+  const openSendMenu = () => {
+    if (!canSchedule) return;
+    sendRef.current?.measureInWindow((x, y, width) => {
+      const menuWidth = 220;
+      const towardEnd = x + width / 2 > windowWidth / 2;
+      setSendMenu({ x: Math.max(8, towardEnd ? x + width - menuWidth : x), y: Math.max(8, y - 60), bottom: windowHeight - y + 6 });
+    });
+  };
+  const schedule = async (sendAt: number) => {
+    setScheduling(false);
+    const body = text.trim();
+    if (!body) return;
+    setUploadError('');
+    try {
+      await api.schedule(conversation.id, { body, sendAt, replyToId: replyTo?.id, replyQuote });
+      setText('');
+      setSide(null);
+      chatStore.notifyTyping(conversation.id, false);
+      onClearReply();
+      void loadScheduled(conversation.id);
+    } catch (e) {
+      setUploadError(e instanceof Error ? e.message : t('Something went wrong'));
+    }
+  };
+  const scheduledButton = (size: number, iconSize?: number) =>
+    scheduled.length > 0 && !editing ? (
+      <Tooltip label={t('Scheduled messages')} style={{ alignSelf: 'center' }}>
+        <IconButton name="calendar" label={t('Scheduled messages')} onPress={() => setScheduledOpen(true)} size={size} iconSize={iconSize} rounded={controlRadius(COMPOSER_INNER_RADIUS)} color={scheduled.some((m) => m.failed) ? colors.danger : colors.amberText} />
+      </Tooltip>
+    ) : null;
+
   // Ctrl+V with image(s) on the clipboard stages them for a caption (works even if focused outside another input).
   const stageRef = useRef(stageAssets);
   useEffect(() => {
@@ -1192,6 +1234,7 @@ export function Composer({
               <Tooltip label={t('Emoji')} style={{ alignSelf: 'center' }}>
                 <IconButton name="smile" label={t('Emoji')} onPress={toggleEmoji} size={44} rounded={controlRadius(COMPOSER_INNER_RADIUS)} color={emojiOpen ? colors.amberText : colors.textMuted} />
               </Tooltip>
+              {scheduledButton(44)}
             </View>
           )}
           {!desktop && !voice.recording && !voiceClip && (
@@ -1378,6 +1421,7 @@ export function Composer({
           </View>
           {!desktop && filesAllowed && !voice.recording && !voiceClip && (
             <View style={lineBox}>
+              {scheduledButton(42, 21)}
               <View ref={attachRef} collapsable={false}>
                 <IconButton name="paperclip" label={t('Upload file')} onPress={openAttachMenu} disabled={uploading} size={42} rounded={controlRadius(COMPOSER_INNER_RADIUS)} color={attachMenu ? colors.amberText : colors.textMuted} iconSize={21} />
               </View>
@@ -1388,8 +1432,19 @@ export function Composer({
             <Tooltip label={voice.recording ? t('Send voice message') : showMic ? t('Record a voice message') : editing ? t('Save changes') : t('Send')} style={{ alignSelf: 'center' }}>
             {/* Recording on desktop too: the same breathing halo as on phones, with theme-matched button shape. */}
             {voice.recording && <RecordHalo level={voice.level} paused={voice.paused} size={44} reach={0.4} corner={flat ? 22 : COMPOSER_INNER_RADIUS} />}
+            <View ref={sendRef} collapsable={false}>
             <Pressable
               onPress={mainAction}
+              onLongPress={canSchedule ? openSendMenu : undefined}
+              {...(Platform.OS === 'web'
+                ? ({
+                    onContextMenu: (e: any) => {
+                      if (!canSchedule) return;
+                      e.preventDefault?.();
+                      openSendMenu();
+                    },
+                  } as object)
+                : {})}
               disabled={!mainEnabled}
               accessibilityLabel={voice.recording ? t('Send voice message') : showMic ? t('Record a voice message') : editing ? t('Save changes') : t('Send')}
               style={{
@@ -1403,13 +1458,14 @@ export function Composer({
               }}>
               {savingEdit ? <ActivityIndicator color={colors.onAmber} size="small" /> : <Icon name={mainIcon} size={18} color={mainEnabled ? colors.onAmber : colors.textMuted} />}
             </Pressable>
+            </View>
             </Tooltip>
             </View>
           )}
           </View>
         </View>
         {!desktop && (
-          <View>
+          <View ref={sendRef} collapsable={false}>
           {/* Holding the mic: a lock waits above it (slide up to keep recording hands-free). Once
               locked, a pause button takes its place (user request, like Telegram). */}
           {voice.recording && (
@@ -1450,7 +1506,7 @@ export function Composer({
             // A long touch fires the browser's context menu, which would end the press (and the
             // recording) after half a second; handling the long press keeps it going. A finger that
             // drifts a little mustn't cancel it either.
-            onLongPress={showMic || voice.recording ? () => {} : undefined}
+            onLongPress={showMic || voice.recording ? () => {} : canSchedule ? openSendMenu : undefined}
             delayLongPress={300}
             cancelable={!(showMic || voice.recording)}
             {...(Platform.OS === 'web' ? ({ onContextMenu: (e: any) => e.preventDefault?.() } as object) : {})}
@@ -1477,6 +1533,16 @@ export function Composer({
           </View>
         )}
       </View>
+      <ContextMenu point={sendMenu} onClose={() => setSendMenu(null)} items={[{ icon: 'calendar', label: t('Schedule message'), onPress: () => setScheduling(true) }]} />
+      {scheduling && <ScheduleDialog onPick={(sendAt) => void schedule(sendAt)} onClose={() => setScheduling(false)} />}
+      {scheduledOpen && (
+        <ScheduledList
+          conversationId={conversation.id}
+          list={scheduled}
+          onClose={() => setScheduledOpen(false)}
+          onEdit={text.trim() || editing ? undefined : (body) => { setText(body); inputRef.current?.focus(); }}
+        />
+      )}
       <ContextMenu
         point={attachMenu}
         onClose={() => setAttachMenu(null)}

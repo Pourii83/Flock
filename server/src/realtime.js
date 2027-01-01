@@ -658,6 +658,10 @@ export function createRealtime(httpServer, corsOrigin) {
     notifyDraft(userId, draft) {
       io.to(userRoom(userId)).emit('draft', draft);
     },
+    /** My messages waiting to be sent in a chat changed: my devices ask for them again. */
+    notifyScheduled(userId, conversationId) {
+      io.to(userRoom(userId)).emit('scheduled', { conversationId });
+    },
     async notifyConversation(conversationId) {
       const ids = await repo.memberIds(conversationId);
       // A few at a time: each view takes several queries, and a big group must not fill the

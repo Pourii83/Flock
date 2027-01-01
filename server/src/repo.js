@@ -774,7 +774,7 @@ export async function getOrCreateSaved(meId) {
   }
 }
 
-export async function addMessage(conversationId, senderId, { body, replyToId, replyQuote = null, kind = 'text', attachment = null, attachments = null, forwardedFrom = null }) {
+export async function addMessage(conversationId, senderId, { body, replyToId, replyQuote = null, kind = 'text', attachment = null, attachments = null, forwardedFrom = null, seen = true }) {
   const id = newId();
   const t = now();
   const replied = isUuid(replyToId) ? await one('SELECT id, kind, body FROM messages WHERE id = $1 AND conversation_id = $2', [replyToId, conversationId]) : null;
@@ -809,7 +809,8 @@ export async function addMessage(conversationId, senderId, { body, replyToId, re
       quote,
     ],
   );
-  await query('UPDATE members SET last_read_at = $3 WHERE conversation_id = $1 AND user_id = $2', [conversationId, senderId, t]);
+  // Whoever writes has read what came before; a scheduled message goes out with nobody looking (`seen` false).
+  if (seen) await query('UPDATE members SET last_read_at = $3 WHERE conversation_id = $1 AND user_id = $2', [conversationId, senderId, t]);
   return serializeMessage(await one(`${MESSAGE_SELECT} WHERE m.id = $1`, [id]));
 }
 

@@ -13,6 +13,7 @@ import { createRealtime } from './realtime.js';
 import { createRouter } from './routes.js';
 import * as repo from './repo.js';
 import { initPush } from './push.js';
+import { startScheduler } from './scheduled.js';
 import { installedVersion } from './version.js';
 
 const PORT = Number(process.env.PORT || 4000);
@@ -186,6 +187,8 @@ app.use((err, _req, res, _next) => {
   res.status(status).json({ error: status >= 500 ? 'Something went wrong' : err.expose ? err.message : 'Request failed' });
 });
 
+const stopScheduler = startScheduler(realtime);
+
 server.listen(PORT, HOST, () => console.log(`[flock] server listening on ${HOST}:${PORT}`));
 
 // How long a stopping server lets running requests finish, and when it exits whatever is left.
@@ -197,6 +200,7 @@ function shutdown(signal) {
   shuttingDown = true;
   console.log(`[flock] ${signal} received, shutting down`);
   clearInterval(cleanupTimer);
+  stopScheduler();
   // A slow download would keep a restart waiting (the server answers nobody meanwhile): it is cut.
   setTimeout(() => server.closeAllConnections?.(), SHUTDOWN_GRACE_MS).unref();
   // Database work that never ends must not keep the old process alive forever.

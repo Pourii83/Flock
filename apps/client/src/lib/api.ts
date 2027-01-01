@@ -2,6 +2,7 @@ import type { DocumentPickerAsset } from 'expo-document-picker';
 
 import { getApiUrl } from './config';
 import type { ServerDraft } from './drafts';
+import type { ScheduledMessage } from './scheduled';
 import type { ActiveCall, CallLog, Conversation, Message, PublicRoom, Reaction, Room, User } from './types';
 import { t } from '@/lib/i18n';
 
@@ -361,6 +362,11 @@ export const api = {
   pushUnsubscribe: (endpoint: string) => request<{ ok: true }>('DELETE', '/push/subscribe', { endpoint }),
   marks: () => request<Record<string, number>>('GET', '/me/marks'),
   drafts: () => request<ServerDraft[]>('GET', '/me/drafts'),
+  scheduled: (id: string) => request<ScheduledMessage[]>('GET', `/conversations/${id}/scheduled`),
+  schedule: (id: string, message: { body: string; sendAt: number; replyToId?: string; replyQuote?: string }) => request<ScheduledMessage>('POST', `/conversations/${id}/scheduled`, message),
+  moveScheduled: (scheduledId: string, sendAt: number) => request<ScheduledMessage>('PATCH', `/scheduled/${scheduledId}`, { sendAt }),
+  removeScheduled: (scheduledId: string) => request<{ ok: true }>('DELETE', `/scheduled/${scheduledId}`),
+  sendScheduled: (scheduledId: string) => request<Message>('POST', `/scheduled/${scheduledId}/send`),
   /** `from`: this app's own mark, so it knows the echo of its own change. Empty text removes the draft. */
   saveDraft: (id: string, text: string, from: string) => request<ServerDraft>('PUT', `/conversations/${id}/draft`, { text, from }),
   setMark: (key: string, value: number) => request<{ key: string; value: number }>('PUT', `/me/marks/${encodeURIComponent(key)}`, { value }),
