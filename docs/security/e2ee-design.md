@@ -1,8 +1,6 @@
 # Secret chats: design for a stronger end-to-end encryption (v2)
 
-Status: built, and used for every new secret chat when both people have a device that knows v2. What is
-left is removing the creation of v1 chats, one release after this one, and the web's stronger key storage
-(section 3). Where the build differs from the first plan, the section says so.
+Status: built, and used for every new secret chat. What is left is the web's stronger key storage (section 3). Where the build differs from the first plan, the section says so.
 
 ## 1. Where we are now (v1)
 
@@ -192,10 +190,11 @@ files.
    conversation and peer device is saved on the device.
 4. **Files v2, multi-device fan-out and device management UI**, safety number screen and the
    mandatory key-change warning.
-5. **Default on.** v1 chats stay readable and v1 creation is removed after one release. Until then a secret
-   chat with someone who has only older apps starts as v1; an older app shows a v2 chat as being on another device.
+5. **Default on.** v1 chats stay readable and no new one can be started (decided not to wait a release):
+   the other person has to have opened an app that knows v2 once. An older app is told to update when it starts a
+   secret chat, and shows a v2 chat as being on another device.
 
-Steps 1 to 5 are done except for that removal.
+Steps 1 to 5 are done.
 
 Each step keeps v1 chats readable and can be reverted on its own.
 

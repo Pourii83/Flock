@@ -307,7 +307,7 @@ export const api = {
   addPrekeys: (id: string, oneTimePrekeys: { id: number; publicKey: string }[]) => request<unknown>('POST', `/devices/${id}/prekeys`, { oneTimePrekeys }),
   /** What a session with this device starts from; uses up one of its one-time keys. */
   takeBundle: (id: string) => request<Bundle & { deviceId: string; userId: string }>('POST', `/devices/${id}/bundle`),
-  createSecretConversation: (userId: string, deviceId: string, version: 1 | 2 = 1) => request<Conversation>('POST', '/conversations/secret', { userId, deviceId, version }),
+  createSecretConversation: (userId: string, deviceId: string) => request<Conversation>('POST', '/conversations/secret', { userId, deviceId, version: 2 }),
   acceptSecret: (id: string, deviceId: string) => request<Conversation>('POST', `/conversations/${id}/secret/accept`, { deviceId }),
   createGroup: (userIds: string[], name: string, description: string, channel = false) =>
     request<Conversation>('POST', '/conversations', { userIds, name, description, ...(channel ? { channel: true } : {}) }),

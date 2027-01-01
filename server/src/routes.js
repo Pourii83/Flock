@@ -748,8 +748,10 @@ export function createRouter(realtime) {
   r.post('/conversations/secret', async (req, res) => {
     if (isUuid(req.body?.userId) && (await repo.eitherBlocked(req.userId, req.body.userId)))
       return res.status(403).json({ error: (await repo.blockedBy(req.body.userId, req.userId)) ? BLOCKED_BY_PEER : BLOCKED });
+    // Apps from before v2 send no version. Their chats (one fixed key) stay, but no new one starts.
+    if (req.body?.version !== 2) return res.status(409).json({ error: 'Update Flock to start a secret chat' });
     try {
-      const id = await repo.createSecretConversation(req.userId, req.body?.userId, req.body?.deviceId, req.body?.version === 2 ? 2 : 1);
+      const id = await repo.createSecretConversation(req.userId, req.body?.userId, req.body?.deviceId);
       await realtime.notifyConversation(id);
       res.status(201).json(await repo.getConversation(id, req.userId));
     } catch (e) {

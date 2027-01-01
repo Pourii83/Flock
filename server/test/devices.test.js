@@ -133,8 +133,9 @@ test('device bundles', { skip: !url && 'TEST_DATABASE_URL is not set' }, async (
   const again = (who) => signIn(who.id);
 
   await t.test('a v2 message is for every device of both people', async () => {
-    const start = (version) => ann.call('POST', '/conversations/secret', { userId: ben.id, deviceId: id, version });
-    assert.equal((await start(2)).status, 409); // Ben's devices are all v1 ones
+    const start = (version = 2) => ann.call('POST', '/conversations/secret', { userId: ben.id, deviceId: id, version });
+    assert.equal((await start()).status, 409); // Ben's devices are all v1 ones
+    assert.equal((await start(null)).status, 409); // as an app from before v2 asks
     const his = await join(ben);
     assert.equal((await ann.call('POST', '/conversations/secret', { userId: ben.id, deviceId: db.newId(), version: 2 })).status, 400);
     const made = await start(2);
@@ -187,10 +188,14 @@ test('device bundles', { skip: !url && 'TEST_DATABASE_URL is not set' }, async (
     assert.equal(await send(all), 201);
   });
 
-  await t.test('v1 secret chats go on as before', async () => {
+  await t.test('v1 secret chats that exist go on, no new one starts', async () => {
     const [mine, his] = [await device(ann), await device(ben)];
-    const made = (await ann.call('POST', '/conversations/secret', { userId: ben.id, deviceId: mine })).body;
-    assert.equal(made.secret.version, 1);
+    assert.equal((await ann.call('POST', '/conversations/secret', { userId: ben.id, deviceId: mine })).status, 409);
+    // One from before, as the server kept it.
+    const made = { id: db.newId() };
+    await db.query("INSERT INTO conversations (id, type, description, created_by, created_at, secret, secret_initiator_device) VALUES ($1, 'direct', '', $2, $3, TRUE, $4)", [made.id, ann.id, db.now(), mine]);
+    for (const who of [ann, ben]) await db.query("INSERT INTO members (conversation_id, user_id, joined_at, last_read_at, role) VALUES ($1, $2, $3, $3, 'member')", [made.id, who.id, db.now()]);
+    assert.equal((await ann.call('GET', `/conversations/${made.id}`)).body.secret.version, 1);
     const send = async (body) => (await ann.call('POST', `/conversations/${made.id}/messages`, { body: JSON.stringify(body) })).status;
     const v1 = { v: 1, n: bytes(24), c: bytes(40) };
     assert.equal(await send(v1), 409);

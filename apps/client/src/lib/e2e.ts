@@ -5,8 +5,8 @@
 // A secret chat is bound to one device on each side, and messages are sealed with
 // XSalsa20-Poly1305 between those two keys, so the server only ever stores ciphertext.
 //
-// That is v1, here for the chats that began with it and for people whose apps know no other. New secret
-// chats are v2 (e2e2/secret.ts); what the screens ask below answers for both.
+// That is v1, here for the chats that began with it. New secret chats are
+// v2 (e2e2/secret.ts); what the screens ask below answers for both.
 import * as ExpoCrypto from 'expo-crypto';
 import { useSyncExternalStore } from 'react';
 import nacl from 'tweetnacl';
@@ -14,7 +14,8 @@ import nacl from 'tweetnacl';
 import { api } from './api';
 import { fromBase64, toBase64, utf8 } from './base64';
 import { getApiUrl } from './config';
-import { deviceSince, keepV2, onSecretChange, safetyBytes, statusV2, useSecretChanges, v2DeviceFor, type V2Status } from './e2e2/secret';
+import { deviceSince, keepV2, onSecretChange, safetyBytes, statusV2, useSecretChanges, myV2Device, type V2Status } from './e2e2/secret';
+import { t } from './i18n';
 import { getItem, setItem } from './storage';
 import type { Conversation } from './types';
 
@@ -232,10 +233,12 @@ function emojisOf(digest: Uint8Array) {
   return out;
 }
 
-/** Starts a secret chat: on all devices of both when the other person has one that knows v2, else v1. */
-export async function startSecretChat(meId: string, userId: string) {
-  const mine = await v2DeviceFor(userId);
-  return mine ? api.createSecretConversation(userId, mine, 2) : api.createSecretConversation(userId, (await ensureDevice(meId)).id);
+/** Starts a secret chat, on all devices of both people. */
+export async function startSecretChat(userId: string) {
+  const mine = await myV2Device();
+  // The keys aren't there yet, or the server is from before v2.
+  if (!mine) throw new Error(t('Secret chats aren’t ready on this device. Try again shortly, or update the server.'));
+  return api.createSecretConversation(userId, mine);
 }
 
 export { deviceSince, onSecretChange };

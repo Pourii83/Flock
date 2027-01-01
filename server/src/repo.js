@@ -1302,21 +1302,19 @@ export const secretContacts = async (userId) =>
  * v1: always a new conversation, as several with the same person can exist (one per device pair).
  * v2: one per two people, on all their devices.
  */
-export async function createSecretConversation(meId, otherId, deviceId, version = 1) {
+export async function createSecretConversation(meId, otherId, deviceId) {
   if (!isUuid(otherId) || otherId === meId || !(await getUserRow(otherId))) throw new Error('Pick someone to chat with');
   if (!(await ownsDevice(meId, deviceId))) throw new Error('Invalid device key');
-  if (version === 2 && (!(await listBundleDevices(otherId)).length || !(await listBundleDevices(meId)).some((d) => d.id === deviceId)))
-    throw keyError(409, 'This person has no device for the new secret chats yet');
-  // One secret chat per pair of people on this device: starting it again opens the existing one
-  // (mine from this device, or theirs that I accepted here) instead of piling up copies.
+  if (!(await listBundleDevices(meId)).some((d) => d.id === deviceId)) throw new Error('Invalid device key');
+  if (!(await listBundleDevices(otherId)).length) throw keyError(409, 'This person has to open the newest Flock once before you can start a secret chat');
+  // One secret chat per pair of people, on all their devices: starting it again opens the existing one.
   const existing = await one(
     `SELECT c.id FROM conversations c
      JOIN members a ON a.conversation_id = c.id AND a.user_id = $1
      JOIN members b ON b.conversation_id = c.id AND b.user_id = $2
-     WHERE c.secret AND c.type = 'direct' AND c.secret_version = $4
-       AND ($4 = 2 OR (c.created_by = $1 AND c.secret_initiator_device = $3) OR (c.created_by = $2 AND c.secret_recipient_device = $3))
+     WHERE c.secret AND c.type = 'direct' AND c.secret_version = 2
      ORDER BY c.created_at DESC LIMIT 1`,
-    [meId, otherId, deviceId, version],
+    [meId, otherId],
   );
   if (existing) return existing.id;
   const id = newId();
@@ -1324,8 +1322,8 @@ export async function createSecretConversation(meId, otherId, deviceId, version 
   await tx(async (client) => {
     await client.query(
       `INSERT INTO conversations (id, type, name, description, created_by, created_at, secret, secret_initiator_device, secret_version)
-       VALUES ($1, 'direct', NULL, '', $2, $3, TRUE, $4, $5)`,
-      [id, meId, t, deviceId, version],
+       VALUES ($1, 'direct', NULL, '', $2, $3, TRUE, $4, 2)`,
+      [id, meId, t, deviceId],
     );
     for (const uid of [meId, otherId]) {
       await client.query("INSERT INTO members (conversation_id, user_id, joined_at, last_read_at, role) VALUES ($1, $2, $3, $3, 'member')", [id, uid, t]);

@@ -291,15 +291,10 @@ export async function confirmDevices(c: Conversation) {
 
 // ---------- messages ----------
 
-/** Whether a new secret chat with this person can be a v2 one; gives my device for it. */
-export async function v2DeviceFor(userId: string): Promise<string | null> {
+/** This device's id for starting a secret chat; null while its keys aren't with the server. */
+export async function myV2Device(): Promise<string | null> {
   await starting;
-  if (!running) return null;
-  const devices = await api.userDevices(userId).catch((e) => {
-    if (notFound(e)) return [];
-    throw e;
-  });
-  return devices.length ? running.device.deviceId : null;
+  return running?.device.deviceId ?? null;
 }
 
 /**

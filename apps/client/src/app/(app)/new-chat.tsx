@@ -13,7 +13,6 @@ import { isInstalledApp } from '@/lib/config';
 import { t } from '@/lib/i18n';
 import type { User } from '@/lib/types';
 import { startSecretChat } from '@/lib/e2e';
-import { useAuth } from '@/state/auth';
 import { chatStore } from '@/state/chat-store';
 import { colors, hoverFill, material, radius } from '@/theme';
 import { FlockLoader } from '@/components/loader';
@@ -27,7 +26,6 @@ export default function NewChatScreen() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mode, setMode] = useState<'normal' | 'secret'>('normal');
-  const { user: me } = useAuth();
 
   const close = () => (router.canGoBack() ? router.back() : router.replace('/'));
 
@@ -35,7 +33,7 @@ export default function NewChatScreen() {
     setBusy(user.id);
     setError(null);
     try {
-      const c = mode === 'secret' && me ? await startSecretChat(me.id, user.id) : await api.createConversation([user.id]);
+      const c = mode === 'secret' ? await startSecretChat(user.id) : await api.createConversation([user.id]);
       chatStore.upsertConversation(c);
       if (router.canGoBack()) router.back();
       if (wide) router.navigate({ pathname: '/', params: { c: c.id } });
