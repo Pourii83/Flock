@@ -39,7 +39,7 @@ export default function RegisterScreen() {
   const submit = async () => {
     if (!displayName.trim()) return setError(t('Tell your flock your name'));
     if (!USERNAME_RE.test(username)) return setError(t('Pick a valid username'));
-    if (password.length < 6) return setError(t('Password must be at least 6 characters'));
+    if (password.length < 8) return setError(t('Password must be at least 8 characters'));
     if (confirm !== password) return setError(t("Passwords don't match"));
     setBusy(true);
     setError(null);
@@ -84,7 +84,7 @@ export default function RegisterScreen() {
           ref={passwordRef}
           label={t('Password')}
           icon="lock"
-          placeholder={t('At least 6 characters')}
+          placeholder={t('At least 8 characters')}
           secureTextEntry={!showPassword}
           autoComplete="new-password"
           textContentType="newPassword"

@@ -22,7 +22,7 @@ export default function ChangePasswordScreen() {
 
   const submit = async () => {
     if (!current || !next) return setError(t('Fill in both passwords'));
-    if (next.length < 6) return setError(t('Password must be at least 6 characters'));
+    if (next.length < 8) return setError(t('Password must be at least 8 characters'));
     if (next !== repeat) return setError(t('The new passwords don’t match'));
     setBusy(true);
     setError(null);
@@ -62,7 +62,7 @@ export default function ChangePasswordScreen() {
           ref={nextRef}
           label={t('New password')}
           icon="lock"
-          placeholder={t('At least 6 characters')}
+          placeholder={t('At least 8 characters')}
           secureTextEntry={!show}
           autoComplete="new-password"
           textContentType="newPassword"

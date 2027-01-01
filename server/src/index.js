@@ -15,6 +15,7 @@ import * as repo from './repo.js';
 import { initPush } from './push.js';
 import { startScheduler } from './scheduled.js';
 import { installedVersion } from './version.js';
+import { passwordProblem } from './password.js';
 
 const PORT = Number(process.env.PORT || 4000);
 const HOST = process.env.HOST || '0.0.0.0';
@@ -44,10 +45,11 @@ await repo.closeInterruptedCalls();
   const password = process.env.ADMIN_PASSWORD ?? '';
   if (password) {
     const hasAdmin = await one('SELECT 1 FROM users WHERE is_admin LIMIT 1');
+    const adminProblem = /^[a-zA-Z0-9_.]{3,24}$/.test(username) ? passwordProblem(password) : 'ADMIN_USERNAME must be 3–24 letters, numbers, _ or .';
     if (hasAdmin) {
       // Nothing to do: the server already has its admin.
-    } else if (!/^[a-zA-Z0-9_.]{3,24}$/.test(username) || password.length < 8) {
-      console.warn('[flock] ADMIN_USERNAME must be 3–24 letters, numbers, _ or . and ADMIN_PASSWORD at least 8 characters; no admin created.');
+    } else if (adminProblem) {
+      console.warn(`[flock] ${adminProblem}; no admin created.`);
     } else {
       // Never promote an existing account: someone else could have signed up with that name.
       if (await repo.getUserByUsername(username)) {
