@@ -5,6 +5,7 @@ import { ActivityIndicator, Animated, Easing, Modal, Platform, ScrollView, Style
 import { Pressable } from '@/components/pressable';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useBackStep } from '@/hooks/use-back-step';
 import { useIsWide } from '@/hooks/use-layout';
 import { getAuthHeaders } from '@/lib/api';
 import { attachmentSource, copyImageAttachment, openAttachment, openAttachmentInTab } from '@/lib/attachments';
@@ -136,9 +137,6 @@ function MarkdownPreview({ text }: { text: string }) {
  * screen. On touch screens two fingers zoom, a sideways swipe turns to the next one and a pull down
  * closes it. Supports image zoom, `.txt`/`.md` previews, video speed, and multi-photo galleries.
  */
-/** Until when a step back is the one a closing viewer took itself, not the user's (see the history effect). */
-let ownBackUntil = 0;
-
 export function MediaViewer({
   media,
   gallery,
@@ -243,38 +241,12 @@ export function MediaViewer({
   }, [activeUrl, pop]);
 
   const isOpen = !!active;
-  const closedByHistoryRef = useRef(false);
-  // Parents pass a fresh onClose on every render: the history entry follows isOpen alone, or each
-  // re-render would pop it (history.back) and push a new one, and that pop could close the viewer.
+  // The pull down closes from an animation's end: by then the parent may have passed another onClose.
   const onCloseRef = useRef(onClose);
   useEffect(() => {
     onCloseRef.current = onClose;
   }, [onClose]);
-  useEffect(() => {
-    if (!isOpen || Platform.OS !== 'web' || typeof window === 'undefined') return;
-    closedByHistoryRef.current = false;
-    window.history.pushState({ flockMediaViewer: true }, '');
-    const onPop = () => {
-      // The step back a viewer takes when it closes arrives later. A viewer opened in between (a
-      // quick second tap, or another picture) heard it as Back and shut at once, so some pictures
-      // opened and closed over and over (Flock Issues): those steps are ours, not the user's.
-      if (Date.now() < ownBackUntil) {
-        ownBackUntil = 0;
-        return;
-      }
-      closedByHistoryRef.current = true;
-      onCloseRef.current();
-    };
-    window.addEventListener('popstate', onPop);
-    return () => {
-      window.removeEventListener('popstate', onPop);
-      if (!closedByHistoryRef.current && (window.history.state as { flockMediaViewer?: boolean } | null)?.flockMediaViewer) {
-        // Expected within a moment; past that, a Back is the user's again.
-        ownBackUntil = Date.now() + 800;
-        window.history.back();
-      }
-    };
-  }, [isOpen]);
+  const leaveEntry = useBackStep(isOpen && Platform.OS === 'web', onClose);
 
   const maxW = wide ? Math.min(width * 0.72, 1100) : width;
   const maxH = wide ? Math.min(height * 0.78, 820) : height - insets.top - insets.bottom - BAR * 2;
@@ -536,7 +508,7 @@ export function MediaViewer({
     setMenuPoint({ x: e.clientX ?? e.nativeEvent?.pageX ?? 0, y: e.clientY ?? e.nativeEvent?.pageY ?? 0 });
   };
   const handleShowInChat = () => {
-    closedByHistoryRef.current = true;
+    leaveEntry();
     if (active) onShowInChat?.(active);
   };
   const menuItems: ContextMenuItem[] = [

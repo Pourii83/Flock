@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 
+import { useBackStep } from '@/hooks/use-back-step';
 import { dayDivider, sameDay } from '@/lib/format';
 import { confirm } from '@/lib/confirm';
 import type { Message } from '@/lib/types';
@@ -505,7 +506,14 @@ export function ChatThread({
   // Only texts and files can be forwarded, saved or pinned (the server refuses pin and call notes).
   const forwardable = selectedMessages.filter((m) => m.kind === 'text' || m.kind === 'file');
   const clearSelection = () => setSelection([]);
-  const toggleSelected = (id: string) => setSelection((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  // A phone's Back lets go of the selected messages first; the next one leaves the chat (Flock Issues).
+  useBackStep(selecting && (Platform.OS !== 'web' || !desktop), clearSelection);
+  const toggleSelected = (id: string) => {
+    // At once in the ref too: the drag that may follow a long press reads what it picked from there.
+    const prev = selectionRef.current;
+    selectionRef.current = prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id];
+    setSelection(selectionRef.current);
+  };
   const copySelected = async () => {
     const many = selectedMessages.length > 1 && conversation?.type !== 'direct';
     const body = selectedMessages

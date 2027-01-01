@@ -4,8 +4,9 @@ import { Platform } from 'react-native';
 /** How close to the list's top or bottom edge a dragging pointer scrolls it, and how fast at most. */
 const EDGE = 56;
 const MAX_SPEED = 18;
-/** A finger held this long on a message (just past the bubble's long press) starts a drag. */
-const HOLD_MS = 380;
+/** A finger held this long on a message starts a drag: just past the bubble's own long press (350 ms and the
+ *  50 react-native-web waits before any press). Any sooner, and that press dropped the message again. */
+const HOLD_MS = 440;
 const SLOP = 8;
 
 const INTERACTIVE = 'button, a, input, textarea, video, [role="button"], [role="slider"], [data-no-drag-select]';
