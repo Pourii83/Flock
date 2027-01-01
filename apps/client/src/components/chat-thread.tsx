@@ -957,7 +957,12 @@ export function ChatThread({
           data={displayRows}
           keyExtractor={(r) => (r.type === 'day' ? r.key : r.message.id)}
           onEndReached={() => hasMore && chatStore.loadOlder(conversationId)}
-          onLayout={(e) => setListTop(e.nativeEvent.layout.y)}
+          onLayout={(e) => {
+            setListTop(e.nativeEvent.layout.y);
+            // The rows are often measured before the list is. It then counts none of them as on screen and
+            // doesn't look again until someone scrolls: emojis waited as a grey disc (Flock Issues).
+            listRef.current?.recordInteraction();
+          }}
           onViewableItemsChanged={onViewable}
           viewabilityConfig={{ itemVisiblePercentThreshold: 10 }}
           onScroll={(e) => {
