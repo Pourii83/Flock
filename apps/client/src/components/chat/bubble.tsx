@@ -18,7 +18,7 @@ import { getQuickReaction, useAutoDownloadPhotos, useAutoDownloadVideos } from '
 import { useSealedUrl } from '@/lib/sealed-files';
 import { api } from '@/lib/api';
 import { bigEmojis } from '@/lib/big-emoji';
-import { BigEmojis, emojisMove } from './big-emoji';
+import { BigEmojis, emojisMove, ReactionEmoji } from './big-emoji';
 import { replyText } from '@/lib/system-message';
 import type { Attachment, Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
@@ -130,7 +130,7 @@ export function ReactionChips({ message, mine, meId, center, insideBubble }: { m
               borderWidth: insideBubble ? 0 : 1,
               borderColor: own ? colors.amber : colors.border,
             }}>
-            <T style={{ fontSize: insideBubble ? 14 : 15, lineHeight: insideBubble ? 18 : 20 }}>{r.emoji}</T>
+            <ReactionEmoji messageId={message.id} emoji={r.emoji} size={insideBubble ? 15 : 16} count={r.userIds.length} />
             <T variant="label" color={insideBubble ? (own ? (mine ? colors.onAmberSoft : colors.amberText) : mine ? colors.amberSoftInk : colors.textMuted) : own ? colors.amberText : colors.textMuted}>
               {num(r.userIds.length)}
             </T>

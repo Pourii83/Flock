@@ -57,6 +57,8 @@ export const useMessageOnScreen = (id: string) => {
 /** Messages that played already: scrolling back to one doesn't start it again. */
 const played = new Set<string>();
 
+export const playedBefore = (id: string) => played.has(id);
+
 let started: number[] = [];
 
 /**

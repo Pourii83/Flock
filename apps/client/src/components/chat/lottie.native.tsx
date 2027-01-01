@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 
 import type { LottieProps } from './lottie';
 
-export function Lottie({ url, size, rest, frames, run, onReady }: LottieProps) {
+export function Lottie({ url, size, rest, frames, run, onReady, onFail }: LottieProps) {
   const view = useRef<LottieView>(null);
   const [loaded, setLoaded] = useState(false);
 
@@ -29,8 +29,8 @@ export function Lottie({ url, size, rest, frames, run, onReady }: LottieProps) {
       autoPlay={false}
       loop={false}
       resizeMode="contain"
-      // Offline, or a server from before the animations: the still emoji stays.
-      onAnimationFailure={() => {}}
+      // Offline, or a server from before the animations: the still emoji is shown.
+      onAnimationFailure={onFail}
       onAnimationLoaded={() => {
         setLoaded(true);
         onReady();

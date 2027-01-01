@@ -12,8 +12,10 @@ export type LottieProps = {
   frames: number;
   /** Plays once around each time this grows; 0 stands still. */
   run: number;
-  /** It is drawn. When the file can't be had, this never comes. */
+  /** It is drawn. */
   onReady: () => void;
+  /** The file can't be had. */
+  onFail: () => void;
 };
 
 /** Files read in this session, as text: the player changes the object it is given. */
@@ -33,13 +35,13 @@ function read(url: string) {
   return file;
 }
 
-export function Lottie({ url, size, rest, frames, run, onReady }: LottieProps) {
+export function Lottie({ url, size, rest, frames, run, onReady, onFail }: LottieProps) {
   const box = useRef<ComponentRef<typeof View>>(null);
   const [player, setPlayer] = useState<AnimationItem | null>(null);
-  const ready = useRef(onReady);
+  const tell = useRef({ onReady, onFail });
   useEffect(() => {
-    ready.current = onReady;
-  }, [onReady]);
+    tell.current = { onReady, onFail };
+  }, [onReady, onFail]);
 
   useEffect(() => {
     let gone = false;
@@ -52,9 +54,10 @@ export function Lottie({ url, size, rest, frames, run, onReady }: LottieProps) {
         item.goToAndStop(rest, true);
         item.addEventListener('complete', () => item?.goToAndStop(rest, true));
         setPlayer(item);
-        ready.current();
+        tell.current.onReady();
       } catch {
-        // Offline, or a server from before the animations: the still emoji stays.
+        // Offline, or a server from before the animations: the still emoji is shown.
+        if (!gone) tell.current.onFail();
       }
     })();
     return () => {
