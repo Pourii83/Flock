@@ -13,6 +13,7 @@ import { ContextMenu, type ContextMenuItem } from '@/components/context-menu';
 import { ChangelogModal, UpdateBanner } from '@/components/update-banner';
 import { attachmentSource } from '@/lib/attachments';
 import { useDraft, useDraftTimes } from '@/lib/drafts';
+import { useStaged, type StagedItem } from '@/lib/staged-files';
 import { shortTime } from '@/lib/format';
 import { plainPreview, systemText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
@@ -85,6 +86,14 @@ function useFilteredConversations(query: string, filter: Filter, unreadOnly: boo
       );
     });
   }, [conversations, query, filter, unreadOnly]);
+}
+
+/** Files waiting in a chat's message box, for its line here: "Photo +2". */
+function waitingLabel(files: StagedItem[]) {
+  const first = files[0]?.asset;
+  if (!first) return undefined;
+  const label = first.mimeType?.startsWith('image/') ? t('Photo') : first.mimeType?.startsWith('video/') ? t('Video') : first.name;
+  return files.length > 1 ? `${label} +${num(files.length - 1)}` : label;
 }
 
 function Preview({ c, meId, typing, draft, ink }: { c: Conversation; meId?: string; typing: boolean; draft?: string; /** One colour for all of it (a selected Telegram row). */ ink?: string }) {
@@ -441,6 +450,7 @@ export function ChatRow({
   const typing = useChat((s) => (s.typing[c.id]?.length ?? 0) > 0);
   // The open chat shows its draft in its own composer; every other chat shows it here.
   const draft = useDraft(c.id);
+  const waitingFiles = waitingLabel(useStaged(c.id));
   const unread = c.unreadCount > 0;
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [preview, setPreview] = useState(false);
@@ -547,7 +557,7 @@ export function ChatRow({
             </T>
           </View>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-            <Preview c={c} meId={user?.id} typing={typing} draft={selected ? undefined : draft.trim() || undefined} ink={onBlue && 'rgba(255, 255, 255, 0.85)'} />
+            <Preview c={c} meId={user?.id} typing={typing} draft={selected ? undefined : draft.trim() || waitingFiles} ink={onBlue && 'rgba(255, 255, 255, 0.85)'} />
             {unread && c.unreadMention && <T variant="labelLg" color={onBlue ?? colors.amberText}>@</T>}
             <UnreadBadge count={c.unreadCount} style={c.muted ? { backgroundColor: colors.surfaceHighest } : undefined} />
           </View>

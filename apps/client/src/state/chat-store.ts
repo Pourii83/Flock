@@ -9,6 +9,7 @@ import { getApiUrl } from '@/lib/config';
 import { decryptText, encryptText, forgetLoadedDevice, keepSecret, loadDevice, onDeviceChange, secretStatus } from '@/lib/e2e';
 import { callPreview, parseCallLog } from '@/lib/call-log';
 import { receiveDraft, stopDrafts, syncDrafts } from '@/lib/drafts';
+import { clearAllStaged } from '@/lib/staged-files';
 import type { Conversation, Message, Reaction, User, ActiveCall } from '@/lib/types';
 import { t } from '@/lib/i18n';
 import { notifyMessage } from '@/lib/notifications';
@@ -252,6 +253,7 @@ class ChatStore {
     this.stopResumeWatch?.();
     this.stopResumeWatch = null;
     stopDrafts();
+    clearAllStaged();
     forgetLoadedDevice();
     this.socket?.removeAllListeners();
     this.socket?.disconnect();

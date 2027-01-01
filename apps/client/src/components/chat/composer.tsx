@@ -21,6 +21,7 @@ import { VoicePlayer } from '../voice-player';
 import { canRecordVoice, microphoneAllowed, useVoiceRecorder, type VoiceClip } from '@/lib/voice-recorder';
 import { SECRET_FILE_MAX_MB } from '@/lib/sealed-files';
 import { setDraft, useDraft } from '@/lib/drafts';
+import { getStaged, setStaged, setStagedUpload, useStaged, useStagedUpload } from '@/lib/staged-files';
 import { useSecretStatus } from '@/lib/e2e';
 import { toggleMarker } from '@/lib/rich-text';
 import { replyText } from '@/lib/system-message';
@@ -230,8 +231,6 @@ export function RecordHalo({ level, paused, size = 52, reach = 0.55, corner }: {
   );
 }
 
-export type StagedItem = { asset: DocumentPicker.DocumentPickerAsset; preview: string | null };
-
 export function assetPreview(asset: DocumentPicker.DocumentPickerAsset): string | null {
   const blob = (asset as { file?: Blob }).file;
   if (asset.uri?.startsWith('blob:')) return asset.uri;
@@ -285,16 +284,21 @@ export function Composer({
   };
   const seenEditId = useRef<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
-  const [uploading, setUploading] = useState(false);
+  /** A voice message on its way; the waiting files' own upload is kept with them, by chat. */
+  const [voiceUpload, setVoiceUpload] = useState<number | null>(null);
+  const filesUpload = useStagedUpload(conversation.id);
+  const uploading = voiceUpload !== null || !!filesUpload;
   /** 0..1 while a file is uploading (web/desktop); null otherwise. */
-  const [progress, setProgress] = useState<number | null>(null);
+  const progress = voiceUpload ?? filesUpload?.progress ?? null;
   const [uploadError, setUploadError] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
   /** A file is being dragged over the app: show the drop hint while the chat is open. */
   const [dragOver, setDragOver] = useState(false);
   // Images/files staged from a paste, drop or picker: waits for Send with an optional caption. An album
   // holds as many photos and videos as the admin allows in one message (App settings).
-  const [staged, setStaged] = useState<StagedItem[]>([]);
+  // They stay with the chat, like its draft; while a message is edited they wait out of sight.
+  const waitingFiles = useStaged(conversation.id);
+  const staged = editing ? [] : waitingFiles;
   const [maxFiles, setMaxFiles] = useState(10);
   useEffect(() => {
     let live = true;
@@ -303,10 +307,6 @@ export function Composer({
       live = false;
     };
   }, []);
-  const stagedRef = useRef<StagedItem[]>([]);
-  useEffect(() => {
-    stagedRef.current = staged;
-  }, [staged]);
   const inputRef = useRef<TextInputInstance>(null);
   // The side picked with Ctrl+Shift, as Windows does it: the right pair writes from the right, the left
   // pair from the left. It holds until the message is sent; without it the text's own letters decide.
@@ -528,15 +528,14 @@ export function Composer({
   const sendVoice = async (ready?: VoiceClip) => {
     const clip = ready ?? (await voice.stop());
     if (!clip) return;
-    setUploading(true);
-    setProgress(0);
+    setVoiceUpload(0);
     try {
       await chatStore.sendFile(
         conversation.id,
         { uri: '', name: clip.file.name, size: clip.file.size, mimeType: clip.file.type, lastModified: clip.file.lastModified, file: clip.file } as DocumentPicker.DocumentPickerAsset,
         replyTo,
         undefined,
-        (f) => setProgress(f),
+        (f) => setVoiceUpload(f),
         clip.waveform,
         clip.seconds,
       );
@@ -546,8 +545,7 @@ export function Composer({
     } catch (e) {
       setUploadError(e instanceof Error ? e.message : t('Could not upload file'));
     } finally {
-      setUploading(false);
-      setProgress(null);
+      setVoiceUpload(null);
     }
   };
   /** The round button: send text or a ready voice clip; on desktop also start/finish a recording. */
@@ -609,7 +607,6 @@ export function Composer({
     seenEditId.current = editing.id;
     setEditText(editableText(editing));
     setEmojiOpen(false);
-    setStaged([]);
     const end = editableText(editing).length;
     requestAnimationFrame(() => {
       if (seenEditId.current !== editing.id) return;
@@ -619,16 +616,6 @@ export function Composer({
       else box?.setSelection?.(end, end);
     });
   }, [editing]);
-
-  // Release any local object URLs of staged web images on unmount.
-  useEffect(() => {
-    return () => {
-      if (typeof URL === 'undefined') return;
-      stagedRef.current.forEach((item) => {
-        if (item.preview?.startsWith('blob:')) URL.revokeObjectURL(item.preview);
-      });
-    };
-  }, []);
 
   const saveEdit = async () => {
     const body = text.trim();
@@ -694,54 +681,43 @@ export function Composer({
       if (!(await checkSize(asset))) return;
     }
     if (!assets.length) return;
-    const prev = stagedRef.current;
+    const prev = getStaged(conversation.id);
     // Everything joins what is being prepared, files too (Flock Issues: of two dropped files only one
     // was sent). Photos and videos alone go as one album; with other files each goes as its own message.
     const wanted = [...prev.map((p) => p.asset), ...assets];
     if (wanted.length > maxFiles) setUploadError(t('Up to {n} files in one message', { n: num(maxFiles) }));
     const keep = prev.slice(0, maxFiles);
     const added = assets.slice(0, Math.max(0, maxFiles - keep.length)).map((asset) => ({ asset, preview: assetPreview(asset) }));
-    // Release the previews of whatever was dropped from the album.
-    if (typeof URL !== 'undefined') prev.filter((p) => !keep.includes(p)).forEach((p) => p.preview?.startsWith('blob:') && URL.revokeObjectURL(p.preview));
-    const next = [...keep, ...added];
-    stagedRef.current = next;
-    setStaged(next);
+    setStaged(conversation.id, [...keep, ...added]);
     setEmojiOpen(false);
     // The message box is the caption: one box and one send button for the whole send.
     setTimeout(() => inputRef.current?.focus(), 50);
   };
 
   const removeStagedAt = (index: number) => {
-    setStaged((prev) => {
-      const removed = prev[index];
-      if (removed?.preview?.startsWith('blob:') && typeof URL !== 'undefined') URL.revokeObjectURL(removed.preview);
-      return prev.filter((_, i) => i !== index);
-    });
+    setStaged(conversation.id, getStaged(conversation.id).filter((_, i) => i !== index));
   };
 
   const cancelStaged = () => {
-    setStaged((prev) => {
-      if (typeof URL !== 'undefined') prev.forEach((p) => p.preview?.startsWith('blob:') && URL.revokeObjectURL(p.preview));
-      return [];
-    });
+    setStaged(conversation.id, []);
     setUploadError('');
   };
 
-  const uploadController = useRef<AbortController | null>(null);
   const sendStaged = async () => {
     if (!staged.length || uploading) return;
     for (const item of staged) {
       if (!(await checkSize(item.asset))) return;
     }
-    setUploading(true);
     setUploadError('');
     const controller = new AbortController();
-    uploadController.current = controller;
-    setProgress(0);
+    const at = (progress: number) => {
+      if (!controller.signal.aborted) setStagedUpload(conversation.id, { progress, controller });
+    };
+    at(0);
     try {
       const assets = staged.map((s) => s.asset);
       if (assets.every(isVisualMedia)) {
-        await chatStore.sendFiles(conversation.id, assets, replyTo, text.trim(), (f) => setProgress(f), controller.signal);
+        await chatStore.sendFiles(conversation.id, assets, replyTo, text.trim(), at, controller.signal);
       } else {
         // Files with other files: one message each, in order, the reply on the first and the caption
         // on the last (as Telegram sends a group of documents).
@@ -751,10 +727,10 @@ export function Composer({
             [assets[i]!],
             i === 0 ? replyTo : null,
             i === assets.length - 1 ? text.trim() : '',
-            (f) => setProgress((i + f) / assets.length), controller.signal,
+            (f) => at((i + f) / assets.length), controller.signal,
           );
           // Sent: off the list, so a failure further on doesn't send it again on retry.
-          setStaged((prev) => prev.slice(1));
+          setStaged(conversation.id, getStaged(conversation.id).slice(1));
         }
       }
       cancelStaged();
@@ -766,9 +742,7 @@ export function Composer({
     } catch (e) {
       if (!controller.signal.aborted) setUploadError(e instanceof Error ? e.message : t('Could not upload file'));
     } finally {
-      uploadController.current = null;
-      setUploading(false);
-      setProgress(null);
+      setStagedUpload(conversation.id, null);
     }
   };
 
@@ -1097,7 +1071,7 @@ export function Composer({
                       </View>
                     )}
                     <Pressable
-                      onPress={() => { uploadController.current?.abort(); removeStagedAt(idx); }}
+                      onPress={() => { filesUpload?.controller.abort(); removeStagedAt(idx); }}
                       accessibilityLabel={t('Remove')}
                       style={{
                         position: 'absolute',
@@ -1142,7 +1116,7 @@ export function Composer({
           <T variant="bodySm" color={colors.textMuted} style={{ fontVariant: ['tabular-nums'] }}>
             {t('Uploading…')} {Math.round(progress * 100)}%
           </T>
-          <IconButton name="x" label={t('Cancel sending')} onPress={() => uploadController.current?.abort()} size={32} />
+          <IconButton name="x" label={t('Cancel sending')} onPress={() => filesUpload?.controller.abort()} size={32} />
           <View style={{ flex: 1, height: 6, borderRadius: 3, backgroundColor: colors.surfaceHigh, overflow: 'hidden' }}>
             <View style={{ width: `${Math.max(2, Math.round(progress * 100))}%`, height: '100%', backgroundColor: colors.amber }} />
           </View>
