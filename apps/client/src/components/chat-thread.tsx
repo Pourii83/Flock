@@ -1112,7 +1112,7 @@ export function ChatThread({
             }}
           />
         ) : (
-          <ReadOnlyBar />
+          <ReadOnlyBar conversation={conversation} />
         )}
       </View>
       {menu && (
