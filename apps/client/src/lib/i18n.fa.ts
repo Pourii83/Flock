@@ -446,6 +446,7 @@ export const fa: Record<string, string> = {
   'Sign-up is closed on this server': 'ثبت‌نام در این سرور بسته است',
   'Guests can’t join meetings on this server — sign in to join': 'در این سرور مهمان نمی‌تواند وارد جلسه شود؛ برای ورود، وارد حساب خود شوید',
   'Files can be up to {n} MB': 'حجم فایل حداکثر {n} مگابایت است',
+  'Videos can be up to {n} minutes. Send a longer one as a file.': 'مدت ویدیو حداکثر {n} دقیقه است. ویدیوی طولانی‌تر را به‌صورت فایل بفرستید.',
   'File is too large': 'فایل بیش از حد بزرگ است',
   'Normal chat': 'چت معمولی',
   'Works on all your devices': 'روی همه‌ی دستگاه‌هایتان در دسترس است',

@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { VoicePlayer } from '../voice-player';
 import { canRecordVoice, microphoneAllowed, useVoiceRecorder, type VoiceClip } from '@/lib/voice-recorder';
 import { SECRET_FILE_MAX_MB } from '@/lib/sealed-files';
+import { MAX_VIDEO_DURATION_SEC, prepareUploadAsset, videoDurationSeconds, type UploadAsset } from '@/lib/media-compress';
 import { setDraft, useDraft } from '@/lib/drafts';
 import { getStaged, setStaged, setStagedUpload, useStaged, useStagedUpload } from '@/lib/staged-files';
 import { api } from '@/lib/api';
@@ -687,11 +688,22 @@ export function Composer({
   const isVisualMedia = (asset: DocumentPicker.DocumentPickerAsset) =>
     !!asset.mimeType?.startsWith('image/') || !!asset.mimeType?.startsWith('video/');
 
-  /** Pasting, picking or dropping files stages them (an album of up to `maxFiles` photos and videos) for Send. */
-  const stageAssets = async (assets: DocumentPicker.DocumentPickerAsset[]) => {
+  /**
+   * Pasting, picking or dropping files stages them (an album of up to `maxFiles` photos and videos) for
+   * Send. Photos are shrunk first and long videos refused; `original` (the File choice) keeps both as they are.
+   */
+  const stageAssets = async (picked: UploadAsset[], original = false) => {
     setUploadError('');
-    for (const asset of assets) {
+    const assets: UploadAsset[] = [];
+    for (const raw of picked) {
+      const asset = original ? raw : await prepareUploadAsset(raw);
+      const seconds = original ? null : await videoDurationSeconds(asset);
+      if (seconds != null && seconds > MAX_VIDEO_DURATION_SEC) {
+        setUploadError(t('Videos can be up to {n} minutes. Send a longer one as a file.', { n: num(MAX_VIDEO_DURATION_SEC / 60) }));
+        return;
+      }
       if (!(await checkSize(asset))) return;
+      assets.push(asset);
     }
     if (!assets.length) return;
     const prev = getStaged(conversation.id);
@@ -797,7 +809,8 @@ export function Composer({
           size: item.fileSize,
           mimeType: item.mimeType || (video ? 'video/mp4' : 'image/jpeg'),
           lastModified: Date.now(),
-        } as DocumentPicker.DocumentPickerAsset;
+          duration: video ? item.duration : undefined,
+        } as UploadAsset;
       }),
     );
   };
@@ -828,7 +841,7 @@ export function Composer({
     const picked = await DocumentPicker.getDocumentAsync({ type: '*/*', copyToCacheDirectory: true, multiple: maxFiles > 1, base64: false });
     if (picked.canceled) return;
     // Any file (image, zip, document, …) waits in the composer for Send/Cancel, like Telegram.
-    if (picked.assets.length) await stageAssets(picked.assets);
+    if (picked.assets.length) await stageAssets(picked.assets, true);
   };
 
   /** Send button / Enter: saves an edit, uploads staged attachments, or sends the typed message. */
