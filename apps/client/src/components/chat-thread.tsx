@@ -648,10 +648,25 @@ export function ChatThread({
     };
     // Centre a drawn row: glide when it is near, land at once when it is screens away (a long smooth
     // scroll through rows still being drawn gets cut short), then check it stayed and correct.
+    let gliding = { to: 0, at: 0 };
     const land = (el: HTMLElement, checks: number) => {
-      const box = el.getBoundingClientRect();
-      const off = box.top + box.height / 2 - window.innerHeight / 2;
-      if (Math.abs(off) > 40) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+      const node = (listRef.current as unknown as { getScrollableNode?: () => HTMLElement } | null)?.getScrollableNode?.();
+      if (node) {
+        const box = el.getBoundingClientRect();
+        const view = node.getBoundingClientRect();
+        // The list is drawn upside down: scrolling it on brings the rows down the screen. The browser's own
+        // scrollIntoView can take that the wrong way round, and each re-aim then went further from a message
+        // near the newest end, which can't reach the middle (Flock Issues: the playing voice's name).
+        const off = box.top + box.height / 2 - (view.top + view.height / 2);
+        const to = Math.max(0, Math.min(node.scrollHeight - node.clientHeight, node.scrollTop - off));
+        // On its way there already: starting over at every check would never let it pick up speed.
+        const under = Date.now() - gliding.at < 1150 && Math.abs(gliding.to - to) <= 40;
+        if (!under && Math.abs(to - node.scrollTop) > 40) {
+          gliding = { to, at: Date.now() };
+          stopGlide.current();
+          stopGlide.current = glideScroll(node, to);
+        }
+      }
       glow();
       if (checks > 0 && sequence === jumpSeq.current) timers.current.walk = setTimeout(() => (onPage() ? land(onPage()!, checks - 1) : undefined), 450);
     };
