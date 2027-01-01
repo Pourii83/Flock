@@ -64,7 +64,8 @@ function Wheel({ label, count, value, text, onChange, grow }: { label: string; c
       document.body.style.cursor = '';
       // Let go while moving, it runs on a little, then rests on a row.
       const run = e.timeStamp - done.lastAt < 60 ? done.speed * 160 : 0;
-      node.scrollTo({ top: Math.round((node.scrollTop + run) / ROW) * ROW, behavior: 'smooth' });
+      // Through the list: react-native-web puts its own scrollTo on the node.
+      list.current?.scrollTo({ y: Math.round((node.scrollTop + run) / ROW) * ROW, animated: true });
       settle = setTimeout(() => (node.style.scrollSnapType = 'y mandatory'), 500);
     };
     // The row the drag began on isn't chosen when it ends.
