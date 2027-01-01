@@ -112,7 +112,7 @@ const BASE_SCHEMA = `
     ALTER TABLE users ADD COLUMN IF NOT EXISTS is_admin BOOLEAN NOT NULL DEFAULT FALSE;
     -- Accounts the admin made with "change password after first sign-in": nothing else works until they do.
     ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
-    -- Tokens issued before this time (unix seconds) are refused: a password change signs other devices out.
+    -- Tokens issued before this time (unix milliseconds) are refused: a password change signs other devices out.
     ALTER TABLE users ADD COLUMN IF NOT EXISTS sessions_valid_after BIGINT NOT NULL DEFAULT 0;
     -- Tokens signed out before they expired (a hash of the token, never the token itself).
     CREATE TABLE IF NOT EXISTS ended_sessions (
@@ -333,6 +333,13 @@ const GIFS = `
   );
 `;
 
+// Older servers stored the sign-out cutoff in unix seconds; it is now in milliseconds so a token made
+// in the same second as a revocation is still refused. Values this small can only be the old seconds.
+const SESSION_CUTOFF_MS = `
+  UPDATE users SET sessions_valid_after = sessions_valid_after * 1000
+  WHERE sessions_valid_after > 0 AND sessions_valid_after < 100000000000;
+`;
+
 const MIGRATIONS = [
   { version: 1, name: 'base schema', sql: BASE_SCHEMA },
   { version: 2, name: 'data cleanups', sql: BACKFILLS },
@@ -342,6 +349,7 @@ const MIGRATIONS = [
   { version: 6, name: 'drafts', sql: DRAFTS },
   { version: 7, name: 'scheduled messages', sql: SCHEDULED },
   { version: 8, name: 'gifs', sql: GIFS },
+  { version: 9, name: 'session cutoff in milliseconds', sql: SESSION_CUTOFF_MS },
 ];
 
 export async function migrate() {
