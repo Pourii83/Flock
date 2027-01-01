@@ -9,6 +9,7 @@ import { MIN_SEARCH, PersonRow, usePeople } from '@/components/member-picker';
 import { Icon, SearchBar, T, type IconName } from '@/components/ui';
 import { useIsWide } from '@/hooks/use-layout';
 import { api } from '@/lib/api';
+import { isInstalledApp } from '@/lib/config';
 import { t } from '@/lib/i18n';
 import type { User } from '@/lib/types';
 import { startSecretChat } from '@/lib/e2e';
@@ -66,6 +67,8 @@ export default function NewChatScreen() {
             cons={[
               t('Read only on devices signed in when a message is sent'),
               t('Lost if you clear this browser or reinstall'),
+              t('The server still sees who you talk to and when'),
+              ...(isInstalledApp ? [] : [t('A browser protects the keys less than the installed app')]),
               t('Files up to 50 MB, no forwarding or saving'),
               t('Videos play only after the whole file has downloaded'),
               t('Captions can’t be edited after sending'),

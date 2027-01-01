@@ -470,6 +470,8 @@ export const fa: Record<string, string> = {
   'Your account was signed in on a new device. If that wasn’t you, sign it out in Settings → Devices.': 'یک دستگاه تازه وارد حساب شما شده. اگر کار خودتان نبوده، از تنظیمات ← دستگاه‌ها آن را خارج کنید.',
   'Nothing is sent here until you confirm it. Compare the emojis with {name} first: if they differ, someone may be in the middle.': 'تا تأییدش نکنید چیزی از اینجا فرستاده نمی‌شود. اول ایموجی‌ها را با {name} مقایسه کنید؛ اگر فرق داشتند، ممکن است کسی در میانه باشد.',
   'Confirm device': 'تأیید دستگاه',
+  'The server still sees who you talk to and when': 'سرور همچنان می‌بیند با چه کسی و چه وقت حرف می‌زنید',
+  'A browser protects the keys less than the installed app': 'مرورگر کلیدها را کمتر از برنامهٔ نصب‌شده محافظت می‌کند',
   'Reads your secret chats': 'چت‌های مخفی شما را می‌خواند',
   'Encrypted message that can’t be read on this device': 'پیام رمزشده که روی این دستگاه قابل خواندن نیست',
   'The devices in this chat changed': 'دستگاه‌های این چت عوض شده‌اند',
