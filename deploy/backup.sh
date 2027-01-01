@@ -50,12 +50,20 @@ env_get() {
 
 DB_URL="$(env_get DATABASE_URL)"
 [ -n "$DB_URL" ] || die "DATABASE_URL is not set in $ENV_FILE"
+# The password goes through the environment: on the command line every user of this machine could read it.
+if [[ "$DB_URL" =~ ^([a-z]+://[^:/@]+):([^@/]*)@(.*)$ ]]; then
+  pw="${BASH_REMATCH[2]//\\/\\\\}"
+  DB_URL="${BASH_REMATCH[1]}@${BASH_REMATCH[3]}"
+  printf -v PGPASSWORD '%b' "${pw//%/\\x}"
+  export PGPASSWORD
+fi
 UPLOAD_DIR="$(env_get UPLOAD_DIR)"
 [ -n "$UPLOAD_DIR" ] || UPLOAD_DIR=/var/lib/flock/uploads
 
 umask 077
 mkdir -p "$DIR"
-STAGE="$(mktemp -d)"
+# Beside the backups, not in /tmp: that is often small, or in memory.
+STAGE="$(mktemp -d "$DIR/.flock-stage-XXXXXX")"
 TMP="$DIR/.flock-backup-$$.tmp"
 cleanup() { rm -rf "$STAGE" "$TMP"; }
 trap cleanup EXIT
@@ -79,7 +87,10 @@ fi
 
 OUT="$DIR/flock-backup-$(date +%Y%m%d-%H%M%S).tar.gz"
 info "Writing $OUT"
-tar -czhf "$TMP" -C "$STAGE" "${TAR_FILES[@]}"
+# 1 = a file changed or went away while it was read: people send and delete files during a backup.
+rc=0
+tar -czhf "$TMP" -C "$STAGE" "${TAR_FILES[@]}" || rc=$?
+[ "$rc" -le 1 ] || die "Could not write the backup (tar: $rc). Is the disk full?"
 mv -f "$TMP" "$OUT"
 
 # Keep only the newest KEEP archives.

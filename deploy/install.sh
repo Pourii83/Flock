@@ -670,7 +670,7 @@ cmd_uninstall() {
       runuser -u postgres -- psql -qc 'drop database if exists flock' >/dev/null 2>&1 || true
       runuser -u postgres -- psql -qc 'drop role if exists flock' >/dev/null 2>&1 || true
     fi
-    rm -rf /var/lib/flock /var/backups/flock
+    rm -rf /var/lib/flock
     [ "$mirrors" = 1 ] && apt_restore
     rm -rf "$CONF_DIR"
     userdel flock 2>/dev/null || true
@@ -678,7 +678,7 @@ cmd_uninstall() {
     apt_restore; APT_MIRROR=""; save_mirrors
   fi
   rm -f "/usr/local/bin/$CLI"
-  if [ "$purge" = 1 ]; then ok "Flock removed, with its database, files, backups and settings."
+  if [ "$purge" = 1 ]; then ok "Flock removed, with its database, files and settings.$([ -d /var/backups/flock ] && echo " Backups are still in /var/backups/flock.")"
   else ok "Flock removed. The database, uploaded files (/var/lib/flock), backups (/var/backups/flock) and settings ($CONF_DIR) were kept; reinstalling picks them up."; fi
 }
 

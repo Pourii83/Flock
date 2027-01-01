@@ -119,7 +119,7 @@ sudo -u flock env $(grep -v '^#' /etc/flock/flock.env | xargs) /opt/flock/node/b
 - **Manage with `sudo flockctl`**: a menu for update, status, restart, logs, admin password, download mirrors, your own SSL certificate, backup and uninstall. Each is also a command, e.g. `sudo flockctl update`, `sudo flockctl logs`.
 - **Upgrade:** `sudo flockctl update` (or run the installer again, online or with the new package). Your config and database are kept.
 - **Backups:** `sudo flockctl backup` saves the database, uploaded files and config to `/var/backups/flock`. See [Backups](#backups).
-- **Uninstall:** `sudo flockctl uninstall` (asks whether to delete the database, files, backups and settings too; `--purge` deletes them without asking)
+- **Uninstall:** `sudo flockctl uninstall` (asks whether to delete the database, files and settings too; `--purge` deletes them without asking; backups are always kept)
 - **Mirrors:** `sudo flockctl mirrors --github-mirror URL` / `--apt-mirror URL` / `--reset-mirrors`
 - **HTTPS:** use `--domain` (above) or the Nginx setup below. Browsers only allow camera/microphone (calls) on HTTPS or localhost, so HTTPS is required for calls from the web app.
 
@@ -147,7 +147,7 @@ sudo /opt/flock/restore.sh /var/backups/flock/flock-backup-YYYYMMDD-HHMMSS.tar.g
 sudo /opt/flock/restore.sh --latest         # the newest backup
 ```
 
-`restore.sh` asks for confirmation; add `--yes` to skip it. The previous upload folder is kept as `uploads.before-restore-<time>` and the old configuration as `/etc/flock/flock.env.before-restore-<time>`. The database and upload locations come from the current `/etc/flock/flock.env`; that file is then replaced with the copy inside the backup.
+`restore.sh` asks for confirmation; add `--yes` to skip it. The previous upload folder is kept as `uploads.before-restore-<time>` and the old configuration as `/etc/flock/flock.env.before-restore-<time>`. The database and upload locations come from the current `/etc/flock/flock.env`; that file is then replaced with the copy inside the backup, except for the database, upload folder, port and host, so a backup can also be restored on a new server.
 
 ## Server that already runs Nginx
 

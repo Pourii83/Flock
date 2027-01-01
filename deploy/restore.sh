@@ -15,7 +15,8 @@
 #   -h, --help    show this help
 #
 # Database and upload locations are read from /etc/flock/flock.env (override the file with
-# FLOCK_ENV_FILE). That file is then replaced by the copy inside the backup.
+# FLOCK_ENV_FILE). That file is then replaced by the copy inside the backup, except for the database,
+# upload folder, port and host, which stay as they are on this machine.
 set -euo pipefail
 
 ENV_FILE="${FLOCK_ENV_FILE:-/etc/flock/flock.env}"
@@ -56,6 +57,13 @@ env_get() {
 
 DB_URL="$(env_get DATABASE_URL)"
 [ -n "$DB_URL" ] || die "DATABASE_URL is not set in $ENV_FILE"
+# The password goes through the environment: on the command line every user of this machine could read it.
+if [[ "$DB_URL" =~ ^([a-z]+://[^:/@]+):([^@/]*)@(.*)$ ]]; then
+  pw="${BASH_REMATCH[2]//\\/\\\\}"
+  DB_URL="${BASH_REMATCH[1]}@${BASH_REMATCH[3]}"
+  printf -v PGPASSWORD '%b' "${pw//%/\\x}"
+  export PGPASSWORD
+fi
 UPLOAD_DIR="$(env_get UPLOAD_DIR)"
 [ -n "$UPLOAD_DIR" ] || UPLOAD_DIR=/var/lib/flock/uploads
 
@@ -68,7 +76,9 @@ fi
 [ -f "$FILE" ] || die "Backup not found: $FILE"
 
 umask 077
-TMP="$(mktemp -d)"
+# On the same disk as the uploads: /tmp is often too small for them, and moving them is instant.
+mkdir -p "$(dirname "$UPLOAD_DIR")"
+TMP="$(mktemp -d "$(dirname "$UPLOAD_DIR")/.flock-restore-XXXXXX")"
 cleanup() {
   local rc=$?
   rm -rf "$TMP"
@@ -125,13 +135,12 @@ psql "$DB_URL" -v ON_ERROR_STOP=1 --single-transaction -q -o "$TMP/psql.out" \
 
 if [ -d "$TMP/uploads" ]; then
   info "Restoring uploaded files"
-  mkdir -p "$(dirname "$UPLOAD_DIR")"
   if [ -e "$UPLOAD_DIR" ]; then
     OLD="${UPLOAD_DIR%/}.before-restore-$(date +%Y%m%d-%H%M%S)"
     mv "$UPLOAD_DIR" "$OLD"
     warn "The previous upload folder was moved to $OLD"
   fi
-  cp -a "$TMP/uploads" "$UPLOAD_DIR"
+  mv "$TMP/uploads" "$UPLOAD_DIR"
   if id flock >/dev/null 2>&1; then chown -R flock:flock "$UPLOAD_DIR"; fi
 else
   warn "This backup has no uploaded files; the current upload folder was not changed."
@@ -144,7 +153,9 @@ if [ -f "$TMP/flock.env" ]; then
     cp -p "$ENV_FILE" "$OLD_ENV"
     warn "The previous configuration was saved as $OLD_ENV"
   fi
-  cp "$TMP/flock.env" "$ENV_FILE.new"
+  # What belongs to this machine stays: a backup from another server has that one's database password.
+  HERE='^(DATABASE_URL|UPLOAD_DIR|PORT|HOST)='
+  { grep -Ev "$HERE" "$TMP/flock.env" || true; echo; grep -E "$HERE" "$ENV_FILE" || true; } > "$ENV_FILE.new"
   chmod 640 "$ENV_FILE.new"
   if id flock >/dev/null 2>&1; then chown root:flock "$ENV_FILE.new"; fi
   mv -f "$ENV_FILE.new" "$ENV_FILE"
