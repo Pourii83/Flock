@@ -20,6 +20,18 @@ concurrency:
 jobs:
   server:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: flock
+          POSTGRES_PASSWORD: flock
+          POSTGRES_DB: flock_test
+        ports:
+          - 5432:5432
+        options: --health-cmd "pg_isready -U flock" --health-interval 2s --health-timeout 3s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://flock:flock@127.0.0.1:5432/flock_test
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
