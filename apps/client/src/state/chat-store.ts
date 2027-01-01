@@ -17,7 +17,7 @@ import { clearScheduled, refreshScheduled, scheduledChanged } from '@/lib/schedu
 import type { Conversation, Message, Reaction, User, ActiveCall } from '@/lib/types';
 import { t } from '@/lib/i18n';
 import { notifyMessage } from '@/lib/notifications';
-import { parseSealedMeta, sealFile } from '@/lib/sealed-files';
+import { forgetSealed, parseSealedMeta, sealFile, wipeSealedFiles } from '@/lib/sealed-files';
 import { plainPreview, systemText } from '@/lib/system-message';
 import { refreshUpdateInfo } from '@/lib/update';
 
@@ -358,6 +358,7 @@ class ChatStore {
     clearGifs();
     forgetLoadedDevice();
     stopSecret();
+    wipeSealedFiles();
     this.socket?.removeAllListeners();
     this.socket?.disconnect();
     this.socket = null;
@@ -393,6 +394,7 @@ class ChatStore {
   /** Removed from a group (or left): forget it locally. */
   dropConversation(id: string) {
     void forgetChat(id);
+    void forgetSealed((this.state.messages[id] ?? []).map((m) => m.id));
     this.set((s) => {
       const messages = { ...s.messages };
       delete messages[id];
@@ -698,6 +700,7 @@ class ChatStore {
     const messageId = data.messageId ?? data.id;
     if (!messageId) return;
     this.deletedIds.add(messageId);
+    void forgetSealed([messageId]);
     if (data.conversationId) void forgetMessage(data.conversationId, messageId);
     // Was it the pinned message on the banner? Then the next pin (if any) takes its place.
     const bannerConversation = Object.keys(this.state.pinned).find((id) => this.state.pinned[id]?.id === messageId);

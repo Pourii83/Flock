@@ -118,6 +118,8 @@ nonce per chunk), and the key plus metadata inside the encrypted message text. I
 is wrapped in the ratchet message. The message id isn't known before the upload, so it can't be bound to
 the file; the key is used for that file only, and the sealed metadata holds its size, which fixes the number
 of chunks. A device also remembers which message a text came with, so the server can't show it as another.
+On phones an opened file lies unsealed in the app's private cache, for players and other apps to read. It is
+deleted with its message, on signing out and at every start of the app.
 The 50 MB cap stays. Encryption in a Web Worker can come later if the UI still freezes on large
 files.
 

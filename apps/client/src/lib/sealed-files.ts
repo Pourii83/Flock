@@ -4,7 +4,7 @@
 // secret message. The receiving device downloads the ciphertext, opens it in memory and shows it
 // from a local URL (blob: on web/desktop, file:// on Android). The server never sees the contents.
 import type { DocumentPickerAsset } from 'expo-document-picker';
-import { File, Paths } from 'expo-file-system';
+import { Directory, File, Paths } from 'expo-file-system';
 import { useEffect, useState } from 'react';
 import { Platform } from 'react-native';
 import nacl from 'tweetnacl';
@@ -22,6 +22,16 @@ export const SECRET_FILE_MAX_MB = 50;
 const CHUNK_BYTES = 2 * 1024 * 1024;
 const BOX_OVERHEAD = nacl.secretbox.overheadLength;
 const MAX_CHUNK_BYTES = 16 * 1024 * 1024;
+
+/**
+ * On phones: the opened files, and sealed ones on their way up. Opened ones lie here as they are, for the
+ * players and other apps to read, so they don't stay: gone when the app starts, and on signing out.
+ */
+function filesFolder() {
+  const folder = new Directory(Paths.cache, 'secret-files');
+  if (!folder.exists) folder.create({ intermediates: true });
+  return folder;
+}
 
 /** What travels (encrypted) in a secret file message's text. `c`: chunk size, when the file is chunked. */
 export type SealedFileMeta = { t: 'file'; k: string; n: string; c?: number; name: string; mime: string; size: number; caption?: string; w?: string; d?: number };
@@ -123,7 +133,7 @@ export async function sealFile(asset: DocumentPickerAsset, caption: string | und
     const file = new globalThis.File([cipher as BlobPart], 'sealed.bin', { type: 'application/octet-stream' });
     upload = { uri: '', name: 'sealed.bin', size: file.size, mimeType: 'application/octet-stream', lastModified: Date.now(), file } as DocumentPickerAsset;
   } else {
-    const out = new File(Paths.cache, `sealed-${Date.now()}.bin`);
+    const out = new File(filesFolder(), `sealed-${Date.now()}.bin`);
     out.create({ overwrite: true });
     out.writeSync(cipher);
     upload = { uri: out.uri, name: 'sealed.bin', size: cipher.length, mimeType: 'application/octet-stream', lastModified: Date.now() } as DocumentPickerAsset;
@@ -151,10 +161,32 @@ function mimeCategory(mime: string): 'image' | 'video' | 'audio' | 'file' {
   return 'file';
 }
 
+/** Deletes the opened files of messages that are gone. */
+export const forgetSealed = (messageIds: string[]) => dropOpened((id) => messageIds.includes(id));
+
 /** Clears cached decrypted secret-chat files by category (or all when omitted). */
-export async function clearSealedCache(category?: 'image' | 'video' | 'audio' | 'file') {
+export const clearSealedCache = (category?: 'image' | 'video' | 'audio' | 'file') => dropOpened((_, kind) => !category || kind === category);
+
+/** Every opened file of this device, also ones an earlier run (or an older version) left behind. */
+export function wipeSealedFiles() {
+  void clearSealedCache();
+  if (Platform.OS === 'web') return;
+  try {
+    const folder = new Directory(Paths.cache, 'secret-files');
+    if (folder.exists) folder.delete();
+    // Up to 2.0.1 they lay among the other cached files.
+    for (const entry of new Directory(Paths.cache).list()) {
+      if (entry instanceof File && /^([0-9a-f]{8}-.+|sealed-\d+\.bin)$/.test(entry.name)) entry.delete();
+    }
+  } catch {
+    // What can't be deleted now goes at the next start.
+  }
+}
+if (Platform.OS !== 'web') wipeSealedFiles();
+
+async function dropOpened(which: (messageId: string, category: string) => boolean) {
   for (const [id, entry] of [...openedMeta.entries()]) {
-    if (category && entry.category !== category) continue;
+    if (!which(id, entry.category)) continue;
     opened.delete(id);
     openedMeta.delete(id);
     try {
@@ -185,7 +217,7 @@ export function openSealed(messageId: string, url: string, key: SealedKey, name:
       if (meta) meta.size = plain.length;
       if (Platform.OS === 'web') return URL.createObjectURL(new Blob([plain as BlobPart], { type: mime }));
       const safe = name.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(-100) || 'file';
-      const out = new File(Paths.cache, `${messageId.slice(0, 8)}-${safe}`);
+      const out = new File(filesFolder(), `${messageId.slice(0, 8)}-${safe}`);
       out.create({ overwrite: true });
       out.writeSync(plain);
       return out.uri;
