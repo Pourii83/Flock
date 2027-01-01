@@ -41,4 +41,11 @@ if (problem) {
   process.exit(1);
 }
 
+/** People allowed in one call, caller included (2 to 50; default 8). A call is a mesh: everyone connects to everyone. */
+export function maxCallParticipants(env = process.env) {
+  const n = Number.parseInt(String(env.MAX_CALL_PARTICIPANTS ?? ''), 10);
+  return Number.isFinite(n) ? Math.min(50, Math.max(2, n)) : 8;
+}
+
+export const MAX_CALL_PARTICIPANTS = maxCallParticipants();
 export const JWT_SECRET = process.env.JWT_SECRET;
