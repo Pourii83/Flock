@@ -446,6 +446,9 @@ export function stopVoice() {
   emit();
 }
 
+/** For what isn't a component: called on every change. */
+export const subscribeVoice = subscribe;
+
 export const voiceSpeed = () => speed;
 
 /** The voice message playing right now, or null (re-renders on every change). */

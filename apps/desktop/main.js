@@ -4,6 +4,7 @@ const { app, BrowserWindow, desktopCapturer, ipcMain, net, protocol, session, sh
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
+const { setTaskbarPlayer } = require('./taskbar-player');
 
 const WEB_ROOT = path.join(__dirname, 'web-dist');
 const ORIGIN = 'app://flock';
@@ -115,6 +116,11 @@ if (!app.requestSingleInstanceLock()) {
         return true;
       }
       return false;
+    });
+    ipcMain.handle('taskbar-player', (event, state) => {
+      if (!event.senderFrame?.url?.startsWith(ORIGIN)) return false;
+      const win = BrowserWindow.fromWebContents(event.sender);
+      return !!win && setTaskbarPlayer(win, state && typeof state === 'object' ? state : null);
     });
     createWindow();
     app.on('activate', () => BrowserWindow.getAllWindows().length === 0 && createWindow());

@@ -21,6 +21,7 @@
     "files": [
       "main.js",
       "preload.js",
+      "taskbar-player.js",
       "web-dist/**/*",
       "icon.png"
     ],

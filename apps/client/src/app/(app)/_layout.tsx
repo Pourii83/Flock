@@ -3,6 +3,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Platform, View } from 'react-native';
 
 import { useIsWide } from '@/hooks/use-layout';
+import { startTaskbarPlayer } from '@/lib/taskbar-player';
 import { takePendingInvite } from '@/lib/pending-invite';
 import { pageStyle } from '@/theme';
 
@@ -12,6 +13,7 @@ export default function AppLayout() {
   useEffect(() => {
     void takePendingInvite().then((code) => code && router.replace(`/join/${code}` as never));
   }, []);
+  useEffect(() => startTaskbarPlayer(), []);
   // Dialog-style screens: centered card on wide screens, sliding sheet on phones.
   const sheet = wide
     ? ({ presentation: 'transparentModal', animation: 'fade', contentStyle: { backgroundColor: 'transparent' } } as const)
