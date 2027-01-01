@@ -585,7 +585,7 @@ NGINX
 
 # Another site of this Nginx already answering for the domain would fight with ours.
 other_site() { # other_site DOMAIN → its file
-  grep -rlE "^[[:space:]]*server_name[[:space:]]([^;]*[[:space:]])?${1//./\\.}([[:space:];]|\$)" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | grep -v '/flock\.conf$' | head -1 || true
+  grep -rlE "^([^#]*[[:space:];{])?server_name[[:space:]]([^;]*[[:space:]])?${1//./\\.}([[:space:];]|\$)" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | grep -v '/flock\.conf$' | head -1 || true
 }
 
 # coturn can't read the key where it is (it runs unprivileged): it gets a copy.
