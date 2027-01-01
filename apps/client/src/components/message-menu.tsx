@@ -6,6 +6,7 @@ import { ActivityIndicator, Modal, Platform, ScrollView, TextInput, View, useWin
 import { Pressable } from '@/components/pressable';
 
 import { api } from '@/lib/api';
+import { addGifFromMessage } from '@/lib/gifs';
 import { QUICK_REACTIONS } from '@/lib/chat-prefs';
 import { confirm } from '@/lib/confirm';
 import { dayAndTime } from '@/lib/format';
@@ -160,6 +161,8 @@ export function MessageMenu({
   if (canForward) menuItems.push({ icon: 'corner-up-right', label: t('Forward'), onPress: () => setForwardOpen(true) });
   if (canAct && !!copyText) menuItems.push({ icon: link ? 'link' : 'copy', label: link ? t('Copy link') : t('Copy'), onPress: () => void copy() });
   if (canSave) menuItems.push({ icon: 'bookmark', label: t('Saved Messages'), onPress: () => void save() });
+  if (canAct && !conversation.secret && message.attachment?.mimeType === 'image/gif' && message.attachment.url && !((message.attachments?.length ?? 0) > 1))
+    menuItems.push({ icon: 'plus-square', label: t('Add to GIFs'), onPress: () => void addGifFromMessage(message.id).catch((e) => onError(e instanceof Error ? e.message : t('Something went wrong'))) });
   if (canDelete) menuItems.push({ icon: 'trash-2', label: t('Delete'), danger: true, onPress: () => void remove() });
   if (canPin) menuItems.push({ pin: true, label: pinned ? t('Unpin') : t('Pin'), onPress: () => void togglePin() });
   if (canAct && onSelect) menuItems.push({ icon: 'check-square', label: t('Select'), onPress: onSelect });

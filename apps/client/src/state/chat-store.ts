@@ -10,6 +10,8 @@ import { decryptText, encryptText, forgetLoadedDevice, keepSecret, loadDevice, o
 import { callPreview, parseCallLog } from '@/lib/call-log';
 import { receiveDraft, stopDrafts, syncDrafts } from '@/lib/drafts';
 import { clearAllStaged } from '@/lib/staged-files';
+import { downloadAsset } from '@/lib/attachments';
+import { clearGifs, loadGifs, type Gif } from '@/lib/gifs';
 import { clearScheduled, refreshScheduled, scheduledChanged } from '@/lib/scheduled';
 import type { Conversation, Message, Reaction, User, ActiveCall } from '@/lib/types';
 import { t } from '@/lib/i18n';
@@ -124,6 +126,7 @@ class ChatStore {
     });
     socket.on('mark', ({ key, value }: { key: string; value: number }) => this.set((s) => ({ marks: mergeMarks(s.marks, { [key]: value }) })));
     socket.on('draft', receiveDraft);
+    socket.on('gifs', () => void loadGifs().catch(() => {}));
     socket.on('scheduled', ({ conversationId }: { conversationId: string }) => scheduledChanged(conversationId));
     socket.on('disconnect', (reason) => {
       this.set({ connected: false });
@@ -259,6 +262,7 @@ class ChatStore {
     stopDrafts();
     clearAllStaged();
     clearScheduled();
+    clearGifs();
     forgetLoadedDevice();
     this.socket?.removeAllListeners();
     this.socket?.disconnect();
@@ -843,6 +847,16 @@ class ChatStore {
     }
     const saved = await api.sendFile(conversationId, asset, replyTo?.id, trimmed || undefined, onProgress, undefined, waveform, seconds ? seconds * 1000 : undefined, signal);
     // Socket delivery and the HTTP response can race; receiveMessage de-duplicates by id.
+    this.receiveMessage(saved);
+    return saved;
+  }
+
+  /** Sends one of my GIFs; a secret chat gets it encrypted on this device, like any other file. */
+  async sendGif(conversationId: string, gif: Gif, replyTo?: Message | null) {
+    if (this.state.conversations.find((c) => c.id === conversationId)?.secret) {
+      return this.sendFile(conversationId, await downloadAsset(gif.url, 'animation.gif', 'image/gif'), replyTo);
+    }
+    const saved = await api.sendGif(conversationId, gif.id, replyTo?.id);
     this.receiveMessage(saved);
     return saved;
   }

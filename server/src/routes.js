@@ -4,12 +4,13 @@ import crypto from 'node:crypto';
 import { allow, icePerIdentity, loginFailsPerIp, loginFailsPerUser, messagesPerUser, previewsPerUser, publicPerIp, registerPerIp, rejectIfBlocked, roomsPerUser, SLOW_DOWN, throttle, uploadsPerUser, writesPerUser } from './ratelimit.js';
 import { checkPassword, describeAgent, endOwnSession, endSession, hashPassword, listSessions, NO_ACCOUNT_HASH, requireAuth, revokeSessions, signFileLink, signGuestToken, signToken, tokenHash, verifyFileLink, verifyGuestToken, verifySession } from './auth.js';
 import { deleteAvatar, saveAvatar } from './avatars.js';
-import { copyStoredFile, decodeFilename, deleteStoredFile, receiveFile, safeMimeType, storedFilePath } from './files.js';
+import { copyStoredFile, decodeFilename, deleteStoredFile, receiveFile, receiveGif, safeMimeType, storedFilePath } from './files.js';
 import { getSettings, MAIN_REPO_URL, updateSettings } from './settings.js';
 import { serverUsage } from './usage.js';
 import { installedVersion, releaseNotes, releaseNotesFa } from './version.js';
 import { serverUpdateInfo, startSelfUpdate } from './releases.js';
 import { databaseAnswers, isUuid } from './db.js';
+import { addGif, addGifFrom, getGif, gifName, GIFS_MAX_BYTES, listGifs, removeGif } from './gifs.js';
 import * as repo from './repo.js';
 import * as push from './push.js';
 import { addScheduled, cleanSendAt, listScheduled, moveScheduled, removeScheduled, sendScheduled } from './scheduled.js';
@@ -982,6 +983,60 @@ export function createRouter(realtime) {
       res.status(201).json(message);
     } catch (error) {
       await cleanupUploaded();
+      throw error;
+    }
+  });
+
+  // ---------- my GIFs ----------
+
+  const sendGifs = async (req, res, result) => {
+    if (result.error) return res.status(400).json({ error: result.error });
+    const list = await listGifs(req.userId);
+    realtime.notifyGifs(req.userId);
+    res.status(201).json(list);
+  };
+  r.get('/me/gifs', async (req, res) => res.json(await listGifs(req.userId)));
+  r.post('/me/gifs', throttle(uploadsPerUser), receiveGif(GIFS_MAX_BYTES), async (req, res) => {
+    if (!req.file) return res.status(400).json({ error: 'Choose a file to upload' });
+    await sendGifs(req, res, await addGif(req.userId, req.file.filename));
+  });
+  // "Add to GIFs" on a GIF someone sent.
+  r.post('/messages/:messageId/gif', throttle(uploadsPerUser), async (req, res) => {
+    const src = await visibleMessage(req, res);
+    if (!src) return;
+    if (src.kind !== 'file' || !repo.fileLive(src)) return res.status(410).json({ error: 'File expired' });
+    await sendGifs(req, res, await addGifFrom(req.userId, src.attachment_path, src.attachment_size));
+  });
+  r.delete('/me/gifs/:gifId', async (req, res) => {
+    if (!(await removeGif(req.userId, req.params.gifId))) return res.status(404).json({ error: 'File not found' });
+    realtime.notifyGifs(req.userId);
+    res.json(await listGifs(req.userId));
+  });
+  r.get('/me/gifs/:gifId/file', async (req, res) => {
+    const gif = await getGif(req.userId, req.params.gifId);
+    await sendAttachment(res, gif && { attachment_path: gif.path, attachment_mime: 'image/gif', attachment_name: gifName(gif), attachment_expires_at: null });
+  });
+  // Sends one of mine. Secret chats don't come here: their device encrypts the file and uploads it as usual.
+  r.post('/conversations/:id/gif', member, throttle(messagesPerUser), throttle(uploadsPerUser), async (req, res) => {
+    if ((await repo.getConversationRow(req.params.id))?.secret) return res.status(400).json({ error: 'Files in secret chats must be encrypted first' });
+    if (await postingBlocked(req.params.id, req.userId)) return res.status(403).json({ error: CHANNEL_READ_ONLY });
+    if (await repo.directBlocked(req.params.id, req.userId)) return res.status(403).json({ error: await blockedError(req.params.id, req.userId) });
+    const gif = await getGif(req.userId, req.body?.gifId);
+    const copy = gif && (await copyStoredFile(gif.path));
+    if (!copy) return res.status(404).json({ error: 'File not found' });
+    const retention = getSettings().fileRetentionDays;
+    const name = gifName(gif);
+    try {
+      const message = await repo.addMessage(req.params.id, req.userId, {
+        kind: 'file',
+        body: name,
+        replyToId: req.body?.replyToId,
+        attachment: { name, mimeType: 'image/gif', size: Number(gif.size), path: copy, expiresAt: retention > 0 ? Date.now() + retention * 86_400_000 : null },
+      });
+      await realtime.notifyMessage(message);
+      res.status(201).json(message);
+    } catch (error) {
+      await deleteStoredFile(copy);
       throw error;
     }
   });

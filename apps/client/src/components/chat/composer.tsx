@@ -23,6 +23,7 @@ import { SECRET_FILE_MAX_MB } from '@/lib/sealed-files';
 import { setDraft, useDraft } from '@/lib/drafts';
 import { getStaged, setStaged, setStagedUpload, useStaged, useStagedUpload } from '@/lib/staged-files';
 import { api } from '@/lib/api';
+import type { Gif } from '@/lib/gifs';
 import { loadScheduled, useScheduled } from '@/lib/scheduled';
 import { useSecretStatus } from '@/lib/e2e';
 import { toggleMarker } from '@/lib/rich-text';
@@ -650,6 +651,13 @@ export function Composer({
     if (desktop) inputRef.current?.focus();
   };
 
+  const sendGif = (gif: Gif) => {
+    setEmojiOpen(false);
+    setUploadError('');
+    onClearReply();
+    chatStore.sendGif(conversation.id, gif, replyTo).catch((e) => setUploadError(e instanceof Error ? e.message : t('Something went wrong')));
+  };
+
   /** Phones: the emoji panel replaces the keyboard (never both); desktop: a floating panel. */
   const toggleEmoji = () => {
     if (emojiOpen) {
@@ -1168,7 +1176,7 @@ export function Composer({
         // Floats over the messages instead of pushing them up. A fixed width: sized by its content, the
         // panel widened over several frames as the grid drew in, so the emoji seemed to grow (user report).
         <View {...appear} style={{ position: 'absolute', bottom: '100%', start: 24, zIndex: 20, marginBottom: 8, width: 380, maxWidth: '90%' }}>
-          <EmojiPicker onPick={insertEmoji} onClose={() => setEmojiOpen(false)} maxHeight={300} />
+          <EmojiPicker onPick={insertEmoji} onClose={() => setEmojiOpen(false)} maxHeight={300} onGif={editing ? undefined : sendGif} />
         </View>
       )}
       {link && (
@@ -1555,7 +1563,7 @@ export function Composer({
       {emojiOpen && !desktop && (
         // Sits where the keyboard was.
         <View {...appear}>
-          <EmojiPicker onPick={insertEmoji} onClose={() => setEmojiOpen(false)} maxHeight={windowHeight < 500 ? 200 : 280} style={{ maxWidth: '100%' }} />
+          <EmojiPicker onPick={insertEmoji} onClose={() => setEmojiOpen(false)} maxHeight={windowHeight < 500 ? 200 : 280} style={{ maxWidth: '100%' }} onGif={editing ? undefined : sendGif} />
         </View>
       )}
     </View>

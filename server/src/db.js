@@ -318,6 +318,21 @@ const SCHEDULED = `
   CREATE INDEX IF NOT EXISTS scheduled_messages_conversation ON scheduled_messages (conversation_id);
 `;
 
+// Each person's own GIFs in the emoji panel; the files sit beside the uploaded ones.
+const GIFS = `
+  CREATE TABLE IF NOT EXISTS gifs (
+    id UUID PRIMARY KEY,
+    user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    size BIGINT NOT NULL,
+    width INTEGER NOT NULL,
+    height INTEGER NOT NULL,
+    hash TEXT NOT NULL,
+    created_at BIGINT NOT NULL,
+    UNIQUE (user_id, hash)
+  );
+`;
+
 const MIGRATIONS = [
   { version: 1, name: 'base schema', sql: BASE_SCHEMA },
   { version: 2, name: 'data cleanups', sql: BACKFILLS },
@@ -326,6 +341,7 @@ const MIGRATIONS = [
   { version: 5, name: 'replies to deleted messages', sql: REPLIES_OUTLIVE },
   { version: 6, name: 'drafts', sql: DRAFTS },
   { version: 7, name: 'scheduled messages', sql: SCHEDULED },
+  { version: 8, name: 'gifs', sql: GIFS },
 ];
 
 export async function migrate() {

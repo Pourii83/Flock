@@ -1,3 +1,4 @@
+import type { DocumentPickerAsset } from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import { Platform } from 'react-native';
@@ -13,6 +14,16 @@ const safeName = (name: string) => name.replace(/[^a-zA-Z0-9._-]+/g, '-').slice(
 const isLocal = (url: string) => /^(blob:|file:|data:|content:)/.test(url);
 
 export const attachmentSource = (url: string) => (isLocal(url) ? { uri: url } : { uri: absoluteUrl(url), headers: getAuthHeaders() });
+
+/** A file on the server as one picked on this device (a secret chat encrypts and uploads it itself). */
+export async function downloadAsset(url: string, name: string, mimeType: string): Promise<DocumentPickerAsset> {
+  if (Platform.OS === 'web') {
+    const file = new window.File([await attachmentBlob(url)], name, { type: mimeType });
+    return { uri: '', name, size: file.size, mimeType, lastModified: Date.now(), file } as DocumentPickerAsset;
+  }
+  const saved = await File.downloadFileAsync(absoluteUrl(url), new File(Paths.cache, `${Date.now()}-${safeName(name)}`), { headers: getAuthHeaders(), idempotent: true });
+  return { uri: saved.uri, name, size: saved.size ?? undefined, mimeType, lastModified: Date.now() } as DocumentPickerAsset;
+}
 
 /** Downloads through the authenticated endpoint, then opens the platform share/save sheet. */
 export async function openAttachment(url: string, name: string, mimeType: string) {

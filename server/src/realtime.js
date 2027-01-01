@@ -662,6 +662,10 @@ export function createRealtime(httpServer, corsOrigin) {
     notifyScheduled(userId, conversationId) {
       io.to(userRoom(userId)).emit('scheduled', { conversationId });
     },
+    /** My GIFs changed: my other devices read them again. */
+    notifyGifs(userId) {
+      io.to(userRoom(userId)).emit('gifs');
+    },
     async notifyConversation(conversationId) {
       const ids = await repo.memberIds(conversationId);
       // A few at a time: each view takes several queries, and a big group must not fill the

@@ -2,6 +2,7 @@ import type { DocumentPickerAsset } from 'expo-document-picker';
 
 import { getApiUrl } from './config';
 import type { ServerDraft } from './drafts';
+import type { GifList } from './gifs';
 import type { ScheduledMessage } from './scheduled';
 import type { ActiveCall, CallLog, Conversation, Message, PublicRoom, Reaction, Room, User } from './types';
 import { t } from '@/lib/i18n';
@@ -153,6 +154,18 @@ async function uploadFiles(
   if (replyToId) form.append('replyToId', replyToId);
   if (caption?.trim()) form.append('caption', caption.trim());
   return postUploadForm(conversationId, form, onProgress, signal);
+}
+
+async function uploadGif(asset: DocumentPickerAsset): Promise<GifList> {
+  const form = new FormData();
+  form.append('file', asset.file ?? ({ uri: asset.uri, name: asset.name, type: 'image/gif' } as any));
+  let res: Response;
+  try {
+    res = await fetch(`${getApiUrl()}/api/me/gifs`, { method: 'POST', headers: getAuthHeaders(), body: form });
+  } catch {
+    throw new ApiError(t("Can't reach the Flock server. Check your connection."), 0);
+  }
+  return readResponse<GifList>(res);
 }
 
 type AuthResponse = { token: string; user: User };
@@ -362,6 +375,11 @@ export const api = {
   pushUnsubscribe: (endpoint: string) => request<{ ok: true }>('DELETE', '/push/subscribe', { endpoint }),
   marks: () => request<Record<string, number>>('GET', '/me/marks'),
   drafts: () => request<ServerDraft[]>('GET', '/me/drafts'),
+  gifs: () => request<GifList>('GET', '/me/gifs'),
+  addGif: uploadGif,
+  addGifFromMessage: (messageId: string) => request<GifList>('POST', `/messages/${messageId}/gif`),
+  removeGif: (id: string) => request<GifList>('DELETE', `/me/gifs/${id}`),
+  sendGif: (conversationId: string, gifId: string, replyToId?: string) => request<Message>('POST', `/conversations/${conversationId}/gif`, { gifId, replyToId }),
   scheduled: (id: string) => request<ScheduledMessage[]>('GET', `/conversations/${id}/scheduled`),
   schedule: (id: string, message: { body: string; sendAt: number; replyToId?: string; replyQuote?: string }) => request<ScheduledMessage>('POST', `/conversations/${id}/scheduled`, message),
   moveScheduled: (scheduledId: string, sendAt: number) => request<ScheduledMessage>('PATCH', `/scheduled/${scheduledId}`, { sendAt }),
