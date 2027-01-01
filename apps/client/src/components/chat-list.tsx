@@ -1323,7 +1323,7 @@ export function ChatList({
       {desktop ? desktopTop : !floatingChips ? chips : null}
 
       {/* New version box: takes the place the sidebar search used to occupy. */}
-      <UpdateBanner />
+      <UpdateBanner style={floatingChips || bare ? { marginTop: 10 } : undefined} />
 
       {!desktop && searchOpen && (
         <SearchBar

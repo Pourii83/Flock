@@ -29,8 +29,10 @@ const MAX_RECENT = 24;
 const COLUMNS = 8;
 const MAX_CELL = 46;
 const HEADER_H = 32;
+/** The top row: the search box, or the GIF tab's name, with the close button. */
+const SEARCH_H = 38;
 /** The search box, the category tabs and the gaps under them: what the GIF tab fills instead. */
-const ABOVE_GRID = 38 + 8 + 34 + 8;
+const ABOVE_GRID = SEARCH_H + 8 + 34 + 8;
 
 /** The tab last used, kept for the session like Telegram's. */
 export type PickerTab = 'emoji' | 'gif';
@@ -230,6 +232,25 @@ export function EmojiPicker({
     requestAnimationFrame(() => listRef.current?.scrollToOffset({ offset: to, animated: true }));
   };
 
+  const closeButton = onClose ? (
+    <Tooltip label={t('Close')}>
+      <Pressable
+        onPress={onClose}
+        accessibilityRole="button"
+        accessibilityLabel={t('Close')}
+        style={({ hovered, pressed }: any) => ({
+          width: 32,
+          height: 32,
+          borderRadius: 16,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: hoverFill({ pressed, hovered }),
+        })}>
+        <Icon name="x" size={16} color={colors.textMuted} />
+      </Pressable>
+    </Tooltip>
+  ) : null;
+
   return (
     <View
       onLayout={(event) => setWidth(event.nativeEvent.layout.width)}
@@ -251,7 +272,17 @@ export function EmojiPicker({
         style,
       ]}>
       {tab === 'gif' && onGif ? (
-        <GifPanel height={maxHeight + ABOVE_GRID} width={gridWidth} onPick={onGif} />
+        <>
+          {closeButton && (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, height: SEARCH_H }}>
+              <T variant="labelLg" numberOfLines={1} style={{ flex: 1, paddingHorizontal: 4 }}>
+                {t('My GIFs')}
+              </T>
+              {closeButton}
+            </View>
+          )}
+          <GifPanel height={maxHeight + ABOVE_GRID - (closeButton ? SEARCH_H + 8 : 0)} width={gridWidth} onPick={onGif} />
+        </>
       ) : (
       <>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
@@ -261,7 +292,7 @@ export function EmojiPicker({
             flexDirection: 'row',
             alignItems: 'center',
             gap: 8,
-            height: 38,
+            height: SEARCH_H,
             backgroundColor: colors.well,
             borderRadius: nestedRadius(radius.lg, 11),
             borderWidth: 1,
@@ -288,24 +319,7 @@ export function EmojiPicker({
             </Pressable>
           )}
         </View>
-        {!!onClose && (
-          <Tooltip label={t('Close')}>
-            <Pressable
-              onPress={onClose}
-              accessibilityRole="button"
-              accessibilityLabel={t('Close')}
-              style={({ hovered, pressed }: any) => ({
-                width: 32,
-                height: 32,
-                borderRadius: 16,
-                alignItems: 'center',
-                justifyContent: 'center',
-                backgroundColor: hoverFill({ pressed, hovered }),
-              })}>
-              <Icon name="x" size={16} color={colors.textMuted} />
-            </Pressable>
-          </Tooltip>
-        )}
+        {closeButton}
       </View>
       {data && !query && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 4 }} style={{ maxHeight: 36 }}>

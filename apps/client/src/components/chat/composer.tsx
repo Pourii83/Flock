@@ -660,6 +660,9 @@ export function Composer({
     chatStore.sendGif(conversation.id, gif, replyTo).catch((e) => setUploadError(e instanceof Error ? e.message : t('Something went wrong')));
   };
 
+  // The button shows what it opens: the tab used last, also while the panel is closed (Flock Issues).
+  const panelIcon: IconName = emojiTab === 'gif' && !editing ? 'gif' : 'smile';
+
   /** Phones: the emoji panel replaces the keyboard (never both); desktop: a floating panel. */
   const toggleEmoji = () => {
     if (emojiOpen) {
@@ -1253,14 +1256,14 @@ export function Composer({
                 </Tooltip>
               )}
               <Tooltip label={t('Emoji')} style={{ alignSelf: 'center' }}>
-                <IconButton name={emojiOpen && emojiTab === 'gif' && !editing ? 'gif' : 'smile'} label={t('Emoji')} onPress={toggleEmoji} size={44} rounded={controlRadius(COMPOSER_INNER_RADIUS)} color={emojiOpen ? colors.amberText : colors.textMuted} />
+                <IconButton name={panelIcon} label={t('Emoji')} onPress={toggleEmoji} size={44} rounded={controlRadius(COMPOSER_INNER_RADIUS)} color={emojiOpen ? colors.amberText : colors.textMuted} />
               </Tooltip>
               {scheduledButton(44)}
             </View>
           )}
           {!desktop && !voice.recording && !voiceClip && (
             <View style={lineBox}>
-              <IconButton name={emojiOpen ? 'type' : 'smile'} label={emojiOpen ? t('Keyboard') : t('Emoji')} onPress={toggleEmoji} size={42} rounded={controlRadius(COMPOSER_INNER_RADIUS)} color={emojiOpen ? colors.amberText : colors.textMuted} iconSize={22} />
+              <IconButton name={emojiOpen ? 'type' : panelIcon} label={emojiOpen ? t('Keyboard') : t('Emoji')} onPress={toggleEmoji} size={42} rounded={controlRadius(COMPOSER_INNER_RADIUS)} color={emojiOpen ? colors.amberText : colors.textMuted} iconSize={22} />
             </View>
           )}
           {voice.recording && (

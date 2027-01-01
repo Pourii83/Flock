@@ -1086,6 +1086,7 @@ export const fa: Record<string, string> = {
   'Draft:': 'پیش‌نویس:',
   GIF: 'گیف',
   'Emoji or GIF': 'ایموجی یا گیف',
+  'My GIFs': 'گیف‌های من',
   'Add GIF': 'افزودن گیف',
   'Send GIF': 'ارسال گیف',
   'Add to GIFs': 'افزودن به گیف‌ها',

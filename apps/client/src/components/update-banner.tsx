@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Linking, Modal, Platform, ScrollView, View } from 'react-native';
+import { Linking, Modal, Platform, ScrollView, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Pressable } from '@/components/pressable';
 
 import { getAppName, getRepoUrl } from '@/lib/brand';
@@ -24,7 +24,7 @@ import { Icon, T } from './ui';
  * on phones). Web reloads into the new bundle; installed apps open the repository's release page.
  * Hidden when there is nothing newer, and on native when repository links are hidden.
  */
-export function UpdateBanner() {
+export function UpdateBanner({ style }: { style?: StyleProp<ViewStyle> }) {
   const { version } = useUpdateInfo();
   const web = Platform.OS === 'web';
   const repo = getRepoUrl();
@@ -54,7 +54,7 @@ export function UpdateBanner() {
 
   return (
     <View
-      style={{
+      style={[{
         flexDirection: 'row',
         alignItems: 'center',
         gap: 12,
@@ -63,7 +63,7 @@ export function UpdateBanner() {
         borderWidth: 1,
         borderColor: colors.surfaceHigh,
         backgroundColor: colors.surface,
-      }}>
+      }, style]}>
       <View
         style={{
           width: 38,
