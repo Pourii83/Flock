@@ -136,6 +136,7 @@ function normalizeMedia(raw: any, now?: number): CallMedia | null {
   return {
     id: String(raw.id ?? ''),
     url: raw.url,
+    page: typeof raw.page === 'string' && /^https?:/i.test(raw.page) ? raw.page : undefined,
     kind: MEDIA_KINDS.includes(raw.kind) ? raw.kind : 'link',
     title: typeof raw.title === 'string' ? raw.title : '',
     sharedBy: String(raw.sharedBy ?? ''),
@@ -1807,7 +1808,7 @@ export function CallProvider({ children }: { children: ReactNode }) {
       if (!callId || !socket) return null;
       // An older server never answers: give up after a while instead of leaving the button spinning.
       const res = await new Promise<any>((resolve) =>
-        socket.timeout(8000).emit('call:media:share', { callId, url, kind, title }, (err: unknown, answer: any) => resolve(err ? null : answer)),
+        socket.timeout(10_000).emit('call:media:share', { callId, url, kind, title }, (err: unknown, answer: any) => resolve(err ? null : answer)),
       );
       if (!res?.ok) {
         throw new Error(
@@ -1815,7 +1816,9 @@ export function CallProvider({ children }: { children: ReactNode }) {
             ? t('Enter a valid link that starts with http:// or https://')
             : res?.error === 'someone else is sharing'
               ? t('Someone else is already sharing a link in this call')
-              : t('Could not share this link'),
+              : res?.error === 'aparat unavailable'
+                ? t('This Aparat video can’t be played here')
+                : t('Could not share this link'),
         );
       }
       if (callRef.current.callId !== callId) return null;

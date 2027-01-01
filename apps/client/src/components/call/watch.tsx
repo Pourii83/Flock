@@ -318,8 +318,9 @@ function MediaBody({
   };
 
   const openExternally = () => {
-    if (isWeb) window.open(media.url, '_blank', 'noopener,noreferrer');
-    else Linking.openURL(media.url).catch(() => {});
+    const page = media.page ?? media.url;
+    if (isWeb) window.open(page, '_blank', 'noopener,noreferrer');
+    else Linking.openURL(page).catch(() => {});
   };
 
   const tapToPlay = () => {
@@ -348,7 +349,7 @@ function MediaBody({
       <View style={{ gap: 10, paddingHorizontal: 14, paddingVertical: 14, alignItems: 'center' }}>
         <Icon name={kindIcon(media.kind)} size={28} color={colors.amberText} />
         <T variant="bodySm" color={colors.textMuted} style={{ textAlign: 'center' }} numberOfLines={3}>
-          {media.url}
+          {media.page ?? media.url}
         </T>
         {failed && (
           <T variant="bodySm" color={colors.danger} style={{ textAlign: 'center' }}>
@@ -829,7 +830,7 @@ export function WatchSharePanel({ onClose }: { onClose: () => void }) {
     <PanelShell title={t('Watch together')} onClose={onClose}>
       <View style={{ gap: 10 }}>
         <T variant="bodySm" color={colors.textMuted}>
-          {t('Share a YouTube, video or audio link. Everyone in the call plays it in sync, and you decide what they can control.')}
+          {t('Share a YouTube, Aparat, video or audio link. Everyone in the call plays it in sync, and you decide what they can control.')}
         </T>
         <TextInput
           value={url}
@@ -907,7 +908,7 @@ export function WatchSharePanel({ onClose }: { onClose: () => void }) {
           </View>
         )}
         <T variant="bodySm" color={colors.textMuted}>
-          {t('Use a YouTube link or a direct link to a video or audio file (MP4, MP3).')}
+          {t('Use a YouTube or Aparat link, or a direct link to a video or audio file (MP4, MP3).')}
         </T>
       </View>
     </PanelShell>

@@ -1,3 +1,4 @@
+import { aparatFile, aparatId } from './aparat.js';
 import { Server } from 'socket.io';
 import { sessionLeft, tokenHash, verifyGuestToken, verifySession } from './auth.js';
 import { allow, callsPerUser, SLOW_DOWN } from './ratelimit.js';
@@ -458,12 +459,20 @@ export function createRealtime(httpServer, corsOrigin) {
         if (!/^https?:\/\//i.test(link)) throw new Error('invalid link');
         // Only the sharer ends or replaces a link; otherwise anyone could get around their permissions.
         if (c.media && c.media.sharedBy !== me) throw new Error('someone else is sharing');
+        // An Aparat page is not a media file: everyone gets its video file instead, and the page to open by hand.
+        const aparat = aparatId(link);
+        const file = aparat && (await aparatFile(aparat).catch((error) => void console.warn('[flock] aparat:', error?.message ?? error)));
+        if (aparat && !file) throw new Error('aparat unavailable');
         const meUser = c.people?.get(me) ?? (guest ? repo.guestUser(me, guest.name) : repo.publicUser(await repo.getUserRow(me)));
+        // Asking took a moment: I may have left, or someone else shared meanwhile.
+        if (live.get(callId) !== c || c.participants.get(me) !== socket.id) throw new Error('not in this call');
+        if (c.media && c.media.sharedBy !== me) throw new Error('someone else is sharing');
         c.media = {
           id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,
-          url: link,
-          kind: MEDIA_KINDS.includes(kind) ? kind : 'link',
-          title: typeof title === 'string' ? title.trim().slice(0, 200) : '',
+          url: file ? file.url : link,
+          ...(file ? { page: link } : {}),
+          kind: file ? 'video' : MEDIA_KINDS.includes(kind) ? kind : 'link',
+          title: (typeof title === 'string' ? title.trim().slice(0, 200) : '') || file?.title || '',
           sharedBy: me,
           sharedByName: meUser?.displayName ?? '',
           playing: false,

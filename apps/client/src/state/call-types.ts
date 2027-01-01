@@ -42,6 +42,8 @@ export type CallMediaKind = 'youtube' | 'video' | 'audio' | 'link';
 export type CallMedia = {
   id: string;
   url: string;
+  /** The page it came from, when `url` is the file behind it (Aparat). */
+  page?: string;
   kind: CallMediaKind;
   title: string;
   sharedBy: string;
