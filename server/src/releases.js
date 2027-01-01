@@ -19,6 +19,24 @@ const repoSlug = () => {
   return REPO_RE.test(fromEnv) ? fromEnv : DEFAULT_REPO;
 };
 const CACHE_MS = 10 * 60 * 1000;
+/** After a failed check GitHub is left alone for a while: without internet every try takes seconds. */
+const RETRY_MS = 2 * 60 * 1000;
+let failedAt = 0;
+/** The owner's GitHub mirror (`flockctl mirrors`, a root-owned file), or null. */
+async function githubMirror() {
+  const text = await fs.readFile('/etc/flock/mirrors.conf', 'utf8').catch(() => '');
+  return /^GITHUB_MIRROR=(https?:\/\/\S+)$/m.exec(text)?.[1].replace(/\/$/, '') ?? null;
+}
+
+async function askLatest(url) {
+  const res = await fetch(url, {
+    headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'flock-server' },
+    signal: AbortSignal.timeout(6000),
+  });
+  if (!res.ok) throw new Error(String(res.status));
+  return res.json();
+}
+
 // Must match PathExists= in deploy/flock-self-update.path (StateDirectory=flock → /var/lib/flock).
 const REQUEST_FILE = path.join(process.env.FLOCK_STATE_DIR || '/var/lib/flock', 'self-update-request');
 const SELF_UPDATE_OFF = 'Self-update is off. Turn it on with SELF_UPDATE_ENABLED=1 in the server configuration.';
@@ -54,13 +72,14 @@ export function isNewerRelease(candidate, base) {
 export async function latestRelease(force = false) {
   const repo = repoSlug();
   if (!force && cache.release && Date.now() - cache.at < CACHE_MS) return cache.release;
+  if (!force && Date.now() - failedAt < RETRY_MS) return cache.release;
+  const url = `https://api.github.com/repos/${repo}/releases/latest`;
   try {
-    const res = await fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'flock-server' },
-      signal: AbortSignal.timeout(10000),
+    const data = await askLatest(url).catch(async (err) => {
+      const mirror = await githubMirror();
+      if (!mirror) throw err;
+      return askLatest(`${mirror}/${url}`);
     });
-    if (!res.ok) return cache.release;
-    const data = await res.json();
     const release = {
       tag: String(data.tag_name ?? ''),
       name: String(data.name ?? data.tag_name ?? ''),
@@ -71,6 +90,7 @@ export async function latestRelease(force = false) {
     cache = { at: Date.now(), release };
     return release;
   } catch {
+    failedAt = Date.now();
     return cache.release;
   }
 }

@@ -49,6 +49,25 @@ The package contains everything except PostgreSQL. On a server with **no interne
 - install PostgreSQL first from your OS installation media or a local mirror (`apt install postgresql` / `dnf install postgresql-server`), then run the installer; it will create the database for you; or
 - point Flock at an existing PostgreSQL server: `sudo ./flock-server/install.sh --db-url postgres://user:pass@host:5432/flock`
 
+### Installing inside Iran, or wherever the internet is limited
+
+Flock itself needs nothing from the internet while it runs: the app, its fonts, the moving emojis and the noise filter all come from your own server. Installing needs two things: the Flock package, and a few system packages (PostgreSQL, and Nginx, certbot or coturn if you choose them).
+
+```bash
+# The package from this folder, system packages from a mirror inside Iran (arvan or runflare)
+sudo ./flock-server/install.sh --apt-mirror arvan
+
+# The package from a link on any server you trust; the .sha256 beside it is checked when there is one
+sudo bash install.sh --package https://files.example.com/flock-server-linux-x64.tar.gz --apt-mirror arvan
+```
+
+- A first install asks for the mirror too. Change it later with `sudo flockctl mirrors`.
+- On RHEL/Rocky/Alma, set the mirror in `/etc/yum.repos.d` yourself before installing.
+- **Calls:** install the TURN relay (`--turn`). It also answers STUN, so no outside STUN server is asked. Without a relay the default is Google's; `STUN_URLS=none` in `flock.env` turns that off.
+- **HTTPS:** `--domain` asks Let's Encrypt for a certificate, which needs the international internet when it is issued and renewed. Without it, use a certificate you already have with [your own Nginx](#server-that-already-runs-nginx).
+- **Docker:** set `DOCKER_MIRROR` and `NPM_REGISTRY` in `.env` (examples in `.env.example`).
+- These stay optional and need the internet: YouTube and Aparat in Watch together, link previews, notifications through Google or the browser (the Android app's direct connection doesn't), and the check for new releases.
+
 ## Option 3: manual install (step by step)
 
 ```bash

@@ -2,7 +2,7 @@ name: flock
 
 services:
   db:
-    image: postgres:17-alpine
+    image: ${DOCKER_MIRROR:-docker.io/library}/postgres:17-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-flock}
@@ -17,7 +17,11 @@ services:
       retries: 10
 
   server:
-    build: ./server
+    build:
+      context: ./server
+      args:
+        DOCKER_MIRROR: ${DOCKER_MIRROR:-docker.io/library}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
     restart: unless-stopped
     depends_on:
       db:
@@ -37,6 +41,9 @@ services:
       FCM_SERVICE_ACCOUNT_FILE: ${FCM_SERVICE_ACCOUNT_FILE:-}
       TURN_URLS: ${TURN_URLS:-}
       TURN_SECRET: ${TURN_SECRET:-}
+      TURN_EXTRA_URLS: ${TURN_EXTRA_URLS:-}
+      TURN_RELAY_ONLY: ${TURN_RELAY_ONLY:-}
+      STUN_URLS: ${STUN_URLS:-}
     volumes:
       - uploads:/app/data/uploads
     # Bound to the host's loopback by default: the web container (port ${WEB_PORT}) already proxies
@@ -46,7 +53,11 @@ services:
       - "${SERVER_BIND:-127.0.0.1}:${SERVER_PORT:-4000}:4000"
 
   web:
-    build: ./apps/client
+    build:
+      context: ./apps/client
+      args:
+        DOCKER_MIRROR: ${DOCKER_MIRROR:-docker.io/library}
+        NPM_REGISTRY: ${NPM_REGISTRY:-https://registry.npmjs.org/}
     restart: unless-stopped
     depends_on:
       server:
@@ -58,7 +69,7 @@ services:
   #   set DOMAIN in .env, then: docker compose --profile https up -d
   # Browsers allow camera and microphone (calls) only over HTTPS.
   caddy:
-    image: caddy:2-alpine
+    image: ${DOCKER_MIRROR:-docker.io/library}/caddy:2-alpine
     profiles: [https]
     restart: unless-stopped
     depends_on:

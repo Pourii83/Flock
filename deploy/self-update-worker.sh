@@ -7,6 +7,7 @@
 #
 # Trust: the repository is never taken from the request. It comes from the root-owned server
 # configuration (/etc/flock/flock.env, FLOCK_REPO) or the main repository, and the requested tag
+# (reached through the GitHub mirror of /etc/flock/mirrors.conf when the owner set one: flockctl mirrors)
 # must be the latest GitHub release of that repository. Self-update must also be switched on there
 # with SELF_UPDATE_ENABLED=1. The package's sha256 sidecar is checked before anything is installed.
 # Keeps /etc/flock/flock.env and the database.
@@ -41,10 +42,17 @@ fi
 REPO="$(env_value FLOCK_REPO)"
 [[ "$REPO" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || REPO=Pourii83/Flock
 
+# The owner's GitHub mirror (root-owned file, a prefix for github.com links), used after a direct try.
+MIRROR="$(grep -E '^GITHUB_MIRROR=https?://' /etc/flock/mirrors.conf 2>/dev/null | tail -1 | cut -d= -f2- || true)"
+get() { # get URL [curl options]
+  local url="$1"; shift
+  curl -fsSL --retry 2 --connect-timeout 15 "$@" "$url" && return 0
+  [ -n "$MIRROR" ] && curl -fsSL --retry 2 --connect-timeout 15 "$@" "${MIRROR%/}/$url"
+}
+
 # The tag must be the latest release of that repository, so a stale or made-up request can't
 # install anything else.
-LATEST_JSON="$(curl -fsSL --retry 2 --connect-timeout 15 -H 'Accept: application/vnd.github+json' \
-  "https://api.github.com/repos/$REPO/releases/latest" || true)"
+LATEST_JSON="$(get "https://api.github.com/repos/$REPO/releases/latest" -H 'Accept: application/vnd.github+json' || true)"
 LATEST_TAG="$(printf '%s' "$LATEST_JSON" | grep -m1 -oE '"tag_name"[[:space:]]*:[[:space:]]*"[^"]+"' | sed -E 's/.*"([^"]+)"$/\1/' || true)"
 if [ -z "$LATEST_TAG" ] || [ "$LATEST_TAG" != "$TAG" ]; then
   echo "Release $TAG is not the latest release of $REPO (latest: ${LATEST_TAG:-unknown}); refusing to install"
@@ -64,14 +72,14 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 for attempt in 1 2 3; do
-  if curl -fsSL --retry 2 --connect-timeout 15 "$BASE/$ASSET" -o "$TMP/$ASSET"; then break; fi
+  if get "$BASE/$ASSET" -o "$TMP/$ASSET"; then break; fi
   echo "[$(date -Is)] download attempt $attempt failed"
   sleep 5
 done
 [ -s "$TMP/$ASSET" ] || { echo "download failed"; exit 1; }
 
 # The release must publish a sha256 sidecar; without a verified checksum nothing is installed.
-curl -fsSL --retry 2 --connect-timeout 15 "$BASE/$ASSET.sha256" -o "$TMP/$ASSET.sha256" \
+get "$BASE/$ASSET.sha256" -o "$TMP/$ASSET.sha256" \
   || { echo "no sha256 sidecar for $TAG: refusing to install"; exit 1; }
 (cd "$TMP" && sha256sum -c "$ASSET.sha256") || { echo "checksum mismatch: refusing to install"; exit 1; }
 

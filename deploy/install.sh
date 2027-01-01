@@ -13,7 +13,7 @@
 #   sudo flockctl install | update | status | restart | logs | admin | mirrors | uninstall
 #
 # Options:
-#   --package FILE    install from a local package (offline)
+#   --package FILE    install from a local package (offline), or from a link to one (any server you trust)
 #   --version TAG     release tag to download (default: latest)
 #   --port N          HTTP port (default 4000; only used on first install)
 #   --db-url URL      use an existing PostgreSQL database instead of a local one
@@ -27,7 +27,8 @@
 #   --admin NAME      admin account to create (default: admin; asked when interactive)
 #   --no-admin        don't create an admin account
 #   --github-mirror URL  prefix for github.com downloads (proxy style); empty = default
-#   --apt-mirror URL  Ubuntu/Debian package mirror; empty = default (original sources restored)
+#   --apt-mirror URL  Ubuntu/Debian package mirror; empty = default (original sources restored).
+#                     Inside Iran: --apt-mirror arvan or --apt-mirror runflare
 #   --reset-mirrors   put both mirrors back to the defaults
 #   --purge           with uninstall: also delete the database, uploaded files and settings
 #   --yes             don't ask questions; use the options and defaults
@@ -70,8 +71,11 @@ GITHUB_MIRROR="$(grep -E '^GITHUB_MIRROR=' "$MIRRORS_FILE" 2>/dev/null | cut -d=
 APT_MIRROR="$(grep -E '^APT_MIRROR=' "$MIRRORS_FILE" 2>/dev/null | cut -d= -f2- || true)"
 PURGE=0
 VERSION_PASSED=0
-MIRROR_ACTION=""
-MIRROR_VALUE=""
+RESET_MIRRORS=0
+GITHUB_MIRROR_SET=0  # given on the command line (may be empty = default)
+GITHUB_MIRROR_ARG=""
+APT_MIRROR_SET=0
+APT_MIRROR_ARG=""
 CMD=""
 case "${1:-}" in
   install|update|upgrade|status|restart|logs|admin|mirrors|uninstall|menu) CMD="${1/upgrade/update}"; shift ;;
@@ -98,9 +102,9 @@ while [ $# -gt 0 ]; do
     --retention-days) RETENTION="$2"; shift 2 ;;
     --admin) ADMIN_USER="$2"; shift 2 ;;
     --no-admin) NO_ADMIN=1; PASSED+="admin "; shift ;;
-    --github-mirror) MIRROR_ACTION=github; MIRROR_VALUE="${2:-}"; shift 2 ;;
-    --apt-mirror) MIRROR_ACTION=apt; MIRROR_VALUE="${2:-}"; shift 2 ;;
-    --reset-mirrors) MIRROR_ACTION=reset; shift ;;
+    --github-mirror) GITHUB_MIRROR_SET=1; GITHUB_MIRROR_ARG="${2:-}"; shift 2 ;;
+    --apt-mirror) APT_MIRROR_SET=1; APT_MIRROR_ARG="${2:-}"; shift 2 ;;
+    --reset-mirrors) RESET_MIRRORS=1; shift ;;
     --purge) PURGE=1; shift ;;
     --yes|-y) ASSUME_YES=1; shift ;;
     -h|--help) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]:-$0}" | sed '$d'; exit 0 ;;
@@ -157,6 +161,28 @@ ask_yn() { # ask_yn VAR "question" y|n  → VAR=1/0
   done
 }
 
+
+# A clean screen with the name on top, for the menu and the questions. Only on a real terminal: the output
+# of an unattended install (--yes, a log, the admin panel's update) stays plain. Earlier lines stay in the
+# terminal's history.
+banner() {
+  [ "$TTY" = 1 ] && [ "${TERM:-dumb}" != dumb ] || return 0
+  {
+    printf '\033[H\033[2J\033[1;33m'
+    cat <<'ART'
+
+   ######## ##        #######   ######  ##    ##
+   ##       ##       ##     ## ##    ## ##   ##
+   ##       ##       ##     ## ##       ##  ##
+   ######   ##       ##     ## ##       #####
+   ##       ##       ##     ## ##       ##  ##
+   ##       ##       ##     ## ##    ## ##   ##
+   ##       ########  #######   ######  ##    ##
+
+ART
+    printf '\033[0m'
+  } >/dev/tty
+}
 
 # ---------- management: flockctl menu and commands ----------
 
@@ -270,8 +296,43 @@ apt_set_mirror() { # apt_set_mirror URL
       -e "s#https?://([a-z0-9-]+\.)?archive\.ubuntu\.com/ubuntu/?#$url/#g" \
       -e "s#https?://security\.ubuntu\.com/ubuntu/?#$url/#g" \
       -e "s#https?://ports\.ubuntu\.com/ubuntu-ports/?#$url/#g" \
-      -e "s#https?://deb\.debian\.org/debian/?([[:space:]]|\$)#$url/\1#g" "$f"
+      -e "s#https?://deb\.debian\.org/debian/?([[:space:]]|\$)#$url/\1#g" \
+      -e "s#https?://(security|deb)\.debian\.org/debian-security/?([[:space:]]|\$)#${url%/debian}/debian-security/\2#g" "$f"
   done < "$APT_BACKUP/list"
+}
+
+# Mirrors inside Iran, by name: they answer when the international internet is cut or slow.
+apt_preset() { # apt_preset arvan|runflare → the mirror's address for this system
+  local host os
+  case "$1" in
+    arvan) host=http://mirror.arvancloud.ir ;;
+    runflare) host=http://mirror-linux.runflare.com ;;
+    *) return 1 ;;
+  esac
+  os="$(. /etc/os-release 2>/dev/null && echo "${ID:-}" || true)"
+  case "$os" in
+    ubuntu) [ "$ARCH" = x64 ] || return 1 ;; # neither has the ARM packages (ubuntu-ports)
+    debian) ;;
+    *) return 1 ;;
+  esac
+  echo "$host/$os"
+}
+ask_apt_mirror() { # ask_apt_mirror VAR → a name, an address, or empty for the default
+  local pick
+  {
+    echo "  Where to download system packages (PostgreSQL, Nginx, …) from:"
+    echo "     0) the system's own sources"
+    echo "     1) ArvanCloud (Iran)"
+    echo "     2) Runflare (Iran)"
+    echo "     3) another mirror"
+  } >/dev/tty
+  ask_num pick "Package mirror" 0 0 3
+  case "$pick" in
+    0) printf -v "$1" '%s' "" ;;
+    1) printf -v "$1" arvan ;;
+    2) printf -v "$1" runflare ;;
+    3) ask "$1" "Ubuntu/Debian mirror, e.g. https://mirror.example.com/ubuntu" "" ;;
+  esac
 }
 
 valid_url() { [[ "$1" =~ ^https?://[^[:space:]\#]+$ ]]; }
@@ -291,9 +352,11 @@ set_apt_mirror() { # value may be empty (= default)
     ok "Apt sources restored to the defaults"
     return 0
   fi
-  valid_url "$1" || die "Not a URL: $1"
-  apt_set_mirror "$1"
-  APT_MIRROR="$1"
+  local url="$1"
+  case "$url" in arvan|runflare) url="$(apt_preset "$1")" || die "The $1 mirror has no packages for this system (Ubuntu on x64 and Debian only)." ;; esac
+  valid_url "$url" || die "Not a URL: $url"
+  apt_set_mirror "$url"
+  APT_MIRROR="$url"
   save_mirrors
   info "Checking the apt mirror"
   # apt-get update exits 0 even when sources fail; look at what it printed instead.
@@ -311,15 +374,19 @@ reset_mirrors() {
   ok "All mirrors are back to the defaults"
 }
 
+mirrors_given() { [ "$RESET_MIRRORS$GITHUB_MIRROR_SET$APT_MIRROR_SET" != 000 ]; }
+
 cmd_mirrors() {
   # Non-interactive: flockctl mirrors --github-mirror URL | --apt-mirror URL | --reset-mirrors (an empty URL means default)
-  if [ "$MIRROR_ACTION" = reset ]; then reset_mirrors; return 0; fi
-  if [ -n "$MIRROR_ACTION" ]; then
-    case "$MIRROR_ACTION" in github) set_github_mirror "$MIRROR_VALUE" ;; apt) set_apt_mirror "$MIRROR_VALUE" ;; esac
+  if mirrors_given; then
+    if [ "$RESET_MIRRORS" = 1 ]; then reset_mirrors; fi
+    if [ "$GITHUB_MIRROR_SET" = 1 ]; then set_github_mirror "$GITHUB_MIRROR_ARG"; fi
+    if [ "$APT_MIRROR_SET" = 1 ]; then set_apt_mirror "$APT_MIRROR_ARG"; fi
     return 0
   fi
   [ "$TTY" = 1 ] || die "Use: $CLI mirrors --github-mirror URL | --apt-mirror URL | --reset-mirrors"
   local choice url
+  banner
   while :; do
     {
       echo
@@ -336,7 +403,7 @@ cmd_mirrors() {
     case "$choice" in
       1) ask url "Prefix for github.com links, e.g. https://gh-proxy.example.com/ (empty = default)" "$GITHUB_MIRROR"
          set_github_mirror "$url" ;;
-      2) ask url "Ubuntu/Debian mirror, e.g. https://mirror.example.com/ubuntu (empty = default)" "$APT_MIRROR"
+      2) ask_apt_mirror url
          set_apt_mirror "$url" ;;
       3) reset_mirrors ;;
       0) return 0 ;;
@@ -400,9 +467,10 @@ install_cli() {
 }
 
 menu() {
-  local choice v
+  local choice v note=""
   while :; do
     v="$(installed_version)"
+    banner
     {
       echo
       printf '\033[1m  Flock server manager\033[0m  %s\n' "$([ -n "$v" ] && echo "(installed: $v)" || echo "(not installed)")"
@@ -416,12 +484,15 @@ menu() {
       echo "  7) Download mirrors"
       echo "  8) Uninstall"
       echo "  0) Exit"
+      echo
+      [ -z "$note" ] || printf '\033[1;33m  %s\033[0m\n\n' "$note"
     } >/dev/tty
+    note=""
     ask choice "Choose" 0
     case "$choice" in
-      1) if [ -n "$v" ]; then echo "  Flock $v is already installed. Choose 2 to update it." >/dev/tty; continue; fi
+      1) if [ -n "$v" ]; then note="Flock $v is already installed. Choose 2 to update it."; continue; fi
          CMD=install; return ;;
-      2) if [ -z "$v" ]; then echo "  Flock isn't installed yet. Choose 1." >/dev/tty; continue; fi
+      2) if [ -z "$v" ]; then note="Flock isn't installed yet. Choose 1."; continue; fi
          CMD=update; return ;;
       3) ( cmd_status ) || true; pause ;;
       4) ( cmd_restart ) || true; pause ;;
@@ -430,13 +501,13 @@ menu() {
       7) ( cmd_mirrors ) || true ;;
       8) cmd_uninstall; exit 0 ;;
       0) exit 0 ;;
-      *) echo "  Choose 0–8." >/dev/tty ;;
+      *) note="Choose 0–8." ;;
     esac
   done
 }
 
 # Mirrors passed as options apply to every command (and are saved for the next run).
-if [ -n "$MIRROR_ACTION" ] && [ "$CMD" != mirrors ] && [ "$CMD" != uninstall ]; then cmd_mirrors; fi
+if mirrors_given && [ "$CMD" != mirrors ] && [ "$CMD" != uninstall ]; then cmd_mirrors; fi
 
 [ -z "$CMD" ] && { if [ "$TTY" = 1 ] && [ "$ARGC" = 0 ]; then CMD=menu; else CMD=install; fi; }
 [ "$CMD" = menu ] && menu
@@ -461,10 +532,15 @@ FROM_PACKAGE=0
 
 # Every option can be answered here instead of passed; options given on the command line aren't asked.
 if [ "$FIRST_INSTALL" = 1 ] && [ "$TTY" = 1 ]; then
+  banner
   info "A few questions — press Enter to keep the value in [brackets]"
+  if [ "$APT_MIRROR_SET" = 0 ] && [ -z "$APT_MIRROR" ] && command -v apt-get >/dev/null; then ask_apt_mirror APT_MIRROR_PICK; fi
   if [ "$FROM_PACKAGE" = 0 ] && ! passed package && ! passed version; then
-    ask PACKAGE "Package file for an offline install, e.g. /root/flock-server-linux-$ARCH.tar.gz (empty = download from GitHub)" ""
-    if [ -z "$PACKAGE" ]; then ask VERSION "Release to install, e.g. v1.7.2" "$VERSION"; fi
+    ask PACKAGE "Flock package: a file (/root/flock-server-linux-$ARCH.tar.gz) or a link to one (empty = download from GitHub)" ""
+    if [ -z "$PACKAGE" ]; then
+      ask VERSION "Release to install, e.g. v1.7.2" "$VERSION"
+      if [ "$GITHUB_MIRROR_SET" = 0 ]; then ask GITHUB_MIRROR_PICK "Mirror for GitHub, a prefix for its links (empty = none)" "$GITHUB_MIRROR"; fi
+    fi
   fi
   if ! passed domain; then ask DOMAIN "Domain for HTTPS, e.g. chat.example.com (empty = no domain, use the IP)" ""; fi
   if [ -n "$DOMAIN" ] && ! passed email; then ask EMAIL "Email for certificate expiry notices (optional)" ""; fi
@@ -521,8 +597,9 @@ if [ "$FIRST_INSTALL" = 1 ] && [ "$TTY" = 1 ]; then
   {
     echo
     if [ "$FROM_PACKAGE" = 1 ]; then echo "   Install from: this package (offline)"
-    elif [ -n "$PACKAGE" ]; then echo "   Install from: $PACKAGE (offline)"
+    elif [ -n "$PACKAGE" ]; then echo "   Install from: $PACKAGE"
     else echo "   Install from: GitHub, release $VERSION"; fi
+    echo "   Packages:     ${APT_MIRROR_PICK:-${APT_MIRROR:-system default}}"
     echo "   Address:      $([ -n "$DOMAIN" ] && echo "https://$DOMAIN" || echo "http://<server-ip>:$PORT")"
     [ -n "$DOMAIN" ] && echo "   Cert email:   ${EMAIL:-none}"
     echo "   Uploads:      up to $UPLOAD_MB MB, kept $([ "$RETENTION" = 0 ] && echo forever || echo "$RETENTION days")"
@@ -537,6 +614,8 @@ if [ "$FIRST_INSTALL" = 1 ] && [ "$TTY" = 1 ]; then
   } >/dev/tty
   ask_yn GO "Install with these settings?" y
   [ "$GO" = 1 ] || { echo "Nothing was installed." >/dev/tty; exit 0; }
+  if [ -n "${GITHUB_MIRROR_PICK:-}" ]; then set_github_mirror "$GITHUB_MIRROR_PICK"; fi
+  if [ -n "${APT_MIRROR_PICK:-}" ]; then set_apt_mirror "$APT_MIRROR_PICK"; fi
 fi
 
 # ---------- 1. locate the package ----------
@@ -545,6 +624,20 @@ SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || echo /
 if [ -z "$PACKAGE" ] && [ -f "$SELF_DIR/node/bin/node" ] && [ -d "$SELF_DIR/server" ]; then
   SRC="$SELF_DIR"
   info "Installing from extracted package at $SRC (offline)"
+elif [[ "$PACKAGE" =~ ^https?:// ]]; then
+  command -v curl >/dev/null || die "curl is required to download the package."
+  info "Downloading $PACKAGE"
+  ASSET="$WORK/flock-server.tar.gz"
+  curl -fSL "$PACKAGE" -o "$ASSET" || die "Download failed: $PACKAGE"
+  # The checksum published beside the package, when there is one.
+  if SUM="$(curl -fsSL "$PACKAGE.sha256" 2>/dev/null | grep -oE '^[0-9a-f]{64}' | head -1)" && [ -n "$SUM" ]; then
+    [ "$(sha256sum "$ASSET" | cut -d' ' -f1)" = "$SUM" ] || die "The package is damaged (its checksum doesn't match). Nothing was installed."
+    ok "Checksum matches"
+  else
+    warn "No checksum at $PACKAGE.sha256; the package wasn't checked."
+  fi
+  tar -xzf "$ASSET" -C "$WORK"
+  SRC="$WORK/flock-server"
 elif [ -n "$PACKAGE" ]; then
   [ -f "$PACKAGE" ] || die "Package not found: $PACKAGE"
   info "Extracting $PACKAGE (offline)"
@@ -565,7 +658,7 @@ else
     if [ "$VERSION" = latest ]; then URL="https://github.com/$REPO/releases/latest/download/$ASSET"
     else URL="https://github.com/$REPO/releases/download/$VERSION/$ASSET"; fi
     [ -n "$GITHUB_MIRROR" ] && URL="${GITHUB_MIRROR%/}/$URL" && info "Through the mirror $GITHUB_MIRROR"
-    curl -fSL "$URL" -o "$WORK/$ASSET" || die "Download failed. Private repo? Set GITHUB_TOKEN, or use --package."
+    curl -fSL "$URL" -o "$WORK/$ASSET" || die "Download failed. GitHub out of reach? Use --package with a file or a link to one, or --github-mirror. Private repo? Set GITHUB_TOKEN."
   fi
   tar -xzf "$WORK/$ASSET" -C "$WORK"
   SRC="$WORK/flock-server"
@@ -589,6 +682,8 @@ pg_installed() {
   return 1
 }
 
+MIRROR_HINT="Package sources out of reach? Set a mirror, e.g. --apt-mirror arvan inside Iran."
+
 # pkg_install "<apt packages>" "<dnf/yum packages>"
 APT_UPDATED=0
 pkg_install() {
@@ -607,7 +702,7 @@ pkg_install() {
 install_postgres() {
   info "Installing PostgreSQL"
   pkg_install postgresql "postgresql-server postgresql" \
-    || die "Couldn't install PostgreSQL (no internet or package sources?). Install it manually, or pass --db-url."
+    || die "Couldn't install PostgreSQL . $MIRROR_HINT Or install it yourself, or pass --db-url."
   if [ -d /var/lib/pgsql ] && [ ! -f /var/lib/pgsql/data/PG_VERSION ]; then postgresql-setup --initdb >/dev/null; fi
 }
 
@@ -726,7 +821,7 @@ if [ -n "$DOMAIN" ]; then
     info "Installing Nginx and certbot"
     if command -v dnf >/dev/null || command -v yum >/dev/null; then pkg_install "" "epel-release" || true; fi
     pkg_install "nginx certbot python3-certbot-nginx" "nginx certbot python3-certbot-nginx" \
-      || die "Couldn't install Nginx/certbot (no internet or package sources?). Install them and re-run, or omit --domain."
+      || die "Couldn't install Nginx/certbot . $MIRROR_HINT Or install them yourself and re-run, or omit --domain."
   fi
   if [ -d /etc/nginx/sites-available ]; then
     NGINX_CONF=/etc/nginx/sites-available/flock.conf
@@ -809,7 +904,7 @@ if [ "$WITH_TURN" = 1 ]; then
   # TURN_DOMAIN lets servers whose web proxy is configured by hand still use their domain/certificate.
   TDOMAIN="${TURN_DOMAIN:-$DOMAIN}"
   command -v turnserver >/dev/null || pkg_install coturn coturn \
-    || die "Couldn't install coturn (no internet or package sources?)."
+    || die "Couldn't install coturn. $MIRROR_HINT"
 
   # Which public address to relay on: the domain's address if it is on this machine, else the first public IP.
   TURN_HOST="${TDOMAIN:-}"

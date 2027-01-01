@@ -61,7 +61,8 @@ export function mediaErrorMessage(error: unknown, kind: MediaKind = 'media'): st
   return t("Flock couldn't start the microphone and camera. Check that they are connected and allowed, then try again.");
 }
 
-const FALLBACK_ICE: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+/** Without an answer from the Flock server: devices on the same network still find each other. */
+const FALLBACK_ICE: RTCConfiguration = { iceServers: [] };
 
 /** STUN/TURN servers from the Flock server (TURN credentials are short-lived), and whether media must go through the relay. */
 export async function loadIceConfig(fetchIce: () => Promise<{ iceServers: RTCIceServer[]; iceTransportPolicy?: RTCIceTransportPolicy }>) {

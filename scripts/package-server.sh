@@ -4,6 +4,7 @@
 #
 # Usage: scripts/package-server.sh [x64|arm64] [version]
 #   NODE_VERSION=24.x.y to pin the bundled Node.js (default: latest v24 LTS)
+#   NODE_MIRROR=https://mirror-nodejs.runflare.com/dist  another source for Node.js; npm's: npm_config_registry
 set -euo pipefail
 
 ARCH="${1:-x64}"
@@ -16,8 +17,9 @@ trap 'rm -rf "$(dirname "$STAGE")"' EXIT
 
 case "$ARCH" in x64|arm64) ;; *) echo "arch must be x64 or arm64" >&2; exit 1 ;; esac
 
+NODE_MIRROR="${NODE_MIRROR:-https://nodejs.org/dist}"
 if [ -z "${NODE_VERSION:-}" ]; then
-  NODE_VERSION="$(curl -fsSL https://nodejs.org/dist/index.json \
+  NODE_VERSION="$(curl -fsSL $NODE_MIRROR/index.json \
     | node -e 'const l=JSON.parse(require("fs").readFileSync(0));console.log(l.find(r=>r.version.startsWith("v24.")).version.slice(1))')"
 fi
 echo "==> Flock $VERSION for linux-$ARCH (Node $NODE_VERSION)"
@@ -41,7 +43,7 @@ cp -r "$ROOT/server/src" "$ROOT/server/package.json" "$ROOT/server/package-lock.
 
 echo "==> Bundling Node.js runtime"
 NODE_TGZ="node-v$NODE_VERSION-linux-$ARCH.tar.gz"
-curl -fsSL "https://nodejs.org/dist/v$NODE_VERSION/$NODE_TGZ" -o "$STAGE/$NODE_TGZ"
+curl -fsSL "$NODE_MIRROR/v$NODE_VERSION/$NODE_TGZ" -o "$STAGE/$NODE_TGZ"
 mkdir -p "$STAGE/node/bin"
 tar -xzf "$STAGE/$NODE_TGZ" -C "$STAGE" "node-v$NODE_VERSION-linux-$ARCH/bin/node" "node-v$NODE_VERSION-linux-$ARCH/LICENSE"
 mv "$STAGE/node-v$NODE_VERSION-linux-$ARCH/bin/node" "$STAGE/node/bin/node"

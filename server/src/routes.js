@@ -143,20 +143,27 @@ export function createRouter(realtime) {
     // their budget for TURN credentials.
     if (!allow(icePerIdentity, userId ?? `guest:${req.ip}`, res)) return;
     const identity = userId ?? guest.guestId;
-    const iceServers = [{ urls: process.env.STUN_URLS?.split(',') ?? ['stun:stun.l.google.com:19302'] }];
     // TURN_EXTRA_URLS: other relays sharing the secret (e.g. eturnal on another server), tried first.
     const turnUrls = [process.env.TURN_EXTRA_URLS, process.env.TURN_URLS]
       .flatMap((v) => v?.split(',') ?? [])
       .map((u) => u.trim())
       .filter(Boolean);
-    if (turnUrls.length && process.env.TURN_SECRET) {
+    // STUN tells a device its public address. The server's own relay answers that too, so nothing outside
+    // is asked where there is one; Google's is only for a server without a relay. STUN_URLS=none: no STUN.
+    const ownStun = turnUrls.filter((u) => u.startsWith('turn:')).map((u) => u.replace(/^turn:/, 'stun:').replace(/\?.*$/, ''));
+    const stun = process.env.STUN_URLS?.trim();
+    const stunUrls =
+      stun === 'none' ? [] : stun ? stun.split(',').map((u) => u.trim()).filter(Boolean) : ownStun.length ? [...new Set(ownStun)] : ['stun:stun.l.google.com:19302'];
+    const iceServers = stunUrls.length ? [{ urls: stunUrls }] : [];
+    const hasRelay = turnUrls.length > 0 && !!process.env.TURN_SECRET;
+    if (hasRelay) {
       const ttl = 12 * 3600;
       const username = `${Math.floor(Date.now() / 1000) + ttl}:${identity}`;
       const credential = crypto.createHmac('sha1', process.env.TURN_SECRET).update(username).digest('base64');
       iceServers.push({ urls: turnUrls, username, credential });
     }
     // TURN_RELAY_ONLY=1 sends all call media through the relay (hides users' IPs, steadier calls).
-    const relayOnly = process.env.TURN_RELAY_ONLY === '1' && iceServers.length > 1;
+    const relayOnly = process.env.TURN_RELAY_ONLY === '1' && hasRelay;
     res.json({ iceServers, ...(relayOnly ? { iceTransportPolicy: 'relay' } : {}) });
   });
 
