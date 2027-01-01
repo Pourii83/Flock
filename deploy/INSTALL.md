@@ -28,6 +28,16 @@ curl -fsSL .../install.sh | sudo bash -s -- --domain chat.example.com --email yo
 
 `--domain` installs **Nginx + certbot**, proxies `https://chat.example.com` to Flock (including WebSockets), gets a Let's Encrypt certificate that renews automatically, and keeps Flock itself on `127.0.0.1`. The domain's DNS must point at the server and ports 80/443 must be open. Use it on a **dedicated** server. If Nginx already hosts other sites, follow [Server that already runs Nginx](#server-that-already-runs-nginx) instead.
 
+**A certificate you already have** (bought, from your provider, or issued elsewhere): give the paths of its files, in PEM. The installer checks that they belong together, cover the domain and haven't expired, then sets up Nginx with them, without certbot.
+
+```bash
+sudo bash install.sh --domain chat.example.com --cert /etc/ssl/chat/fullchain.pem --key /etc/ssl/chat/privkey.pem
+# on a server that already runs Flock, and each time the files are renewed:
+sudo flockctl ssl --domain chat.example.com --cert /etc/ssl/chat/fullchain.pem --key /etc/ssl/chat/privkey.pem
+```
+
+Nginx reads the files where they are, so keep them there. Use the file with the whole chain: some phones refuse the certificate alone.
+
 > **Private repository:** raw GitHub URLs and release downloads need authentication. Download `install.sh` and run it with a token that can read the repository:
 > `sudo GITHUB_TOKEN=ghp_xxx bash install.sh`
 
@@ -64,7 +74,7 @@ sudo bash install.sh --package https://files.example.com/flock-server-linux-x64.
 - A first install asks for the mirror too. Change it later with `sudo flockctl mirrors`.
 - On RHEL/Rocky/Alma, set the mirror in `/etc/yum.repos.d` yourself before installing.
 - **Calls:** install the TURN relay (`--turn`). It also answers STUN, so no outside STUN server is asked. Without a relay the default is Google's; `STUN_URLS=none` in `flock.env` turns that off.
-- **HTTPS:** `--domain` asks Let's Encrypt for a certificate, which needs the international internet when it is issued and renewed. Without it, use a certificate you already have with [your own Nginx](#server-that-already-runs-nginx).
+- **HTTPS:** `--domain` asks Let's Encrypt for a certificate, which needs the international internet when it is issued and renewed. Without it, give a certificate you already have: `--cert` and `--key` (below).
 - **Docker:** set `DOCKER_MIRROR` and `NPM_REGISTRY` in `.env` (examples in `.env.example`).
 - These stay optional and need the internet: YouTube and Aparat in Watch together, link previews, notifications through Google or the browser (the Android app's direct connection doesn't), and the check for new releases.
 
@@ -106,7 +116,7 @@ sudo -u flock env $(grep -v '^#' /etc/flock/flock.env | xargs) /opt/flock/node/b
 ## After installing
 
 - Web app: `http://<server-ip>:4000`. Android/desktop apps: enter the same address as the server.
-- **Manage with `sudo flockctl`**: a menu for update, status, restart, logs, admin password, download mirrors and uninstall. Each is also a command, e.g. `sudo flockctl update`, `sudo flockctl logs`.
+- **Manage with `sudo flockctl`**: a menu for update, status, restart, logs, admin password, download mirrors, your own SSL certificate and uninstall. Each is also a command, e.g. `sudo flockctl update`, `sudo flockctl logs`.
 - **Upgrade:** `sudo flockctl update` (or run the installer again, online or with the new package). Your config and database are kept.
 - **Uninstall:** `sudo flockctl uninstall` (asks whether to delete the database, files and settings too; `--purge` deletes them without asking)
 - **Mirrors:** `sudo flockctl mirrors --github-mirror URL` / `--apt-mirror URL` / `--reset-mirrors`

@@ -10,7 +10,7 @@
 #
 # Once installed, the same script is the `flockctl` command. Run it with no arguments for a menu,
 # or give a command:
-#   sudo flockctl install | update | status | restart | logs | admin | mirrors | uninstall
+#   sudo flockctl install | update | status | restart | logs | admin | mirrors | ssl | uninstall
 #
 # Options:
 #   --package FILE    install from a local package (offline), or from a link to one (any server you trust)
@@ -20,6 +20,8 @@
 #   --no-start        install but don't start the service
 #   --domain NAME     serve Flock on https://NAME via Nginx + Let's Encrypt (certbot)
 #                     (DNS must point here and ports 80/443 must be reachable)
+#   --cert FILE       use a certificate you already have (PEM, with its chain) instead of Let's Encrypt
+#   --key FILE        its private key (PEM); both go with --domain
 #   --email ADDR      email for Let's Encrypt expiry notices (optional)
 #   --turn            also install a TURN relay (coturn) so calls work across different networks
 #   --upload-mb N     largest file people can send, in MB (default 100)
@@ -55,6 +57,8 @@ DB_URL=""
 START=1
 DOMAIN=""
 EMAIL=""
+CERT_FILE=""
+KEY_FILE=""
 WITH_TURN=0
 HTTPS_OK=0
 UPLOAD_MB=100
@@ -78,7 +82,7 @@ APT_MIRROR_SET=0
 APT_MIRROR_ARG=""
 CMD=""
 case "${1:-}" in
-  install|update|upgrade|status|restart|logs|admin|mirrors|uninstall|menu) CMD="${1/upgrade/update}"; shift ;;
+  install|update|upgrade|status|restart|logs|admin|mirrors|ssl|uninstall|menu) CMD="${1/upgrade/update}"; shift ;;
 esac
 ARGC=$#
 PASSED=" "  # switches given on the command line (not asked again)
@@ -96,6 +100,8 @@ while [ $# -gt 0 ]; do
     --db-url) DB_URL="$2"; PASSED+="db "; shift 2 ;;
     --no-start) START=0; PASSED+="start "; shift ;;
     --domain) DOMAIN="$2"; PASSED+="domain "; shift 2 ;;
+    --cert) CERT_FILE="$2"; PASSED+="cert "; shift 2 ;;
+    --key) KEY_FILE="$2"; PASSED+="cert "; shift 2 ;;
     --email) EMAIL="$2"; PASSED+="email "; shift 2 ;;
     --turn) WITH_TURN=1; PASSED+="turn "; shift ;;
     --upload-mb) UPLOAD_MB="$2"; shift 2 ;;
@@ -412,6 +418,216 @@ cmd_mirrors() {
   done
 }
 
+MIRROR_HINT="Package sources out of reach? Set a mirror, e.g. --apt-mirror arvan inside Iran."
+
+# pkg_install "<apt packages>" "<dnf/yum packages>"
+APT_UPDATED=0
+pkg_install() {
+  if command -v apt-get >/dev/null; then
+    if [ "$APT_UPDATED" = 0 ]; then apt-get update -qq >/dev/null 2>&1 || true; APT_UPDATED=1; fi
+    # shellcheck disable=SC2086
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $1 >/dev/null
+  elif command -v dnf >/dev/null || command -v yum >/dev/null; then
+    # shellcheck disable=SC2086
+    "$(command -v dnf || command -v yum)" install -y -q $2 >/dev/null
+  else
+    return 1
+  fi
+}
+
+# --- HTTPS with Nginx --------------------------------------------------------
+
+node_bin() { if [ -n "${SRC:-}" ] && [ -x "$SRC/node/bin/node" ]; then echo "$SRC/node/bin/node"; else echo "$PREFIX/node/bin/node"; fi; }
+
+# A certificate file given by hand: absolute, readable, and safe to write into the Nginx configuration.
+cert_path() { # cert_path VAR FILE "what it is"
+  [ -f "$2" ] && [ -r "$2" ] || { warn "$3 not found: $2"; return 1; }
+  local full; full="$(cd "$(dirname "$2")" && pwd)/$(basename "$2")"
+  [[ "$full" != *[\"\'\$\;\{\}\\]* ]] && [[ "$full" != *$'\n'* ]] || { warn "$3: move the file to a path without quotes, \$, ; or braces: $full"; return 1; }
+  printf -v "$1" '%s' "$full"
+}
+
+# Reads the certificate the way a browser will, so a wrong file is found before Nginx is touched.
+check_cert() { # check_cert DOMAIN CERT KEY
+  "$(node_bin)" - "$1" "$2" "$3" <<'JS'
+const { X509Certificate, createPrivateKey } = require('node:crypto');
+const fs = require('node:fs');
+const [domain, certFile, keyFile] = process.argv.slice(2);
+const fail = (text) => { console.error('  ' + text); process.exit(1); };
+const blocks = fs.readFileSync(certFile, 'utf8').match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g);
+if (!blocks) fail(`${certFile} is not a PEM certificate (it should begin with -----BEGIN CERTIFICATE-----).`);
+let cert, key;
+try { cert = new X509Certificate(blocks[0]); } catch { fail(`${certFile} can't be read as a certificate.`); }
+const keyText = fs.readFileSync(keyFile, 'utf8');
+if (/ENCRYPTED/.test(keyText)) fail('The private key has a password. Nginx needs one without: openssl pkey -in key.pem -out plain.pem');
+try { key = createPrivateKey(keyText); } catch { fail(`${keyFile} can't be read as a PEM private key.`); }
+if (!cert.checkPrivateKey(key)) fail('This private key does not belong to this certificate. With a chain file, your own certificate must come first in it.');
+if (!cert.checkHost(domain, { subject: 'never' })) fail(`The certificate is not for ${domain} (it is for: ${cert.subjectAltName || 'no name'}).`);
+const until = new Date(cert.validTo);
+if (until < new Date()) fail(`The certificate expired on ${cert.validTo}.`);
+if (new Date(cert.validFrom) > new Date()) fail(`The certificate starts on ${cert.validFrom}; check the server's clock.`);
+if (cert.issuer === cert.subject) console.log('  ! Self-signed: browsers and the apps refuse it unless each device trusts it.');
+else if (blocks.length === 1) console.log('  ! Only one certificate in the file. If phones refuse it, use the full chain (fullchain.pem).');
+console.log(`  Valid for ${domain} until ${until.toISOString().slice(0, 10)}`);
+JS
+}
+
+ask_cert() { # asks for both files until they exist → CERT_FILE, KEY_FILE
+  while :; do
+    ask CERT_FILE "Certificate file with its chain, e.g. /etc/ssl/$DOMAIN/fullchain.pem" "$CERT_FILE"
+    cert_path CERT_FILE "$CERT_FILE" "Certificate" >/dev/tty && break
+  done
+  while :; do
+    ask KEY_FILE "Private key file, e.g. /etc/ssl/$DOMAIN/privkey.pem" "$KEY_FILE"
+    cert_path KEY_FILE "$KEY_FILE" "Private key" >/dev/tty && break
+  done
+}
+
+site_conf() { if [ -d /etc/nginx/sites-available ]; then echo /etc/nginx/sites-available/flock.conf; else echo /etc/nginx/conf.d/flock.conf; fi; }
+
+# Writes Flock's site and reloads Nginx. With CERT_FILE and KEY_FILE it serves HTTPS with them;
+# without, plain HTTP that certbot then turns into HTTPS. A configuration Nginx refuses is taken back.
+nginx_site() { # nginx_site DOMAIN PORT
+  local conf old="" listen
+  conf="$(site_conf)"
+  [ -f "$conf" ] && { old="$WORK/flock.conf.old"; cp -a "$conf" "$old"; }
+  {
+    cat <<NGINX
+# Flock — generated by install.sh$([ -n "$CERT_FILE" ] && echo " (own certificate; change it with: sudo $CLI ssl)" || echo " (certbot adds the HTTPS parts)")
+map \$http_upgrade \$flock_connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+NGINX
+    if [ -n "$CERT_FILE" ]; then
+      cat <<NGINX
+server {
+    listen 80;
+    listen [::]:80;
+    server_name $1;
+    return 301 https://\$host\$request_uri;
+}
+
+NGINX
+      listen="    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name $1;
+    ssl_certificate \"$CERT_FILE\";
+    ssl_certificate_key \"$KEY_FILE\";
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_cache shared:flock:5m;
+    ssl_session_timeout 1d;"
+    else
+      listen="    listen 80;
+    listen [::]:80;
+    server_name $1;"
+    fi
+    cat <<NGINX
+server {
+$listen
+    # No limit here: Flock enforces its own upload limit (the admin changes it in the app) and every
+    # other request's size. Uploads stream straight through instead of being buffered on disk first,
+    # so an oversize file is cut off by Flock as soon as it passes the limit.
+    client_max_body_size 0;
+    proxy_request_buffering off;
+    # Nginx compresses only text/html by default; the app's scripts, fonts and data would go out raw
+    # (a first visit is about three times larger, and every update downloads the app again).
+    gzip on;
+    gzip_vary on;
+    gzip_comp_level 5;
+    gzip_min_length 1024;
+    gzip_proxied any;
+    gzip_types text/javascript application/javascript application/json application/manifest+json application/wasm font/ttf application/x-font-ttf image/svg+xml text/css text/plain;
+
+    location / {
+        proxy_pass http://127.0.0.1:$2;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade \$http_upgrade;
+        proxy_set_header Connection \$flock_connection_upgrade;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_read_timeout 3600s;
+    }
+}
+NGINX
+  } > "$conf"
+  [ "$conf" != /etc/nginx/sites-available/flock.conf ] || ln -sf "$conf" /etc/nginx/sites-enabled/flock.conf
+  if ! nginx -t >/dev/null 2>&1; then
+    nginx -t || true
+    if [ -n "$old" ]; then cp -a "$old" "$conf"; else rm -f "$conf" /etc/nginx/sites-enabled/flock.conf; fi
+    die "Nginx doesn't accept this configuration; it was put back as it was."
+  fi
+  if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active'; then
+    ufw allow 'Nginx Full' >/dev/null 2>&1 || { ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; }
+  fi
+  if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
+    firewall-cmd -q --permanent --add-service=http --add-service=https && firewall-cmd -q --reload
+  fi
+  if command -v systemctl >/dev/null && [ -d /run/systemd/system ]; then
+    systemctl enable nginx >/dev/null 2>&1
+    systemctl reload-or-restart nginx
+  fi
+  ok "Nginx serves $1"
+}
+
+# Another site of this Nginx already answering for the domain would fight with ours.
+other_site() { # other_site DOMAIN → its file
+  grep -rlE "^[[:space:]]*server_name[[:space:]]([^;]*[[:space:]])?${1//./\\.}([[:space:];]|\$)" /etc/nginx/sites-enabled /etc/nginx/conf.d 2>/dev/null | grep -v '/flock\.conf$' | head -1 || true
+}
+
+# coturn can't read the key where it is (it runs unprivileged): it gets a copy.
+turn_cert() {
+  mkdir -p /etc/coturn/certs
+  install -m 640 -o root -g turnserver "$CERT_FILE" /etc/coturn/certs/fullchain.pem
+  install -m 640 -o root -g turnserver "$KEY_FILE" /etc/coturn/certs/privkey.pem
+}
+
+cmd_ssl() { # puts an own certificate on an installed server, or a new one in its place
+  need_installed
+  local conf now=""
+  conf="$(site_conf)"
+  [ ! -f "$conf" ] || now="$(awk '/server_name/ {gsub(";","",$2); print $2; exit}' "$conf" || true)"
+  [ -n "$DOMAIN" ] || DOMAIN="$now"
+  if [ "$TTY" = 1 ] && [ -z "$CERT_FILE" ]; then
+    ask DOMAIN "Domain of this server, e.g. chat.example.com" "$DOMAIN"
+  fi
+  valid_domain "$DOMAIN" || die "Give the domain: --domain chat.example.com"
+  if [ -z "$CERT_FILE" ]; then
+    [ "$TTY" = 1 ] || die "Use: $CLI ssl --domain NAME --cert FILE --key FILE"
+    ask_cert
+  fi
+  check_cert "$DOMAIN" "$CERT_FILE" "$KEY_FILE" || die "This certificate can't be used. Nothing was changed."
+  own_cert_site "$(env_get PORT)"
+  if grep -q '^HOST=0\.0\.0\.0' "$ENV_FILE"; then
+    sed -i 's/^HOST=.*/HOST=127.0.0.1/' "$ENV_FILE"
+    info "Flock now listens only behind Nginx"
+    if has_systemd; then systemctl restart $SERVICE; fi
+  fi
+  if [ -f /etc/coturn/certs/fullchain.pem ] && grep -q 'generated by Flock' /etc/turnserver.conf 2>/dev/null; then
+    turn_cert
+    if has_systemd; then systemctl restart coturn || true; fi
+  fi
+  ok "https://$DOMAIN uses your certificate"
+  echo "   When you renew it: put the new files at the same paths and run this again (or: sudo systemctl reload nginx)."
+}
+
+valid_domain() { [[ "$1" =~ ^([A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?\.)+[A-Za-z0-9-]{2,}$ ]]; }
+
+own_cert_site() { # own_cert_site PORT
+  local other
+  other="$(other_site "$DOMAIN")"
+  [ -z "$other" ] || die "Another Nginx site already serves $DOMAIN: $other. Set the certificate there, or remove that site first."
+  if ! command -v nginx >/dev/null; then
+    info "Installing Nginx"
+    pkg_install nginx nginx || die "Couldn't install Nginx. $MIRROR_HINT"
+  fi
+  nginx_site "$DOMAIN" "$1"
+  HTTPS_OK=1
+}
+
 cmd_uninstall() {
   [ -d "$PREFIX" ] || [ -f "$ENV_FILE" ] || die "Flock isn't installed here."
   local purge="$PURGE" go=1 mirrors=0
@@ -482,7 +698,8 @@ menu() {
       echo "  5) Logs"
       echo "  6) Reset an admin password"
       echo "  7) Download mirrors"
-      echo "  8) Uninstall"
+      echo "  8) SSL certificate (use your own)"
+      echo "  9) Uninstall"
       echo "  0) Exit"
       echo
       [ -z "$note" ] || printf '\033[1;33m  %s\033[0m\n\n' "$note"
@@ -499,12 +716,19 @@ menu() {
       5) ( cmd_logs ) || true; pause ;;
       6) ( cmd_admin ) || true; pause ;;
       7) ( cmd_mirrors ) || true ;;
-      8) cmd_uninstall; exit 0 ;;
+      8) ( cmd_ssl ) || true; pause ;;
+      9) cmd_uninstall; exit 0 ;;
       0) exit 0 ;;
-      *) note="Choose 0–8." ;;
+      *) note="Choose 0–9." ;;
     esac
   done
 }
+
+# An own certificate: both files are there before anything else happens.
+if [ -n "$CERT_FILE$KEY_FILE" ]; then
+  [ -n "$CERT_FILE" ] && [ -n "$KEY_FILE" ] || die "--cert and --key go together."
+  cert_path CERT_FILE "$CERT_FILE" "Certificate" && cert_path KEY_FILE "$KEY_FILE" "Private key" || exit 1
+fi
 
 # Mirrors passed as options apply to every command (and are saved for the next run).
 if mirrors_given && [ "$CMD" != mirrors ] && [ "$CMD" != uninstall ]; then cmd_mirrors; fi
@@ -517,6 +741,7 @@ case "$CMD" in
   restart) cmd_restart; exit 0 ;;
   admin) cmd_admin; exit 0 ;;
   mirrors) cmd_mirrors; exit 0 ;;
+  ssl) cmd_ssl; exit 0 ;;
   uninstall) cmd_uninstall; exit 0 ;;
   update)
     need_installed
@@ -543,7 +768,16 @@ if [ "$FIRST_INSTALL" = 1 ] && [ "$TTY" = 1 ]; then
     fi
   fi
   if ! passed domain; then ask DOMAIN "Domain for HTTPS, e.g. chat.example.com (empty = no domain, use the IP)" ""; fi
-  if [ -n "$DOMAIN" ] && ! passed email; then ask EMAIL "Email for certificate expiry notices (optional)" ""; fi
+  if [ -n "$DOMAIN" ] && ! passed cert && ! passed email; then
+    {
+      echo "  HTTPS certificate for $DOMAIN:"
+      echo "     1) get one from Let's Encrypt (free, renews itself; needs the international internet)"
+      echo "     2) use one I already have"
+    } >/dev/tty
+    ask_num CERT_KIND "Certificate" 1 1 2
+    if [ "$CERT_KIND" = 2 ]; then ask_cert; fi
+  fi
+  if [ -n "$DOMAIN" ] && [ -z "$CERT_FILE" ] && ! passed email; then ask EMAIL "Email for certificate expiry notices (optional)" ""; fi
   if ! passed port; then
     if [ -n "$DOMAIN" ]; then ask_num PORT "Internal port for Flock (Nginx forwards HTTPS to it)" "$PORT" 1 65535
     else ask_num PORT "Port for Flock" "$PORT" 1 65535; fi
@@ -601,7 +835,8 @@ if [ "$FIRST_INSTALL" = 1 ] && [ "$TTY" = 1 ]; then
     else echo "   Install from: GitHub, release $VERSION"; fi
     echo "   Packages:     ${APT_MIRROR_PICK:-${APT_MIRROR:-system default}}"
     echo "   Address:      $([ -n "$DOMAIN" ] && echo "https://$DOMAIN" || echo "http://<server-ip>:$PORT")"
-    [ -n "$DOMAIN" ] && echo "   Cert email:   ${EMAIL:-none}"
+    if [ -n "$CERT_FILE" ]; then echo "   Certificate:  $CERT_FILE"
+    elif [ -n "$DOMAIN" ]; then echo "   Certificate:  Let's Encrypt (email: ${EMAIL:-none})"; fi
     echo "   Uploads:      up to $UPLOAD_MB MB, kept $([ "$RETENTION" = 0 ] && echo forever || echo "$RETENTION days")"
     echo "   Open sign-up: $(yn "$OPEN_SIGNUP")"
     echo "   TURN relay:   $(yn "$WITH_TURN")"
@@ -669,6 +904,11 @@ chmod 755 "$SRC/node/bin/node" 2>/dev/null || true
 "$SRC/node/bin/node" -e 'process.exit(0)' 2>/dev/null || die "Bundled Node.js can't run here (wrong architecture or glibc too old)."
 ok "Package $(head -1 "$SRC/VERSION" 2>/dev/null || echo unknown) for linux-$ARCH"
 
+if [ -n "$CERT_FILE" ]; then
+  valid_domain "$DOMAIN" || die "--cert needs the domain too: --domain chat.example.com"
+  check_cert "$DOMAIN" "$CERT_FILE" "$KEY_FILE" || die "This certificate can't be used. Nothing was installed."
+fi
+
 # ---------- 2. PostgreSQL ----------
 
 cd /  # psql (run as postgres) warns when it cannot read the current directory
@@ -680,23 +920,6 @@ pg_installed() {
     [ -x "$f" ] && return 0
   done
   return 1
-}
-
-MIRROR_HINT="Package sources out of reach? Set a mirror, e.g. --apt-mirror arvan inside Iran."
-
-# pkg_install "<apt packages>" "<dnf/yum packages>"
-APT_UPDATED=0
-pkg_install() {
-  if command -v apt-get >/dev/null; then
-    if [ "$APT_UPDATED" = 0 ]; then apt-get update -qq >/dev/null 2>&1 || true; APT_UPDATED=1; fi
-    # shellcheck disable=SC2086
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq $1 >/dev/null
-  elif command -v dnf >/dev/null || command -v yum >/dev/null; then
-    # shellcheck disable=SC2086
-    "$(command -v dnf || command -v yum)" install -y -q $2 >/dev/null
-  else
-    return 1
-  fi
 }
 
 install_postgres() {
@@ -811,74 +1034,24 @@ CONF
 fi
 PORT="$(grep -E '^PORT=' "$ENV_FILE" | cut -d= -f2)"
 
-# ---------- 4. HTTPS via Nginx + Let's Encrypt (optional) ----------
+# ---------- 4. HTTPS via Nginx: Let's Encrypt or an own certificate (optional) ----------
 
 
 if [ -n "$DOMAIN" ]; then
   # Flock listens only locally; Nginx terminates TLS on ports 80/443.
   sed -i 's/^HOST=.*/HOST=127.0.0.1/' "$ENV_FILE"
+fi
+if [ -n "$DOMAIN" ] && [ -n "$CERT_FILE" ]; then
+  own_cert_site "$PORT"
+  ok "HTTPS with your own certificate (to renew: same paths, then sudo $CLI ssl)"
+elif [ -n "$DOMAIN" ]; then
   if ! command -v nginx >/dev/null || ! command -v certbot >/dev/null; then
     info "Installing Nginx and certbot"
     if command -v dnf >/dev/null || command -v yum >/dev/null; then pkg_install "" "epel-release" || true; fi
     pkg_install "nginx certbot python3-certbot-nginx" "nginx certbot python3-certbot-nginx" \
-      || die "Couldn't install Nginx/certbot . $MIRROR_HINT Or install them yourself and re-run, or omit --domain."
+      || die "Couldn't install Nginx/certbot. $MIRROR_HINT Or install them yourself and re-run, or omit --domain."
   fi
-  if [ -d /etc/nginx/sites-available ]; then
-    NGINX_CONF=/etc/nginx/sites-available/flock.conf
-    ln -sf "$NGINX_CONF" /etc/nginx/sites-enabled/flock.conf
-  else
-    NGINX_CONF=/etc/nginx/conf.d/flock.conf
-  fi
-  cat > "$NGINX_CONF" <<NGINX
-# Flock — generated by install.sh (certbot adds the HTTPS parts)
-map \$http_upgrade \$flock_connection_upgrade {
-    default upgrade;
-    ''      close;
-}
-
-server {
-    listen 80;
-    listen [::]:80;
-    server_name $DOMAIN;
-    # No limit here: Flock enforces its own upload limit (the admin changes it in the app) and every
-    # other request's size. Uploads stream straight through instead of being buffered on disk first,
-    # so an oversize file is cut off by Flock as soon as it passes the limit.
-    client_max_body_size 0;
-    proxy_request_buffering off;
-    # Nginx compresses only text/html by default; the app's scripts, fonts and data would go out raw
-    # (a first visit is about three times larger, and every update downloads the app again).
-    gzip on;
-    gzip_vary on;
-    gzip_comp_level 5;
-    gzip_min_length 1024;
-    gzip_proxied any;
-    gzip_types text/javascript application/javascript application/json application/manifest+json application/wasm font/ttf application/x-font-ttf image/svg+xml text/css text/plain;
-
-    location / {
-        proxy_pass http://127.0.0.1:$PORT;
-        proxy_http_version 1.1;
-        proxy_set_header Upgrade \$http_upgrade;
-        proxy_set_header Connection \$flock_connection_upgrade;
-        proxy_set_header Host \$host;
-        proxy_set_header X-Real-IP \$remote_addr;
-        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto \$scheme;
-        proxy_read_timeout 3600s;
-    }
-}
-NGINX
-  nginx -t >/dev/null 2>&1 || { nginx -t; die "Invalid Nginx configuration."; }
-  if command -v ufw >/dev/null && ufw status 2>/dev/null | grep -q 'Status: active'; then
-    ufw allow 'Nginx Full' >/dev/null 2>&1 || { ufw allow 80/tcp >/dev/null; ufw allow 443/tcp >/dev/null; }
-  fi
-  if command -v firewall-cmd >/dev/null && firewall-cmd --state >/dev/null 2>&1; then
-    firewall-cmd -q --permanent --add-service=http --add-service=https && firewall-cmd -q --reload
-  fi
-  if command -v systemctl >/dev/null && [ -d /run/systemd/system ]; then
-    systemctl enable nginx >/dev/null 2>&1
-    systemctl reload-or-restart nginx
-  fi
-  ok "Nginx serves $DOMAIN"
+  nginx_site "$DOMAIN" "$PORT"
 
   info "Requesting a Let's Encrypt certificate for $DOMAIN"
   if [ -n "$EMAIL" ]; then CERT_ACCOUNT=(-m "$EMAIL"); else CERT_ACCOUNT=(--register-unsafely-without-email); fi
@@ -926,8 +1099,16 @@ if [ "$WITH_TURN" = 1 ]; then
   TURN_SECRET="$(grep -E '^TURN_SECRET=' "$ENV_FILE" | cut -d= -f2- || true)"
   [ -n "$TURN_SECRET" ] || TURN_SECRET="$(random 48)"
 
+  TURN_TLS="tls-listening-port=5349
+cert=/etc/coturn/certs/fullchain.pem
+pkey=/etc/coturn/certs/privkey.pem
+no-tlsv1
+no-tlsv1_1"
   TLS_CONF=""
-  if [ -n "$TDOMAIN" ] && [ -f "/etc/letsencrypt/live/$TDOMAIN/fullchain.pem" ]; then
+  if [ -n "$CERT_FILE" ]; then
+    turn_cert
+    TLS_CONF="$TURN_TLS"
+  elif [ -n "$TDOMAIN" ] && [ -f "/etc/letsencrypt/live/$TDOMAIN/fullchain.pem" ]; then
     # coturn runs unprivileged and can't read Let's Encrypt keys directly: keep a copy, refreshed on renewal.
     mkdir -p /etc/coturn/certs /etc/letsencrypt/renewal-hooks/deploy
     cat > /etc/letsencrypt/renewal-hooks/deploy/flock-coturn.sh <<HOOK
@@ -940,11 +1121,7 @@ systemctl restart coturn 2>/dev/null || true
 HOOK
     chmod 755 /etc/letsencrypt/renewal-hooks/deploy/flock-coturn.sh
     /etc/letsencrypt/renewal-hooks/deploy/flock-coturn.sh
-    TLS_CONF="tls-listening-port=5349
-cert=/etc/coturn/certs/fullchain.pem
-pkey=/etc/coturn/certs/privkey.pem
-no-tlsv1
-no-tlsv1_1"
+    TLS_CONF="$TURN_TLS"
   fi
 
   [ -f /etc/turnserver.conf ] && ! grep -q 'generated by Flock' /etc/turnserver.conf && cp /etc/turnserver.conf /etc/turnserver.conf.orig
@@ -1051,7 +1228,7 @@ echo "   Web app:     $ADDR"
 echo "   Mobile/desktop apps: use server address $ADDR"
 echo "   Config:      $ENV_FILE"
 echo "   Logs:        journalctl -u $SERVICE -f"
-echo "   Manage:      sudo $CLI   (update, status, logs, mirrors, uninstall…)"
+echo "   Manage:      sudo $CLI   (update, status, logs, mirrors, ssl, uninstall…)"
 if [ "$ADMIN_OK" = 1 ]; then
   echo "   Admin:       $ADMIN_USER  (Settings → App settings in the app)"
   [ "$ADMIN_GENERATED" = 1 ] && echo "   Admin password: $ADMIN_PASS   ← shown only once; save it, then change it with: sudo $CLI admin"
