@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Alert, AppState, Dimensions, PixelRatio, Platform } from 'react-native';
+import { AppState, Dimensions, PixelRatio, Platform } from 'react-native';
 
 import { autoRoute, callAudio, listCameras, ROUTE_PREFIX, switchCamera, type AudioDeviceChoice } from '@/lib/native-media';
 import { api } from '@/lib/api';
+import { notice } from '@/lib/confirm';
 import { playParticipantSound, playCallChatSound, playRaiseHandSound, playReactionSound } from '@/lib/call-sounds';
 import { notifyCallChat, onPhoneDecline, ringOnPhone, stopPhoneRing, takeAnsweredCall } from '@/lib/notifications';
 import { getNoisePreference, micConstraints, processMic, strongNoiseSupported, type NoiseMode } from '@/lib/noise';
@@ -160,11 +161,8 @@ const CallContext = createContext<CallApi | null>(null);
 
 const NATIVE_NOTICE = 'Audio/video needs the installed Flock app — Expo Go only supports call signaling.';
 
-/** The call screen is closing after a refused join, so the reason goes in a system alert. */
-function showJoinError(message: string) {
-  if (Platform.OS === 'web') globalThis.alert?.(message);
-  else Alert.alert(t('Could not join the call'), message);
-}
+/** The call screen closes after a refused join, so the reason goes in a dialog. */
+const showJoinError = (message: string) => notice(t('Could not join the call'), message, t('Got it'));
 
 const memberOf = (conversationId: string | null, userId: string) =>
   chatStore.state.conversations.find((c) => c.id === conversationId)?.members.find((m) => m.id === userId) ?? null;

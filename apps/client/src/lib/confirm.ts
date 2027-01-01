@@ -4,6 +4,7 @@ export type ConfirmRequest = {
   title: string;
   message: string;
   okLabel: string;
+  /** Empty for a notice, which has only OK. */
   cancelLabel: string;
   /** The OK button's look: red for what destroys something (the default), accent for a plain choice. */
   tone: 'danger' | 'primary';
@@ -61,6 +62,14 @@ export function confirmWithOption(
     active = req;
     listeners.forEach((fn) => fn());
   });
+}
+
+/** Says something that needs no answer: the same dialog with one button. */
+export function notice(title: string, message: string, okLabel: string): void {
+  if (Platform.OS !== 'web') return Alert.alert(title, message, [{ text: okLabel }]);
+  if (active) active.resolve(false, false);
+  active = { title, message, okLabel, cancelLabel: '', tone: 'primary', resolve: () => {} };
+  listeners.forEach((fn) => fn());
 }
 
 /** Yes/No confirmation that works on web, desktop and native using an app-styled dialog. */
