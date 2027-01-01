@@ -4,7 +4,7 @@ import { Pressable } from '@/components/pressable';
 
 import { getActiveConfirm, resolveConfirm, setConfirmOption, subscribeConfirm } from '@/lib/confirm';
 import { t } from '@/lib/i18n';
-import { colors, floatSurface } from '@/theme';
+import { colors, floatSurface, noRing } from '@/theme';
 import { Button, Icon, IconButton, T } from './ui';
 
 /** App-styled confirmation dialog for web/desktop (replaces native browser window.confirm). */
@@ -26,7 +26,7 @@ export function ConfirmDialogHost() {
       <Pressable
         onPress={() => resolveConfirm(false)}
         accessibilityLabel={t('Close')}
-        style={{ flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+        style={{ ...noRing, flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
         <Pressable
           onPress={(e) => e.stopPropagation()}
           style={{

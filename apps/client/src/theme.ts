@@ -172,6 +172,7 @@ const lookListeners = new Set<() => void>();
 export const getThemeStyle = () => look;
 export const isGlass = () => look === 'glass';
 export const isTelegram = () => look === 'telegram';
+export const isLight = () => mode === 'light';
 /** Themes whose desktop panes float as rounded sheets (Liquid Glass, Telegram Web). */
 export const floatsPanes = () => look === 'glass' || look === 'telegram';
 /** Liquid Glass with transparency turned down (by the user or the system). */
@@ -675,6 +676,12 @@ export function floatSurface({ corner = radius.xl, border = colors.surfaceHigh, 
 }
 
 /**
+ * For the dark area around a menu or dialog. The browser focuses it on opening, and after typing it
+ * drew its focus ring around the whole window (Flock Issues: a white frame in the web app).
+ */
+export const noRing: object = Platform.OS === 'web' ? { outlineStyle: 'none' } : {};
+
+/**
  * A floating card washed with a colour (the join-call card's green): see-through frosted glass in
  * Liquid Glass; elsewhere the wash lies over the solid panel, so the messages don't show through
  * (Telegram, Flock Issues).
@@ -902,7 +909,7 @@ function parseHex(hex: string): Rgb | null {
   return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
 }
 const toHex = ({ r, g, b }: Rgb) => `#${[r, g, b].map((v) => Math.round(v).toString(16).padStart(2, '0')).join('')}`.toUpperCase();
-const mix = (hex: string, other: string, amount: number): string => {
+export const mix = (hex: string, other: string, amount: number): string => {
   const a = parseHex(hex);
   const b = parseHex(other);
   if (!a || !b) return hex;

@@ -773,19 +773,18 @@ export function Composer({
 
   // The paperclip asks first: the gallery (photos and videos) or any file (user request).
   const attachRef = useRef<ComponentRef<typeof View>>(null);
-  const [attachMenu, setAttachMenu] = useState<{ x: number; y: number; bottom: number } | null>(null);
+  const [attachMenu, setAttachMenu] = useState<{ x: number; y: number; bottom: number; right?: number } | null>(null);
   const openAttachMenu = () => {
     const node = attachRef.current;
     if (!node) return void pickFile();
     // Right above the paperclip, lined up with whichever edge of it faces the middle of the window, so
     // the menu opens over the button instead of off to one side (user report).
     node.measureInWindow((x, y, width) => {
-      const menuWidth = 200;
       const menuHeight = 10 + (cameraOffered() ? 3 : 2) * 44;
       const towardEnd = x + width / 2 > windowWidth / 2;
       // Hung from the bottom edge: when a phone keyboard closes the box drops to the bottom and the menu
       // keeps its place right above it, instead of staying in mid-screen (user report).
-      setAttachMenu({ x: Math.max(8, towardEnd ? x + width - menuWidth : x), y: Math.max(8, y - menuHeight - 6), bottom: windowHeight - y + 6 });
+      setAttachMenu({ x, y: Math.max(8, y - menuHeight - 6), bottom: windowHeight - y + 6, right: towardEnd ? windowWidth - x - width : undefined });
     });
   };
   const pickMedia = async () => {
@@ -873,15 +872,14 @@ export function Composer({
   const [scheduledOpen, setScheduledOpen] = useState(false);
   const [scheduling, setScheduling] = useState(false);
   const sendRef = useRef<ComponentRef<typeof View>>(null);
-  const [sendMenu, setSendMenu] = useState<{ x: number; y: number; bottom: number } | null>(null);
+  const [sendMenu, setSendMenu] = useState<{ x: number; y: number; bottom: number; right?: number } | null>(null);
   // Texts only: a file would have to be uploaded and kept until then. Never a secret chat's words.
   const canSchedule = !editing && !hasStaged && !conversation.secret && !voice.recording && !voiceClip && canSend;
   const openSendMenu = () => {
     if (!canSchedule) return;
     sendRef.current?.measureInWindow((x, y, width) => {
-      const menuWidth = 220;
       const towardEnd = x + width / 2 > windowWidth / 2;
-      setSendMenu({ x: Math.max(8, towardEnd ? x + width - menuWidth : x), y: Math.max(8, y - 60), bottom: windowHeight - y + 6 });
+      setSendMenu({ x, y: Math.max(8, y - 60), bottom: windowHeight - y + 6, right: towardEnd ? windowWidth - x - width : undefined });
     });
   };
   const schedule = async (sendAt: number) => {

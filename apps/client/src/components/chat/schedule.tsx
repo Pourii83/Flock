@@ -8,7 +8,7 @@ import { api } from '@/lib/api';
 import { clock, dayAndTime } from '@/lib/format';
 import { locale, num, t } from '@/lib/i18n';
 import { loadScheduled, type ScheduledMessage } from '@/lib/scheduled';
-import { colors, floatSurface, hoverFill, radius } from '@/theme';
+import { colors, floatSurface, hoverFill, noRing, radius } from '@/theme';
 import { ContextMenu } from '../context-menu';
 import { Button, contentDirection, Icon, IconButton, T } from '../ui';
 
@@ -155,7 +155,7 @@ function Box({ title, onClose, children }: { title: string; onClose: () => void;
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose} statusBarTranslucent>
       <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-        <Pressable onPress={onClose} accessibilityLabel={t('Close')} style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.scrim }} />
+        <Pressable onPress={onClose} accessibilityLabel={t('Close')} style={{ ...noRing, position: 'absolute', top: 0, left: 0, right: 0, bottom: 0, backgroundColor: colors.scrim }} />
         <View style={{ width: '100%', maxWidth: 420, maxHeight: '86%', ...floatSurface(), overflow: 'hidden' }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 18, paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: colors.hairline }}>
             <Icon name="calendar" size={18} color={colors.amberText} />

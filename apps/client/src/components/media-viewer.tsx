@@ -14,7 +14,7 @@ import { isRTL, num, t } from '@/lib/i18n';
 import { SLIDE_SPRING } from '@/lib/page-slide';
 import { isLocalUrl } from '@/lib/sealed-files';
 import type { Message } from '@/lib/types';
-import { colors, fonts, radius } from '@/theme';
+import { colors, fonts, noRing, radius } from '@/theme';
 import { viewerPill } from '@/skins/media-viewer';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
 import { LinkedText } from './linked-text';
@@ -617,7 +617,7 @@ export function MediaViewer({
           style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(5,7,11,0.88)', opacity: move.drop.interpolate({ inputRange: [0, height * 0.6], outputRange: [1, 0], extrapolate: 'clamp' }) }]}
         />
         {/* Backdrop sits behind stage & header so Pressables never nest or swallow top-bar taps on touch devices. */}
-        <Pressable accessibilityLabel={t('Close')} onPress={closeByTap} style={{ position: 'absolute', inset: 0, zIndex: 1 }} />
+        <Pressable accessibilityLabel={t('Close')} onPress={closeByTap} style={{ ...noRing, position: 'absolute', inset: 0, zIndex: 1 }} />
 
         <View pointerEvents="box-none" style={{ flex: 1, zIndex: 2, alignItems: 'center', justifyContent: 'center', paddingTop: insets.top + BAR, paddingBottom: insets.bottom + 16 }}>
           {pages.map(({ item, i }) => {

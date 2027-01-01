@@ -6,7 +6,7 @@ import { Pressable } from '@/components/pressable';
 import { getRepoUrl, useBranding } from '@/lib/brand';
 import { t } from '@/lib/i18n';
 import { CLIENT_VERSION, displayVersion } from '@/lib/update';
-import { colors, floatSurface, radius } from '@/theme';
+import { colors, floatSurface, noRing, radius } from '@/theme';
 import { FlockTile } from './logo';
 import { Button, Icon, IconButton, T, Tooltip } from './ui';
 
@@ -28,7 +28,7 @@ export function AppInfoDialog({ visible, onClose }: { visible: boolean; onClose:
   const repo = getRepoUrl();
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
-      <Pressable onPress={onClose} accessibilityLabel={t('Close')} style={{ flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+      <Pressable onPress={onClose} accessibilityLabel={t('Close')} style={{ ...noRing, flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
         <Pressable
           onPress={(e) => e.stopPropagation()}
           style={{

@@ -14,7 +14,7 @@ import type { Conversation, Message } from '@/lib/types';
 import { t } from '@/lib/i18n';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { colors, floatSurface, fonts, hoverFill, nestedRadius, radius } from '@/theme';
+import { colors, floatSurface, fonts, hoverFill, nestedRadius, noRing, radius } from '@/theme';
 import { pinNoteRef } from '@/lib/system-message';
 import { Avatar, ConversationAvatar } from './avatar';
 import { ContextMenu, type ContextMenuItem } from './context-menu';
@@ -249,7 +249,7 @@ function MessageInfoDialog({ message, conversation, onClose }: { message: Messag
   );
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
-      <Pressable onPress={onClose} accessibilityLabel={t('Close')} style={{ flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <Pressable onPress={onClose} accessibilityLabel={t('Close')} style={{ ...noRing, flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
         <Pressable
           onPress={(event) => event.stopPropagation()}
           style={{ width: '100%', maxWidth: 420, maxHeight: '76%', ...floatSurface(), overflow: 'hidden' }}>
@@ -335,7 +335,7 @@ function QuoteDialog({ text, onQuote, onClose }: { text: string; onQuote: (quote
   }, [text, windowWidth]);
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
-      <Pressable onPress={onClose} accessibilityLabel={t('Close')} style={{ flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+      <Pressable onPress={onClose} accessibilityLabel={t('Close')} style={{ ...noRing, flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
         <Pressable
           onPress={(event) => event.stopPropagation()}
           style={{ width: '100%', maxWidth: 480, maxHeight: '80%', ...floatSurface(), overflow: 'hidden' }}>
@@ -443,7 +443,7 @@ export function ForwardDialog({
       <Pressable
         onPress={onClose}
         accessibilityLabel={t('Close')}
-        style={{ flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
+        style={{ ...noRing, flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 20 }}>
         <Pressable
           onPress={(event) => event.stopPropagation()}
           style={{

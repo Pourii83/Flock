@@ -24,7 +24,7 @@ import {
   toggleVoice,
   useVoice,
 } from '@/state/voice';
-import { colors, floatSurface, material, radius } from '@/theme';
+import { colors, floatSurface, material, noRing, radius } from '@/theme';
 import { Slider } from './controls';
 import { IconButton, T, Tooltip } from './ui';
 
@@ -123,7 +123,7 @@ function Panel({ children, onClose, width = 236, centered }: { children: ReactNo
     return (
       <Modal transparent animationType="fade" visible onRequestClose={onClose}>
         <Pressable
-          style={{ flex: 1, backgroundColor: colors.scrim }}
+          style={{ ...noRing, flex: 1, backgroundColor: colors.scrim }}
           onPress={onClose}
           accessibilityLabel={t('Close')}
         />

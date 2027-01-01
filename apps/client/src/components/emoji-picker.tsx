@@ -18,7 +18,7 @@ import type { EmojiCategoryId } from '@/lib/emoji';
 import type { Gif } from '@/lib/gifs';
 import { t } from '@/lib/i18n';
 import { getItem, setItem } from '@/lib/storage';
-import { colors, fonts, frostedOnGlass, hoverFill, nestedRadius, radius } from '@/theme';
+import { colors, fonts, frostedOnGlass, hoverFill, nestedRadius, noRing, radius } from '@/theme';
 import { Segmented } from './controls';
 import { GifPanel } from './gif-panel';
 import { Icon, T, Tooltip, noOutline, persianFont } from './ui';
@@ -437,7 +437,7 @@ export function EmojiPickerModal({ onPick, onClose }: { onPick: (emoji: string) 
   return (
     <Modal transparent animationType="fade" visible onRequestClose={onClose}>
       <Pressable
-        style={{ flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 16 }}
+        style={{ ...noRing, flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 16 }}
         onPress={onClose}
         accessibilityLabel={t('Close')}>
         <Pressable onPress={(event) => event.stopPropagation()} style={{ width: '100%', maxWidth: 400, maxHeight: '84%' }}>

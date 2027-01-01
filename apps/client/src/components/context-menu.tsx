@@ -5,7 +5,7 @@ import Svg, { Path } from 'react-native-svg';
 import { Modal, Platform, View, useWindowDimensions } from 'react-native';
 import { Pressable } from '@/components/pressable';
 
-import { colors, floatSurface, hoverFill, isTelegram, LIQUID_EASE, liquidFull, liquidWeb, material, nestedRadius, radius } from '@/theme';
+import { colors, floatSurface, hoverFill, isTelegram, LIQUID_EASE, liquidFull, liquidWeb, material, nestedRadius, noRing, radius } from '@/theme';
 import { Icon, PushPin, T, type IconName } from './ui';
 import { t } from '@/lib/i18n';
 
@@ -37,8 +37,9 @@ export function ContextMenu({
 }: {
   /** Press point in window coordinates; null keeps the menu closed. With `bottom` (distance from the
    *  window's bottom edge) the menu hangs from there instead, so it stays put when the window's height
-   *  changes under it (a phone keyboard closing). */
-  point: { x: number; y: number; bottom?: number } | null;
+   *  changes under it (a phone keyboard closing). With `right` (distance from the window's right edge)
+   *  its right edge sits there, however wide its words make it. */
+  point: { x: number; y: number; bottom?: number; right?: number } | null;
   items: ContextMenuItem[];
   /** Quick-reaction row shown under the items (message menu). */
   emoji?: readonly string[];
@@ -120,7 +121,7 @@ export function ContextMenu({
     <Modal transparent animationType={liquid || soft ? 'none' : 'fade'} visible onRequestClose={onClose}>
       <View style={{ flex: 1 }}>
         <Pressable
-          style={{ flex: 1 }}
+          style={{ flex: 1, ...noRing }}
           onTouchStart={() => {
             touched.current = true;
           }}
@@ -139,7 +140,7 @@ export function ContextMenu({
           }}
           style={{
             position: 'absolute',
-            left: x,
+            ...(point.right != null ? { right: Math.max(8, point.right) } : { left: x }),
             ...(point.bottom != null ? { bottom: Math.max(8, point.bottom) } : { top: y }),
             minWidth: 190,
             ...floatSurface({ corner: liquid ? 22 : radius.lg }),
@@ -148,7 +149,7 @@ export function ContextMenu({
             ...(liquid || soft
               ? ({
                   transformOrigin:
-                    point.bottom != null ? `${Math.round(point.x - x)}px 100%` : `${Math.round(point.x - x)}px ${Math.round(point.y - y)}px`,
+                    point.bottom != null ? `${point.right != null ? '100%' : `${Math.round(point.x - x)}px`} 100%` : `${Math.round(point.x - x)}px ${Math.round(point.y - y)}px`,
                 } as object)
               : {}),
           }}

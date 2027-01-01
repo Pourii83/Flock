@@ -20,7 +20,7 @@ import { plainPreview, systemText } from '@/lib/system-message';
 import type { Conversation, Message } from '@/lib/types';
 import { useAuth } from '@/state/auth';
 import { chatStore, useChat } from '@/state/chat-store';
-import { barLift, chosenChip, clear, colors, controlRadius, desktopGlide, floatsPanes, fonts, isTelegram, listVeil, liquidFull, liquidWeb, material, radius, slidesHighlight, tabBarRoom } from '@/theme';
+import { barLift, chosenChip, clear, colors, controlRadius, desktopGlide, floatsPanes, fonts, isTelegram, listVeil, liquidFull, liquidWeb, material, noRing, radius, slidesHighlight, tabBarRoom } from '@/theme';
 import { chatRowInk, chatRowSkin } from '@/skins/chat-row';
 import { ConversationAvatar, MegaphoneIcon, isSavedConversation } from './avatar';
 import { TabItem } from './controls';
@@ -185,7 +185,7 @@ function ChatPreviewDialog({ c, visible, onClose, onOpen }: { c: Conversation; v
       <View
         style={{ flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 24 }}
         {...(Platform.OS === 'web' ? ({ dataSet: { appear: 'fade' } } as object) : {})}>
-        <Pressable accessibilityLabel={t('Close')} onPress={onClose} style={StyleSheet.absoluteFill} />
+        <Pressable accessibilityLabel={t('Close')} onPress={onClose} style={[StyleSheet.absoluteFill, noRing]} />
         {visible && <ChatPreviewContent c={c} onClose={onClose} onOpen={onOpen} />}
       </View>
     </Modal>

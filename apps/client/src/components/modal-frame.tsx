@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { useIsWide } from '@/hooks/use-layout';
 import { t } from '@/lib/i18n';
-import { colors, pageStyle, radius, frostedOnGlass } from '@/theme';
+import { colors, noRing, pageStyle, radius, frostedOnGlass } from '@/theme';
 import { IconButton, T } from './ui';
 
 /** Sheet used by New chat / New group / Add members: centered dialog on wide screens, full screen on phones. */
@@ -48,7 +48,7 @@ export function ModalFrame({
 
   if (wide) {
     return (
-      <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
+      <Pressable onPress={onClose} style={{ ...noRing, flex: 1, backgroundColor: colors.scrim, alignItems: 'center', justifyContent: 'center', padding: 24 }}>
         <Pressable
           onPress={(e) => e.stopPropagation()}
           style={
