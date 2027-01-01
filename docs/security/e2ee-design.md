@@ -1,6 +1,7 @@
 # Secret chats: design for a stronger end-to-end encryption (v2)
 
-Status: proposal. Nothing here is implemented yet; it is the plan for the next PRs.
+Status: step 1 of section 10 (the crypto module and its tests) is in `apps/client/src/lib/e2e2/`; nothing
+uses it yet. The rest is the plan for the next PRs.
 
 ## 1. Where we are now (v1)
 
@@ -56,9 +57,9 @@ encryption for groups and channels (a later step with sender keys).
 Every device has:
 
 - **Identity key (Ed25519, long-term).** Signs the device's prekeys. Its public half identifies the
-  device in the safety number. The key agreement in section 4 needs X25519 keys, so `IK` there is
-  this key converted to X25519 (as XEdDSA and libsodium do), or a second, X25519 identity key signed
-  by it; which one is still to be decided.
+  device in the safety number. The key agreement in section 4 needs X25519 keys, so `IK` there is a
+  second, X25519 identity key signed by this one. (Decided in step 1: NaCl has no conversion between
+  the two kinds, and no key then does two jobs.)
 - **Signed prekey (X25519).** Signed by the identity key, rotated about every 30 days. The old one
   is kept until no session is still starting with it.
 - **One-time prekeys (X25519).** A batch (for example 100) uploaded at registration, each used by
@@ -99,12 +100,14 @@ the client replenishes prekeys early.
 - Every reply carries a new DH ratchet public key; the root key and both chains are renewed, which
   gives post-compromise security.
 - AEAD: XChaCha20-Poly1305 (or XSalsa20-Poly1305 through NaCl, as v1 does). The nonce is derived
-  from the message key, never reused. The header is authenticated as associated data: version,
+  from the message key, never reused. NaCl's box takes no associated data, so the box's key and nonce
+  come from HKDF over the message key and a hash of that data: change any of it and the box no longer
+  opens. It holds the header and the session's own data: version,
   conversation id, sender and recipient device ids, ratchet public key, previous chain length,
   message number.
 - **Out-of-order messages:** up to 1000 skipped message keys are kept per session for at most 30
   days, then dropped. A repeated message number is rejected, never opened twice.
-- **Envelope:** `{"v":2,"h":{...},"n":...,"c":...}`. The first message of a session also carries the
+- **Envelope:** `{"v":2,"h":{...},"c":...}` (the nonce isn't sent, both sides derive it). The first message of a session also carries the
   session setup header (identity key, signed prekey id, one-time prekey id, ephemeral key) until
   the initiator receives a reply. The server treats the body as an opaque text, as it does for v1,
   but allows a larger envelope (16 KB is enough for text; files carry only the metadata).
