@@ -181,16 +181,14 @@ banner() {
     printf '\033[H\033[2J\033[1;33m'
     cat <<'ART'
 
-   ######## ##        #######   ######  ##    ##
-   ##       ##       ##     ## ##    ## ##   ##
-   ##       ##       ##     ## ##       ##  ##
-   ######   ##       ##     ## ##       #####
-   ##       ##       ##     ## ##       ##  ##
-   ##       ##       ##     ## ##    ## ##   ##
-   ##       ########  #######   ######  ##    ##
-
+  ███████╗██╗      ██████╗  ██████╗██╗  ██╗
+  ██╔════╝██║     ██╔═══██╗██╔════╝██║ ██╔╝
+  █████╗  ██║     ██║   ██║██║     █████╔╝
+  ██╔══╝  ██║     ██║   ██║██║     ██╔═██╗
+  ██║     ███████╗╚██████╔╝╚██████╗██║  ██╗
+  ╚═╝     ╚══════╝ ╚═════╝  ╚═════╝╚═╝  ╚═╝
 ART
-    printf '\033[0m'
+    printf '\033[0m\n\033[1m      --- Your own chat and call server ---\033[0m\n\n'
   } >/dev/tty
 }
 
@@ -205,18 +203,29 @@ health() { # health PORT → 0 when the API answers
 }
 pause() { [ "$TTY" = 1 ] || return 0; printf '\nPress Enter to go back to the menu… ' >/dev/tty; IFS= read -r _ </dev/tty || true; }
 
-cmd_status() {
-  need_installed
-  local port domain conf
+site_address() {
+  local port domain="" conf
   port="$(env_get PORT)"
   conf="$(ls /etc/nginx/sites-available/flock.conf /etc/nginx/conf.d/flock.conf 2>/dev/null | head -1 || true)"
-  domain=""
   [ -z "$conf" ] || domain="$(awk '/server_name/ {gsub(";","",$2); print $2; exit}' "$conf" || true)"
+  if [ -n "$domain" ]; then echo "https://$domain"; else echo "http://<server-ip>:${port:-4000}"; fi
+}
+
+# The shortest password the running server takes (the admin sets it in the app); 8 when it doesn't say.
+min_password() {
+  local n
+  n="$("$PREFIX/node/bin/node" -e "fetch('http://127.0.0.1:$1/api/health').then(r=>r.json()).then(h=>console.log(h.minPasswordLength||8),()=>console.log(8))" 2>/dev/null || true)"
+  [[ "$n" =~ ^[0-9]+$ ]] && echo "$n" || echo 8
+}
+
+cmd_status() {
+  need_installed
+  local port; port="$(env_get PORT)"
   echo
   echo "   Version:      $(installed_version)"
   if has_systemd; then echo "   Service:      $(systemctl is-active $SERVICE 2>/dev/null || true)"; fi
   echo "   Health:       $(health "${port:-4000}" && echo OK || echo "not answering on port ${port:-4000}")"
-  echo "   Address:      $([ -n "$domain" ] && echo "https://$domain" || echo "http://<server-ip>:${port:-4000}")"
+  echo "   Address:      $(site_address)"
   echo "   TURN relay:   $([ -n "$(env_get TURN_URLS)$(env_get TURN_EXTRA_URLS)" ] && echo "$(env_get TURN_URLS) $(env_get TURN_EXTRA_URLS)" || echo none)"
   echo "   Config:       $ENV_FILE"
   echo "   GitHub mirror: ${GITHUB_MIRROR:-default}"
@@ -247,7 +256,8 @@ cmd_backup() {
 
 cmd_admin() {
   need_installed
-  local user="$ADMIN_USER" pass="" again=""
+  local user="$ADMIN_USER" pass="" again="" min port
+  port="$(env_get PORT)"; min="$(min_password "${port:-4000}")"
   while :; do
     ask user "Admin username (an existing account is made admin and gets the new password)" "${user:-admin}"
     [[ "$user" =~ ^[a-zA-Z0-9_.]{3,24}$ ]] && break
@@ -256,10 +266,10 @@ cmd_admin() {
   done
   if [ "$TTY" = 1 ]; then
     while :; do
-      printf '\033[1;36m?\033[0m New password (min 8 characters, empty = generate one): ' >/dev/tty
+      printf '\033[1;36m?\033[0m New password (min %s characters, empty = generate one): ' "$min" >/dev/tty
       IFS= read -rs pass </dev/tty || true; echo >/dev/tty
       [ -z "$pass" ] && break
-      if [ "${#pass}" -lt 8 ]; then echo "  At least 8 characters." >/dev/tty; continue; fi
+      if [ "${#pass}" -lt "$min" ]; then echo "  At least $min characters." >/dev/tty; continue; fi
       printf '\033[1;36m?\033[0m Repeat the password: ' >/dev/tty
       IFS= read -rs again </dev/tty || true; echo >/dev/tty
       [ "$again" = "$pass" ] && break
@@ -267,7 +277,7 @@ cmd_admin() {
     done
   fi
   local generated=0
-  [ -n "$pass" ] || { pass="$(random 20)"; generated=1; }
+  [ -n "$pass" ] || { pass="$(random "$((min > 20 ? min : 20))")"; generated=1; }
   # The password goes through stdin (never on a command line) and is stored as a bcrypt hash.
   printf '%s\n' "$pass" | runuser -u flock -- env $(grep -Ev '^\s*(#|$)' "$ENV_FILE" | xargs) \
     "$PREFIX/node/bin/node" "$PREFIX/server/src/create-admin.js" "$user" "Admin" >/dev/null \
@@ -693,27 +703,49 @@ install_cli() {
   install -m 755 "$from" "/usr/local/bin/$CLI.new" && mv -f "/usr/local/bin/$CLI.new" "/usr/local/bin/$CLI"
 }
 
+item() { # item NUMBER "text" ["what it covers"]
+  printf '\033[36m%2s)\033[0m %s' "$1" "$2"
+  [ -z "${3:-}" ] || printf ' \033[33m(%s)\033[0m' "$3"
+  echo
+}
+
+# What this server has now, above the menu.
+overview() { # overview INSTALLED_VERSION
+  local os port state good='\033[32m' bad='\033[31m' off='\033[0m'
+  os="$( . /etc/os-release 2>/dev/null && echo "${PRETTY_NAME:-}" || true)"
+  printf '\033[1;34mSystem Overview:\033[0m\n'
+  printf '   • OS:       %s\n' "${os:-$(uname -sr)}"
+  if [ -z "$1" ]; then
+    printf "   • Flock:    ${bad}Not installed${off}\n"
+  else
+    port="$(env_get PORT)"
+    printf "   • Flock:    ${good}Installed (%s)${off}\n" "$1"
+    if health "${port:-4000}"; then state="${good}Running"; else state="${bad}Not answering"; fi
+    printf "   • Service:  ${state}${off}\n"
+    printf '   • Address:  %s\n' "$(site_address)"
+  fi
+  printf '%s\n\n' "-----------------------------------------------------"
+}
+
 menu() {
   local choice v note=""
   while :; do
     v="$(installed_version)"
     banner
     {
-      echo
-      printf '\033[1m  Flock server manager\033[0m  %s\n' "$([ -n "$v" ] && echo "(installed: $v)" || echo "(not installed)")"
-      echo
-      echo "  1) Install"
-      echo "  2) Update"
-      echo "  3) Status"
-      echo "  4) Restart"
-      echo "  5) Logs"
-      echo "  6) Reset an admin password"
-      echo "  7) Download mirrors"
-      echo "  8) SSL certificate (use your own)"
-      echo "  9) Back up the database and files now"
-      echo " 10) Uninstall"
-      echo "  0) Exit"
-      echo
+      overview "$v"
+      printf '\033[1mPlease select an option:\033[0m\n\n'
+      item 1 "Install"
+      item 2 "Update"
+      item 3 "Status"
+      item 4 "Restart"
+      item 5 "Logs"
+      item 6 "Reset an admin password"
+      item 7 "Download mirrors" "GitHub and apt, for limited internet"
+      item 8 "SSL certificate" "use your own"
+      item 9 "Back up now" "database and files"
+      item 10 "Uninstall"
+      printf '\033[1;31m 0) Exit\033[0m\n\n'
       [ -z "$note" ] || printf '\033[1;33m  %s\033[0m\n\n' "$note"
     } >/dev/tty
     note=""
