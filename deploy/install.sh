@@ -692,15 +692,33 @@ cmd_uninstall() {
   else ok "Flock removed. The database, uploaded files (/var/lib/flock), backups (/var/backups/flock) and settings ($CONF_DIR) were kept; reinstalling picks them up."; fi
 }
 
-# Installs this script as the `flockctl` command (from this file, or the package's copy when piped from curl).
-install_cli() {
-  local from="" self="${BASH_SOURCE[0]:-}"
-  if [ -n "$self" ] && [ -f "$self" ] && grep -q 'Flock server installer' "$self"; then from="$self"
+# Installs the `flockctl` command.
+# - From a file (a package, a download): that file.
+# - From flockctl itself (`flockctl update`): the new package's copy, but only when it brought another
+#   version; installing the same release again must not put an older script over a newer one.
+# - Piped from curl there is no file: the same script is downloaded again (the package's copy can be older).
+install_cli() { # install_cli VERSION_BEFORE
+  local from="" self="${BASH_SOURCE[0]:-}" cli="/usr/local/bin/$CLI"
+  if [ -n "$self" ] && [ -f "$self" ] && grep -q 'Flock server installer' "$self"; then
+    from="$self"
+    if [ "$(readlink -f "$self")" = "$cli" ]; then
+      [ "$(installed_version)" != "${1:-}" ] && [ -f "${SRC:-}/install.sh" ] || return 0
+      from="$SRC/install.sh"
+    fi
+  elif fetch_script "$WORK/flockctl"; then from="$WORK/flockctl"
   elif [ -f "${SRC:-}/install.sh" ]; then from="$SRC/install.sh"; fi
   [ -n "$from" ] || return 0
-  [ "$(readlink -f "$from")" = "/usr/local/bin/$CLI" ] && return 0
   # A new file, then a rename: a running flockctl keeps reading its old copy safely.
-  install -m 755 "$from" "/usr/local/bin/$CLI.new" && mv -f "/usr/local/bin/$CLI.new" "/usr/local/bin/$CLI"
+  install -m 755 "$from" "$cli.new" && mv -f "$cli.new" "$cli"
+}
+
+# The newest copy of this script, whole and readable by bash, or nothing.
+fetch_script() { # fetch_script FILE
+  local url="https://raw.githubusercontent.com/$REPO/main/deploy/install.sh"
+  command -v curl >/dev/null || return 1
+  [ -n "$GITHUB_MIRROR" ] && url="${GITHUB_MIRROR%/}/$url"
+  curl -fsSL --connect-timeout 10 --max-time 60 ${GITHUB_TOKEN:+-H "Authorization: Bearer $GITHUB_TOKEN"} "$url" -o "$1" 2>/dev/null \
+    && grep -q 'Flock server installer' "$1" && bash -n "$1" 2>/dev/null
 }
 
 item() { # item NUMBER "text" ["what it covers"]
@@ -1028,6 +1046,7 @@ if [ -f "$ENV_FILE" ] && [ -f "$SRC/server/src/env.js" ]; then
 fi
 
 info "Installing to $PREFIX"
+VERSION_BEFORE="$(installed_version)"
 id flock >/dev/null 2>&1 || useradd --system --home-dir "$PREFIX" --shell /usr/sbin/nologin flock 2>/dev/null \
   || useradd -r -d "$PREFIX" -s /sbin/nologin flock
 mkdir -p "$PREFIX" "$CONF_DIR"
@@ -1257,7 +1276,7 @@ else
   echo "  sudo -u flock env \$(grep -v '^#' $ENV_FILE | xargs) $PREFIX/node/bin/node $PREFIX/server/src/index.js"
 fi
 
-install_cli
+install_cli "$VERSION_BEFORE"
 
 # ---------- 7. admin account ----------
 
