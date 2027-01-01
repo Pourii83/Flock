@@ -144,8 +144,8 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
                 onPress={() => {
                   if (more) setExpanded(true);
                   else if (a.url) {
-                    // Phones: a swipe goes on to the next one in the grid.
-                    const gallery = wide ? [] : viewables(list);
+                    // A swipe, or the arrows, go on to the next one in the grid.
+                    const gallery = viewables(list);
                     setViewing({ media: { url: a.url, name: a.name, mimeType: a.mimeType, messageId: m.id }, gallery });
                   }
                 }}

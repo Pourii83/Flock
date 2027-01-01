@@ -728,9 +728,9 @@ export function AttachmentCard({
   const view = (index: number) => {
     const chosen = gallery[index];
     if (!chosen) return;
-    // Phones: a swipe goes on to the chat's other photos and videos, not only this message's (Flock
-    // Issues). Not where they wait for a tap to load: a swipe would load them unasked.
-    const all = !wide && /^(image|video)\//.test(chosen.mimeType) && autoPhotos ? viewables(chatStore.state.messages[message.conversationId] ?? []) : [];
+    // A swipe, or the arrows, go on to the chat's other photos and videos, not only this message's (Flock
+    // Issues). Not on a phone where they wait for a tap to load: a swipe would load them unasked.
+    const all = (wide || autoPhotos) && /^(image|video)\//.test(chosen.mimeType) ? viewables(chatStore.state.messages[message.conversationId] ?? []) : [];
     const at = all.findIndex((g) => g.url === chosen.url);
     setViewing(at >= 0 ? { items: all, index: at } : { items: gallery, index });
   };
