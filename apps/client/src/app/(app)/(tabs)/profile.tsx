@@ -11,6 +11,7 @@ import { useIsWide } from '@/hooks/use-layout';
 import { pickAvatar } from '@/lib/avatar-upload';
 import { confirm } from '@/lib/confirm';
 import { num, t } from '@/lib/i18n';
+import { minPasswordLength, useMinPasswordLength } from '@/lib/password-rule';
 import { useAuth } from '@/state/auth';
 import { chatStore } from '@/state/chat-store';
 import { colors, material, radius, tabBarRoom } from '@/theme';
@@ -245,6 +246,7 @@ function ChangePasswordSection() {
   const [status, setStatus] = useState<{ text: string; ok: boolean } | null>(null);
   const nextRef = useRef<TextInputInstance>(null);
   const repeatRef = useRef<TextInputInstance>(null);
+  const minLength = useMinPasswordLength();
 
   useFocusEffect(
     useCallback(() => {
@@ -260,10 +262,15 @@ function ChangePasswordSection() {
 
   const submit = async () => {
     if (!current || !next) return setStatus({ text: t('Fill in both passwords'), ok: false });
-    if (next.length < 8) return setStatus({ text: t('Password must be at least 8 characters'), ok: false });
     if (next !== repeat) return setStatus({ text: t('The new passwords don’t match'), ok: false });
     setBusy(true);
     setStatus(null);
+    const min = await minPasswordLength();
+    if (next.length < min) {
+      setStatus({ text: t('Password must be at least {n} characters', { n: num(min) }), ok: false });
+      setBusy(false);
+      return;
+    }
     try {
       await changePassword(current, next);
       setCurrent('');
@@ -304,7 +311,7 @@ function ChangePasswordSection() {
           ref={nextRef}
           label={t('New password')}
           icon="lock"
-          placeholder={t('At least 8 characters')}
+          placeholder={t('At least {n} characters', { n: num(minLength) })}
           secureTextEntry={!show}
           autoComplete="new-password"
           textContentType="newPassword"

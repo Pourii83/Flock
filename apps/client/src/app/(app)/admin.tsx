@@ -11,6 +11,7 @@ import { Button, Field, Icon, T, type IconName } from '@/components/ui';
 import { api, type AppSettings, type ServerUsage } from '@/lib/api';
 import { setBranding } from '@/lib/brand';
 import { num, t } from '@/lib/i18n';
+import { useMinPasswordLength } from '@/lib/password-rule';
 import { useAuth } from '@/state/auth';
 import { colors, radius } from '@/theme';
 import { FlockLoader } from '@/components/loader';
@@ -336,6 +337,8 @@ function SettingsForm() {
   const [retention, setRetention] = useState('');
   const [maxFiles, setMaxFiles] = useState('');
   const [gifs, setGifs] = useState('');
+  const [callPeople, setCallPeople] = useState('');
+  const [passwordMin, setPasswordMin] = useState('');
   const [appName, setAppName] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ text: string; ok: boolean } | null>(null);
@@ -349,6 +352,8 @@ function SettingsForm() {
         setRetention(String(s.fileRetentionDays));
         setMaxFiles(String(s.maxUploadFiles));
         setGifs(String(s.gifStorageMb ?? ''));
+        setCallPeople(String(s.maxCallParticipants ?? ''));
+        setPasswordMin(String(s.minPasswordLength ?? ''));
         setAppName(s.appName);
       },
       (e) => setMessage({ text: e instanceof Error ? e.message : String(e), ok: false }),
@@ -364,6 +369,10 @@ function SettingsForm() {
   const hasGifs = saved.gifStorageMb !== undefined;
   const gifMb = hasGifs ? Number(gifs) : undefined;
   const gifsValid = gifMb === undefined || (Number.isInteger(gifMb) && gifMb >= 1 && gifMb <= 1000);
+  const callMax = saved.maxCallParticipants === undefined ? undefined : Number(callPeople);
+  const callValid = callMax === undefined || (Number.isInteger(callMax) && callMax >= 2 && callMax <= 50);
+  const minLength = saved.minPasswordLength === undefined ? undefined : Number(passwordMin);
+  const lengthValid = minLength === undefined || (Number.isInteger(minLength) && minLength >= 6 && minLength <= 64);
   const name = appName.trim();
   const nameValid = name.length >= 1 && name.length <= 40;
   const valid =
@@ -376,6 +385,8 @@ function SettingsForm() {
     retentionDays <= 365 &&
     filesValid &&
     gifsValid &&
+    callValid &&
+    lengthValid &&
     nameValid;
   const dirty =
     draft.allowRegistration !== saved.allowRegistration ||
@@ -384,6 +395,8 @@ function SettingsForm() {
     retentionDays !== saved.fileRetentionDays ||
     filesPerMessage !== saved.maxUploadFiles ||
     gifMb !== saved.gifStorageMb ||
+    callMax !== saved.maxCallParticipants ||
+    minLength !== saved.minPasswordLength ||
     name !== saved.appName;
 
   const save = async () => {
@@ -396,12 +409,16 @@ function SettingsForm() {
         fileRetentionDays: retentionDays,
         maxUploadFiles: filesPerMessage,
         gifStorageMb: gifMb,
+        maxCallParticipants: callMax,
+        minPasswordLength: minLength,
         appName: name,
       });
       setSaved(next);
       setDraft(next);
       setMaxFiles(String(next.maxUploadFiles));
       setGifs(String(next.gifStorageMb ?? ''));
+      setCallPeople(String(next.maxCallParticipants ?? ''));
+      setPasswordMin(String(next.minPasswordLength ?? ''));
       setAppName(next.appName);
       setMessage({ text: t('Settings saved — they apply right away'), ok: true });
       // The brand store feeds the app name/link everywhere: refresh it after a save.
@@ -491,6 +508,40 @@ function SettingsForm() {
         </T>
       </View>
 
+      {callMax !== undefined && (
+        <View style={{ gap: 8 }}>
+          <Field
+            label={t('Most people in one call')}
+            icon="phone"
+            keyboardType="number-pad"
+            value={callPeople}
+            onChangeText={(v) => setCallPeople(v.replace(/[^0-9]/g, ''))}
+            maxLength={2}
+            error={callValid ? null : t('2 to 50')}
+          />
+          <T variant="bodySm" color={colors.textMuted}>
+            {t('In a call everyone is connected to everyone else, so more people need faster devices and internet. People already in a call stay.')}
+          </T>
+        </View>
+      )}
+
+      {minLength !== undefined && (
+        <View style={{ gap: 8 }}>
+          <Field
+            label={t('Shortest password (characters)')}
+            icon="lock"
+            keyboardType="number-pad"
+            value={passwordMin}
+            onChangeText={(v) => setPasswordMin(v.replace(/[^0-9]/g, ''))}
+            maxLength={2}
+            error={lengthValid ? null : t('6 to 64')}
+          />
+          <T variant="bodySm" color={colors.textMuted}>
+            {t('For new accounts and new passwords. People with a shorter one can still sign in.')}
+          </T>
+        </View>
+      )}
+
       <SwitchRow
         framed
         label={t('Open sign-up')}
@@ -532,9 +583,9 @@ function SettingsForm() {
 }
 
 /** A readable random password for a new account (no look-alike characters). */
-function randomPassword() {
+function randomPassword(length: number) {
   const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  return Array.from(ExpoCrypto.getRandomBytes(12), (v) => chars[v % chars.length]).join('');
+  return Array.from(ExpoCrypto.getRandomBytes(length), (v) => chars[v % chars.length]).join('');
 }
 
 const USERNAME_RE = /^[a-zA-Z0-9_.]{3,24}$/;
@@ -552,7 +603,8 @@ function CreateUser() {
 
   const name = username.trim();
   const usernameOk = USERNAME_RE.test(name);
-  const passwordOk = password.length >= 8;
+  const passwordMin = useMinPasswordLength();
+  const passwordOk = password.length >= passwordMin;
 
   const create = async () => {
     setBusy(true);
@@ -600,9 +652,9 @@ ${t('Password')}: ${created.password}`).catch(() => {});
         autoCorrect={false}
         autoComplete="off"
         maxLength={200}
-        error={password && !passwordOk ? t('Password must be at least 8 characters') : null}
+        error={password && !passwordOk ? t('Password must be at least {n} characters', { n: num(passwordMin) }) : null}
         right={
-          <Pressable onPress={() => setPassword(randomPassword())} hitSlop={8} accessibilityLabel={t('Generate a password')}>
+          <Pressable onPress={() => setPassword(randomPassword(Math.max(12, passwordMin)))} hitSlop={8} accessibilityLabel={t('Generate a password')}>
             <Icon name="refresh-cw" size={17} color={colors.amberText} />
           </Pressable>
         }

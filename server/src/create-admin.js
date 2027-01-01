@@ -11,6 +11,7 @@ import { hashPassword } from './auth.js';
 import { passwordProblem } from './password.js';
 import { migrate, pool, query } from './db.js';
 import * as repo from './repo.js';
+import { loadSettings } from './settings.js';
 
 const USERNAME_RE = /^[a-zA-Z0-9_.]{3,24}$/;
 
@@ -43,13 +44,14 @@ if (!username || !USERNAME_RE.test(username)) {
   process.exit(2);
 }
 const password = (await readPassword('Admin password: ')).replace(/\r$/, '');
+await migrate();
+await loadSettings();
 const problem = passwordProblem(password);
 if (problem) {
   console.error(problem);
   process.exit(2);
 }
 
-await migrate();
 const passwordHash = await hashPassword(password);
 const existing = await repo.getUserByUsername(username);
 if (existing) {

@@ -196,6 +196,10 @@ export type AppSettings = {
   fileRetentionDays: number;
   /** All of one person's own GIFs together, 1–1000 MB; missing on an older server. */
   gifStorageMb?: number;
+  /** Most people in one call, 2–50; missing on an older server. */
+  maxCallParticipants?: number;
+  /** Shortest password that can be set, 6–64; missing on an older server. */
+  minPasswordLength?: number;
   /** The app's name, shown everywhere instead of "Flock" (1–40 characters). */
   appName: string;
 };
@@ -274,7 +278,7 @@ export const api = {
   /** Admin-only: latest GitHub release vs the installed server release. */
   serverUpdate: () => request<ServerUpdateInfo>('GET', '/admin/server-update'),
   startServerUpdate: (tag: string) => request<{ ok: boolean; started?: boolean; error?: string }>('POST', '/admin/server-update', { tag }),
-  health: () => request<{ ok: boolean; maxUploadMb?: number; maxUploadFiles?: number }>('GET', '/health'),
+  health: () => request<{ ok: boolean; maxUploadMb?: number; maxUploadFiles?: number; minPasswordLength?: number }>('GET', '/health'),
   /** Public branding: app name, project link and the server's installed version. */
   branding: () => request<Branding>('GET', '/branding'),
   /** The installed server version and the changelog packaged with it. */

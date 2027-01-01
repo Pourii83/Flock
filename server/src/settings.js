@@ -26,6 +26,10 @@ const FIELDS = {
   maxUploadFiles: [Math.min(100, Math.max(1, envInt('MAX_UPLOAD_FILES', 10))), (v) => (Number.isInteger(v) && v >= 1 && v <= 100 ? v : undefined)],
   // All of one person's own GIFs together (the emoji panel's GIF tab). Lowering it deletes nothing.
   gifStorageMb: [Math.min(1000, Math.max(1, envInt('GIF_STORAGE_MB', 20))), (v) => (Number.isInteger(v) && v >= 1 && v <= 1000 ? v : undefined)],
+  // Everyone in a call connects to everyone else, so each person more costs every device more.
+  maxCallParticipants: [Math.min(50, Math.max(2, envInt('MAX_CALL_PARTICIPANTS', 8))), (v) => (Number.isInteger(v) && v >= 2 && v <= 50 ? v : undefined)],
+  // For passwords set from now on; signing in with an older, shorter one still works.
+  minPasswordLength: [Math.min(64, Math.max(6, envInt('MIN_PASSWORD_LENGTH', 8))), (v) => (Number.isInteger(v) && v >= 6 && v <= 64 ? v : undefined)],
   // 0 = never delete: files sent while it is 0 stay on the server until their message is deleted.
   fileRetentionDays: [envInt('FILE_RETENTION_DAYS', 7), (v) => (Number.isInteger(v) && v >= 0 && v <= 365 ? v : undefined)],
   // Branding: the app's name. The project link is fixed (MAIN_REPO_URL).

@@ -37,6 +37,7 @@ services:
       MAX_UPLOAD_FILES: ${MAX_UPLOAD_FILES:-10}
       GIF_STORAGE_MB: ${GIF_STORAGE_MB:-20}
       MAX_CALL_PARTICIPANTS: ${MAX_CALL_PARTICIPANTS:-8}
+      MIN_PASSWORD_LENGTH: ${MIN_PASSWORD_LENGTH:-8}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Android notifications through Google (optional): paths of the two Firebase files inside the
       # container; mount them with a volume, e.g. ./firebase:/app/firebase:ro

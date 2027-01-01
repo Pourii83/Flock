@@ -7,9 +7,10 @@ import { AuthCard, AuthLayout } from '@/components/auth-layout';
 import { ServerField, useServerField } from '@/components/server-field';
 import { Button, Field, Icon, T } from '@/components/ui';
 import { isInstalledApp } from '@/lib/config';
+import { minPasswordLength, useMinPasswordLength } from '@/lib/password-rule';
 import { useAuth } from '@/state/auth';
 import { colors } from '@/theme';
-import { t } from '@/lib/i18n';
+import { num, t } from '@/lib/i18n';
 
 const USERNAME_RE = /^[a-zA-Z0-9_.]{3,24}$/;
 
@@ -23,6 +24,7 @@ export default function RegisterScreen() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const server = useServerField();
+  const minLength = useMinPasswordLength();
   const usernameRef = useRef<TextInputInstance>(null);
   const passwordRef = useRef<TextInputInstance>(null);
   const confirmRef = useRef<TextInputInstance>(null);
@@ -39,12 +41,18 @@ export default function RegisterScreen() {
   const submit = async () => {
     if (!displayName.trim()) return setError(t('Tell your flock your name'));
     if (!USERNAME_RE.test(username)) return setError(t('Pick a valid username'));
-    if (password.length < 8) return setError(t('Password must be at least 8 characters'));
     if (confirm !== password) return setError(t("Passwords don't match"));
     setBusy(true);
     setError(null);
     try {
       if (isInstalledApp) await server.apply();
+      // Asked now: the app may just have been pointed at another server.
+      const min = await minPasswordLength();
+      if (password.length < min) {
+        setError(t('Password must be at least {n} characters', { n: num(min) }));
+        setBusy(false);
+        return;
+      }
       await register(username, displayName, password);
     } catch (e: any) {
       setError(e.message);
@@ -84,7 +92,7 @@ export default function RegisterScreen() {
           ref={passwordRef}
           label={t('Password')}
           icon="lock"
-          placeholder={t('At least 8 characters')}
+          placeholder={t('At least {n} characters', { n: num(minLength) })}
           secureTextEntry={!showPassword}
           autoComplete="new-password"
           textContentType="newPassword"

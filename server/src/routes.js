@@ -51,7 +51,7 @@ export function createRouter(realtime) {
     // `starting`: a Flock server, but not ready (the apps tell it from a wrong address).
     if (!(await dbPing)) return res.status(503).json({ ok: false, starting: true });
     const s = getSettings();
-    res.json({ ok: true, maxUploadMb: s.maxUploadMb, maxUploadFiles: s.maxUploadFiles, allowRegistration: s.allowRegistration });
+    res.json({ ok: true, maxUploadMb: s.maxUploadMb, maxUploadFiles: s.maxUploadFiles, allowRegistration: s.allowRegistration, minPasswordLength: s.minPasswordLength });
   });
 
   // Public branding: the admin's app name, project link and the installed version.

@@ -4,7 +4,8 @@ import { Pressable } from '@/components/pressable';
 
 import { AuthCard, AuthLayout } from '@/components/auth-layout';
 import { Button, Field, Icon } from '@/components/ui';
-import { t } from '@/lib/i18n';
+import { num, t } from '@/lib/i18n';
+import { minPasswordLength, useMinPasswordLength } from '@/lib/password-rule';
 import { useAuth } from '@/state/auth';
 import { colors } from '@/theme';
 
@@ -17,15 +18,21 @@ export default function ChangePasswordScreen() {
   const [show, setShow] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const minLength = useMinPasswordLength();
   const nextRef = useRef<TextInputInstance>(null);
   const repeatRef = useRef<TextInputInstance>(null);
 
   const submit = async () => {
     if (!current || !next) return setError(t('Fill in both passwords'));
-    if (next.length < 8) return setError(t('Password must be at least 8 characters'));
     if (next !== repeat) return setError(t('The new passwords don’t match'));
     setBusy(true);
     setError(null);
+    const min = await minPasswordLength();
+    if (next.length < min) {
+      setError(t('Password must be at least {n} characters', { n: num(min) }));
+      setBusy(false);
+      return;
+    }
     try {
       await changePassword(current, next);
     } catch (e: any) {
@@ -62,7 +69,7 @@ export default function ChangePasswordScreen() {
           ref={nextRef}
           label={t('New password')}
           icon="lock"
-          placeholder={t('At least 8 characters')}
+          placeholder={t('At least {n} characters', { n: num(minLength) })}
           secureTextEntry={!show}
           autoComplete="new-password"
           textContentType="newPassword"
