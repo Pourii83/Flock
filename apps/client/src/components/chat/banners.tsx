@@ -59,33 +59,32 @@ export function BlockedBar({ conversation, side = 'me' }: { conversation: Conver
   );
 }
 
-export function ReadOnlyBar({ conversation }: { conversation: Conversation }) {
+export function ReadOnlyBar({ conversation, desktop, floating }: { conversation: Conversation; desktop: boolean; /** Over the messages, like the message box. */ floating: boolean }) {
   const insets = useSafeAreaInsets();
   // Nobody here but the admins writes: the place of the message box turns the channel's sound on and off,
   // like Telegram's (Flock Issues).
   const label = conversation.muted ? t('Unmute') : t('Mute');
   return (
-    <Pressable
-      onPress={() => void chatStore.setMuted(conversation.id, !conversation.muted)}
-      accessibilityRole="button"
-      accessibilityLabel={label}
-      accessibilityHint={t('Only admins can post in this channel')}
-      style={({ hovered, pressed }: any) => ({
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: 8,
-        paddingTop: 14,
-        paddingBottom: 14 + insets.bottom,
-        backgroundColor: hovered || pressed ? colors.surfaceHigh : colors.surface,
-        borderTopWidth: 1,
+    // The message box's place and room, so changing chats moves nothing.
+    <View
+      style={{
+        ...(chatColumn() && desktop ? { alignSelf: 'center', width: '100%', maxWidth: chatColumn(48) } : null),
+        paddingHorizontal: desktop ? 24 : 8,
+        paddingTop: desktop ? 10 : 8,
+        paddingBottom: desktop ? 18 : Math.max(insets.bottom, 8),
+        backgroundColor: floating ? 'transparent' : desktop ? colors.canvas : colors.barDeep,
+        ...(floating ? {} : material('chrome')),
+        borderTopWidth: desktop && !floating ? 1 : 0,
         borderTopColor: colors.surfaceHigh,
-      })}>
-      <Icon name={conversation.muted ? 'bell' : 'bell-off'} size={17} color={colors.amberText} />
-      <T variant="labelLg" color={colors.amberText}>
-        {label}
-      </T>
-    </Pressable>
+      }}>
+      <Button
+        title={label}
+        icon={conversation.muted ? 'bell' : 'bell-off'}
+        variant="ghost"
+        style={[{ height: 52 }, floating && { backgroundColor: colors.surface, ...material('card') }]}
+        onPress={() => void chatStore.setMuted(conversation.id, !conversation.muted)}
+      />
+    </View>
   );
 }
 

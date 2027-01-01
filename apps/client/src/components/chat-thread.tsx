@@ -1117,7 +1117,7 @@ export function ChatThread({
             }}
           />
         ) : (
-          <ReadOnlyBar conversation={conversation} />
+          <ReadOnlyBar conversation={conversation} desktop={desktop} floating={floatDock} />
         )}
       </View>
       {menu && (
