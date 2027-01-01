@@ -106,6 +106,8 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
   // Until a tab's first answer arrives it shows a spinner; refreshes keep the old list on screen.
   const loading = items[tab] === undefined;
   const list = items[tab] ?? [];
+  // An album is one message: each of its photos and videos gets a tile of its own.
+  const tiles = tab !== 'media' ? [] : list.flatMap((m) => (m.attachments?.length ? m.attachments : m.attachment ? [m.attachment] : []).map((a, i) => ({ m, a, key: `${m.id}:${i}` })));
 
   return (
     <View style={{ gap: 14 }}>
@@ -132,13 +134,11 @@ export function SharedMedia({ conversation }: { conversation: Conversation }) {
         </T>
       ) : tab === 'media' ? (
         <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 4 }} onLayout={(e) => setGridWidth(e.nativeEvent.layout.width)}>
-          {!!tile && (expanded ? list : list.slice(0, PREVIEW)).map((m, index) => {
-            const a = m.attachment;
-            if (!a) return null;
+          {!!tile && (expanded ? tiles : tiles.slice(0, PREVIEW)).map(({ m, a, key }, index) => {
             const more = !expanded && index === PREVIEW - 1 && counts.media > PREVIEW;
             return (
               <Pressable
-                key={m.id}
+                key={key}
                 accessibilityRole="button"
                 accessibilityLabel={more ? t('Show all') : a.name}
                 onPress={() => {

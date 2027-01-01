@@ -677,10 +677,14 @@ const SHARED_WHERE = {
   links: `m.kind = 'text' AND m.body ~* 'https?://'`,
 };
 
+/** How many files one message carries. */
+const ITEMS_IN = `CASE WHEN jsonb_typeof(m.attachment_items) = 'array' THEN GREATEST(jsonb_array_length(m.attachment_items), 1) ELSE 1 END`;
+
 /** How many of each shared kind a conversation has: { media, files, links, audio }. */
 export async function sharedCounts(conversationId, since = 0) {
   const row = await one(
-    `SELECT ${Object.entries(SHARED_WHERE).map(([k, w]) => `COUNT(*) FILTER (WHERE ${w}) AS ${k}`).join(', ')}
+    // An album is one message with several photos: each one counts.
+    `SELECT ${Object.entries(SHARED_WHERE).map(([k, w]) => `COALESCE(SUM(${k === 'media' ? ITEMS_IN : 1}) FILTER (WHERE ${w}), 0) AS ${k}`).join(', ')}
      FROM messages m WHERE m.conversation_id = $1 AND m.created_at > $2`,
     [conversationId, since],
   );
