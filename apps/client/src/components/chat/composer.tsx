@@ -34,7 +34,7 @@ import { chatStore } from '@/state/chat-store';
 import { appear, chatColumn, chatSkin, clear, colors, controlRadius, floatSurface, fonts, hoverFill, material, nestedRadius, radius } from '@/theme';
 import { Avatar } from '../avatar';
 import { ContextMenu } from '../context-menu';
-import { EmojiPicker } from '../emoji-picker';
+import { EmojiPicker, lastPickerTab } from '../emoji-picker';
 import { ScheduledList, ScheduleDialog } from './schedule';
 import { Icon, IconButton, Tooltip, noOutline, persianFont, T, type IconName } from '../ui';
 import { t, num, isRTL } from '@/lib/i18n';
@@ -288,6 +288,7 @@ export function Composer({
   };
   const seenEditId = useRef<string | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [emojiTab, setEmojiTab] = useState(lastPickerTab);
   /** A voice message on its way; the waiting files' own upload is kept with them, by chat. */
   const [voiceUpload, setVoiceUpload] = useState<number | null>(null);
   const filesUpload = useStagedUpload(conversation.id);
@@ -669,6 +670,7 @@ export function Composer({
       inputRef.current?.blur();
       Keyboard.dismiss();
     }
+    setEmojiTab(lastPickerTab());
     setEmojiOpen(true);
   };
 
@@ -1176,7 +1178,7 @@ export function Composer({
         // Floats over the messages instead of pushing them up. A fixed width: sized by its content, the
         // panel widened over several frames as the grid drew in, so the emoji seemed to grow (user report).
         <View {...appear} style={{ position: 'absolute', bottom: '100%', start: 24, zIndex: 20, marginBottom: 8, width: 380, maxWidth: '90%' }}>
-          <EmojiPicker onPick={insertEmoji} onClose={() => setEmojiOpen(false)} maxHeight={300} onGif={editing ? undefined : sendGif} />
+          <EmojiPicker onPick={insertEmoji} onClose={() => setEmojiOpen(false)} maxHeight={300} onGif={editing ? undefined : sendGif} onTab={setEmojiTab} />
         </View>
       )}
       {link && (
@@ -1240,7 +1242,7 @@ export function Composer({
                 </Tooltip>
               )}
               <Tooltip label={t('Emoji')} style={{ alignSelf: 'center' }}>
-                <IconButton name="smile" label={t('Emoji')} onPress={toggleEmoji} size={44} rounded={controlRadius(COMPOSER_INNER_RADIUS)} color={emojiOpen ? colors.amberText : colors.textMuted} />
+                <IconButton name={emojiOpen && emojiTab === 'gif' && !editing ? 'gif' : 'smile'} label={t('Emoji')} onPress={toggleEmoji} size={44} rounded={controlRadius(COMPOSER_INNER_RADIUS)} color={emojiOpen ? colors.amberText : colors.textMuted} />
               </Tooltip>
               {scheduledButton(44)}
             </View>
@@ -1563,7 +1565,7 @@ export function Composer({
       {emojiOpen && !desktop && (
         // Sits where the keyboard was.
         <View {...appear}>
-          <EmojiPicker onPick={insertEmoji} onClose={() => setEmojiOpen(false)} maxHeight={windowHeight < 500 ? 200 : 280} style={{ maxWidth: '100%' }} onGif={editing ? undefined : sendGif} />
+          <EmojiPicker onPick={insertEmoji} onClose={() => setEmojiOpen(false)} maxHeight={windowHeight < 500 ? 200 : 280} style={{ maxWidth: '100%' }} onGif={editing ? undefined : sendGif} onTab={setEmojiTab} />
         </View>
       )}
     </View>

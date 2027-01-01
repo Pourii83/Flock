@@ -33,7 +33,9 @@ const HEADER_H = 32;
 const ABOVE_GRID = 38 + 8 + 34 + 8;
 
 /** The tab last used, kept for the session like Telegram's. */
-let lastTab: 'emoji' | 'gif' = 'emoji';
+export type PickerTab = 'emoji' | 'gif';
+let lastTab: PickerTab = 'emoji';
+export const lastPickerTab = () => lastTab;
 
 type Row = { key: string; header?: string; emojis?: string[] };
 
@@ -94,10 +96,13 @@ export function EmojiPicker({
   style,
   framed = true,
   onGif,
+  onTab,
 }: {
   onPick: (emoji: string) => void;
   /** Adds the GIF tab at the bottom, where one can be sent. */
   onGif?: (gif: Gif) => void;
+  /** The tab changed: the button that opened the panel shows it. */
+  onTab?: (tab: PickerTab) => void;
   onClose?: () => void;
   /** Close after a pick (used when the picker reacts to a message). */
   closeOnPick?: boolean;
@@ -415,6 +420,7 @@ export function EmojiPicker({
           onChange={(next) => {
             lastTab = next;
             setTab(next);
+            onTab?.(next);
           }}
           options={[
             { value: 'emoji', label: t('Emoji') },

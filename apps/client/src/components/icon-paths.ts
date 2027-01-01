@@ -121,6 +121,8 @@ export const ICON_PATHS: Record<string, string> = {
   'framer': "M5 16V9h14V2H5l14 14h-7m-7 0l7 7v-7m-7 0h7",
   'frown': "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0Z M16 16s-1.5-2-4-2-4 2-4 2 M9 9L9.01 9 M15 9L15.01 9",
   'gift': "M20 12L20 22L4 22L4 12 M2 7h20v5h-20Z M12 22L12 7 M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z",
+  // Not Feather's: a card with GIF on it, for the emoji button while the GIF tab is open.
+  'gif': "M6 5h12a3 3 0 0 1 3 3v8a3 3 0 0 1 -3 3h-12a3 3 0 0 1 -3 -3v-8a3 3 0 0 1 3 -3Z M10 10.3a2 2 0 1 0 0 3.4V12.2H8.9 M12.7 9.9L12.7 14.1 M17.3 9.9H15.2V14.1 M15.2 12.1H16.8",
   'git-branch': "M6 3L6 15 M15 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z M3 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z M18 9a9 9 0 0 1-9 9",
   'git-commit': "M8 12a4 4 0 1 0 8 0a4 4 0 1 0 -8 0Z M1.05 12L7 12 M17.01 12L22.96 12",
   'git-merge': "M15 18a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z M3 6a3 3 0 1 0 6 0a3 3 0 1 0 -6 0Z M6 21V9a9 9 0 0 0 9 9",

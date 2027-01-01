@@ -101,7 +101,9 @@ export function persianFont(text: string | null | undefined, style: StyleProp<Te
 
 // ---------- icons ----------
 
-export type IconName = ComponentProps<typeof Feather>['name'];
+/** Feather's names, and our own drawings in icon-paths.ts. */
+type FeatherName = ComponentProps<typeof Feather>['name'];
+export type IconName = FeatherName | 'gif';
 
 // Icons that point "forward/backward" and must mirror in right-to-left layouts.
 const DIRECTIONAL = new Set<IconName>(['arrow-left', 'arrow-right', 'chevron-left', 'chevron-right', 'send', 'corner-up-left', 'log-out', 'arrow-up-right', 'arrow-down-left']);
@@ -110,7 +112,7 @@ export function Icon({ name, size = 20, color = colors.text }: { name: IconName;
   const mirror = isRTL() && DIRECTIONAL.has(name);
   const style = mirror ? { transform: [{ scaleX: -1 }] } : undefined;
   const d = ICON_PATHS[name];
-  if (!d) return <Feather name={name} size={size} color={color} style={style} />;
+  if (!d) return <Feather name={name as FeatherName} size={size} color={color} style={style} />;
   return (
     <Svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" style={style}>
       <Path d={d} />
